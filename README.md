@@ -4,7 +4,9 @@
 
 **Press play before the download is done.**
 
-BitFly brings a torrent stream to your desktop media player before the whole file has downloaded. Paste a magnet link, choose the video, and press **Play**. BitFly fetches the pieces ahead while VLC, mpv or MPC-HC/BE handles the screen.
+BitFly is an open-source torrent streaming app for Windows. Paste a magnet link or open a `.torrent` file, choose the video, and watch in VLC, mpv, or MPC-HC/BE while BitFly downloads the rest.
+
+[Project website](https://aryan-astra.github.io/BitFly-torrent-stream/) · [Guía en español](https://aryan-astra.github.io/BitFly-torrent-stream/es/) · [Guia em português](https://aryan-astra.github.io/BitFly-torrent-stream/pt-br/)
 
 [![Stable release](https://img.shields.io/github/v/release/aryan-astra/BitFly-torrent-stream?label=stable&style=flat-square&color=ad4739)](https://github.com/aryan-astra/BitFly-torrent-stream/releases/latest) [![Windows builds](https://github.com/aryan-astra/BitFly-torrent-stream/actions/workflows/windows.yml/badge.svg)](https://github.com/aryan-astra/BitFly-torrent-stream/actions/workflows/windows.yml) [![Windows x64 and ARM64](https://img.shields.io/badge/Windows-x64%20%7C%20ARM64-779bb1?style=flat-square)](https://github.com/aryan-astra/BitFly-torrent-stream/releases/latest) [![MIT license](https://img.shields.io/badge/license-MIT-303744?style=flat-square)](LICENSE)
 
