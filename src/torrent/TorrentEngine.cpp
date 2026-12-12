@@ -915,8 +915,12 @@ void TorrentEngine::applyStreamWindow(Torrent& t, qint64 offset) {
     const int first = int((t.fileOffset + offset) / t.pieceSize);
     const int lookAhead =
         int(std::clamp<qint64>(m_streamAheadBytes / t.pieceSize, 1, MaxStreamWindowPieces));
-    const int last =
-        std::min(first + lookAhead - 1, int((t.fileOffset + t.stream.size - 1) / t.pieceSize));
+    // Until playback starts, reserve urgent requests for the startup buffer and
+    // any container footer. The first player request opens the full window.
+    const qint64 end = (t.streamReadyEmitted || offset >= StartupBytes)
+                           ? t.stream.size
+                           : std::min(StartupBytes, t.stream.size);
+    const int last = std::min(first + lookAhead - 1, int((t.fileOffset + end - 1) / t.pieceSize));
     if (first == t.firstDeadline && last == t.lastDeadline)
         return;
     // A repeated HTTP poll should never move existing deadlines into the future.
@@ -935,19 +939,18 @@ void TorrentEngine::applyStreamWindow(Torrent& t, qint64 offset) {
             if (!t.bootstrapPieces.contains(old))
                 t.handle.reset_piece_deadline(lt::piece_index_t(old));
     }
-    const bool seek = first < oldFirst || first - oldFirst > CachePieceLookAhead;
+    const bool seek = first < oldFirst || first > oldFirst + 1;
     const int rate = t.handle.status({}).download_payload_rate;
     const int pieceEtaMs =
         rate > 0 ? int(std::clamp<qint64>(qint64(t.pieceSize) * 1000 / rate, 60, 1200)) : 350;
     for (int piece = first; piece <= last; ++piece) {
-        if (piece >= oldFirst && piece <= oldLast &&
-            !((seek && piece - first < CachePieceLookAhead) || piece == first)) {
+        if (!seek && piece > first && piece <= oldLast) {
             piece = std::min(oldLast, last);
             continue;
         }
         if (!t.bootstrapPieces.contains(piece))
-            t.handle.set_piece_deadline(lt::piece_index_t(piece),
-                                        std::min(15000, 80 + (piece - first) * pieceEtaMs), {});
+            t.handle.set_piece_deadline(lt::piece_index_t(piece), 80 + (piece - first) * pieceEtaMs,
+                                        {});
     }
 }
 
