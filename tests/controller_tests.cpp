@@ -132,6 +132,101 @@ class ControllerTests final : public QObject {
                      QColor(Qt::red));
         }
     }
+    void switchesArtworkOfflineAndPurgesOnlyOwnedFiles() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        seed(directory.path(), {QVariantMap{{"id", id},
+                                            {"name", "My film"},
+                                            {"fileName", "clips/short.avi"},
+                                            {"total", 12345},
+                                            {"thumbnailKind", "frame"}}});
+        const auto legacy = directory.filePath("thumbnails/" + id + ".png");
+        const auto frame = ownedFramePath(directory.path(), id);
+        const auto cover = ownedThumbnailPath(directory.path(), id);
+        const auto input = directory.filePath("chosen.png");
+        QImage still(64, 32, QImage::Format_RGB32);
+        still.fill(Qt::blue);
+        QVERIFY(writeArtworkImage(legacy, still));
+        QImage custom(40, 80, QImage::Format_RGB32);
+        custom.fill(Qt::red);
+        QVERIFY(custom.save(input));
+        {
+            ApplicationController controller(nullptr, directory.path());
+            QSignalSpy ready(&controller, &ApplicationController::workerReady);
+            QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 10000);
+            controller.setGeneratePreviews(false);
+            auto saved = [&] { return controller.savedStreams().first().toMap(); };
+            QCOMPARE(saved().value("fileName").toString(), "clips/short.avi");
+            QCOMPARE(saved().value("total").toInt(), 12345);
+            QCOMPARE(saved().value("artworkMode").toString(), "frame");
+            QCOMPARE(saved().value("thumbnailKind").toString(), "frame");
+            QVERIFY(saved().value("hasFrame").toBool());
+            QVERIFY(!QFile::exists(legacy));
+            QCOMPARE(QImage(frame), still);
+            controller.setLibraryArtwork(id, QUrl::fromLocalFile(input));
+            QCOMPARE(saved().value("artworkMode").toString(), "cover");
+            QCOMPARE(saved().value("thumbnailKind").toString(), "custom");
+            QCOMPARE(QUrl(saved().value("thumbnail").toString()).toLocalFile(), cover);
+            QVERIFY(saved().value("hasFrame").toBool());
+            controller.setArtworkMode(id, "frame");
+            QVERIFY(controller.error().isEmpty());
+            QCOMPARE(QUrl(saved().value("thumbnail").toString()).toLocalFile(), frame);
+            QVERIFY(saved().value("hasCustomCover").toBool());
+        }
+        {
+            ApplicationController controller(nullptr, directory.path());
+            QSignalSpy ready(&controller, &ApplicationController::workerReady);
+            QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 10000);
+            auto saved = [&] { return controller.savedStreams().first().toMap(); };
+            QCOMPARE(saved().value("thumbnailKind").toString(), "frame");
+            QCOMPARE(QImage(frame), still);
+            controller.setArtworkMode(id, "cover");
+            QCOMPARE(saved().value("thumbnailKind").toString(), "custom");
+            QCOMPARE(QImage(cover).pixelColor(0, 0), QColor(Qt::red));
+            controller.refreshPreview(id);
+            QVERIFY(!controller.error().isEmpty());
+            QCOMPARE(saved().value("thumbnailKind").toString(), "custom");
+            controller.clearError();
+            controller.resetLibraryArtwork(id);
+            QCOMPARE(saved().value("thumbnailKind").toString(), "generated");
+            QVERIFY(!saved().value("hasCustomCover").toBool());
+            QCOMPARE(QImage(cover).size(), QSize(384, 384));
+            QCOMPARE(QImage(frame), still);
+            controller.removeLibraryEntry(id);
+            QTRY_VERIFY_WITH_TIMEOUT(controller.savedStreams().isEmpty(), 5000);
+            QVERIFY(!QFile::exists(frame));
+            QVERIFY(!QFile::exists(cover));
+            QCOMPARE(QImage(input), custom);
+        }
+    }
+    void missingFrameFallsBackToRetainedCover() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        seed(directory.path(), {QVariantMap{{"id", id},
+                                            {"name", "My film"},
+                                            {"thumbnailKind", "frame"},
+                                            {"artworkMode", "frame"},
+                                            {"hasCustomCover", true},
+                                            {"hasFrame", true}}});
+        const auto cover = ownedThumbnailPath(directory.path(), id);
+        QImage custom(64, 32, QImage::Format_RGB32);
+        custom.fill(Qt::green);
+        QVERIFY(writeArtworkImage(cover, custom));
+        ApplicationController controller(nullptr, directory.path());
+        QSignalSpy ready(&controller, &ApplicationController::workerReady);
+        QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 10000);
+        const auto saved = controller.savedStreams().first().toMap();
+        QCOMPARE(saved.value("thumbnailKind").toString(), "custom");
+        QVERIFY(!saved.value("hasFrame").toBool());
+        QCOMPARE(QImage(cover), custom);
+        controller.setArtworkMode(id, "cover");
+        controller.setGeneratePreviews(false);
+        controller.setGeneratePreviews(true);
+        QCOMPARE(controller.savedStreams().first().toMap().value("artworkMode").toString(),
+                 "cover");
+    }
     void preparesPreviewWithoutLaunchingPlayer() {
         QTemporaryDir directory;
         const auto vlc = directory.filePath("vlc.exe");

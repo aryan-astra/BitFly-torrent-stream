@@ -5,13 +5,12 @@
 #include <QFileInfo>
 #include <QImageReader>
 #include <QProcessEnvironment>
-#include <QRandomGenerator>
 
 namespace bitfly {
 PreviewCapture::PreviewCapture(QObject* parent) : QObject(parent) {
     m_process.setStandardOutputFile(QProcess::nullDevice());
     m_process.setStandardErrorFile(QProcess::nullDevice());
-    m_poll.setInterval(150);
+    m_poll.setInterval(100);
     m_timeout.setSingleShot(true);
     connect(&m_poll, &QTimer::timeout, this, [this] {
         if (saveFrame())
@@ -40,7 +39,7 @@ void PreviewCapture::submit(QString id, QUrl url, QString vlc, QString destinati
         if (job.id == id)
             return;
     m_jobs.enqueue({std::move(id), std::move(url), std::move(vlc), std::move(destination),
-                    startSeconds < 0 ? QRandomGenerator::global()->bounded(30, 91) : startSeconds});
+                    qMax(0, startSeconds)});
     next();
 }
 void PreviewCapture::cancel(const QString& id) {
@@ -58,6 +57,7 @@ void PreviewCapture::next() {
     m_current = m_jobs.dequeue();
     m_directory = std::make_unique<QTemporaryDir>();
     if (!m_directory->isValid()) {
+        emit failed(m_current.id);
         finish();
         return;
     }
@@ -84,17 +84,20 @@ void PreviewCapture::startCurrent() {
                      "--scene-path=" + m_directory->path(), "--scene-prefix=frame",
                      m_current.url.toString(QUrl::FullyEncoded)});
     m_poll.start();
-    m_timeout.start(45000);
+    // Avoid blocking every queued preview on a seek outside the available pieces.
+    m_timeout.start(m_current.startSeconds > 0 ? 8000 : 20000);
     emit started(m_current.id);
 }
 bool PreviewCapture::saveFrame() {
     if (m_current.id.isEmpty() || !m_directory)
         return false;
     const QString file = m_directory->filePath("frame.png");
-    if (QFileInfo(file).size() > 4 * 1024 * 1024)
+    const auto bytes = QFileInfo(file).size();
+    if (bytes <= 0 || bytes > 4 * 1024 * 1024)
         return false;
     QImageReader reader(file);
-    if (!reader.size().isValid() || reader.size().width() > 2048 || reader.size().height() > 2048)
+    const auto size = reader.size();
+    if (!size.isValid() || size.width() > 2048 || size.height() > 2048)
         return false;
     const auto frame = reader.read();
     if (!usefulFrame(frame) || !writeArtworkImage(m_current.destination, frame))

@@ -5,6 +5,7 @@
 
 namespace bitfly {
 QString ownedThumbnailPath(const QString& root, const QString& id);
+QString ownedFramePath(const QString& root, const QString& id);
 bool writeArtworkImage(const QString& path, const QImage& image);
 
 // A local fallback until a video frame or user-selected image is available.

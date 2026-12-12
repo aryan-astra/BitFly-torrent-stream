@@ -64,6 +64,7 @@ class PreviewTests final : public QObject {
         capture.submit("cancelled", server.url("preview/0"), vlc, cancelled, 0);
         capture.cancel("cancelled");
         capture.submit("saved", server.url("preview/0"), vlc, saved, 0);
+        capture.submit("saved", server.url("preview/0"), vlc, cancelled, 0);
         QTRY_COMPARE_WITH_TIMEOUT(ready.size(), 1, 25000);
         QCOMPARE(ready.first().first().toString(), "saved");
         QVERIFY(!QFile::exists(cancelled));
@@ -204,7 +205,20 @@ class PreviewTests final : public QObject {
             controller.history().first().toMap().value("thumbnailKind").toString(),
             QString("frame"), 60000);
         const auto id = controller.history().first().toMap().value("id").toString();
-        QVERIFY(PreviewCapture::usefulFrame(QImage(ownedThumbnailPath(data.path(), id))));
+        const auto framePath = ownedFramePath(data.path(), id);
+        const auto coverPath = ownedThumbnailPath(data.path(), id);
+        const QImage captured(framePath);
+        QVERIFY(PreviewCapture::usefulFrame(captured));
+        QVERIFY(!QImage(coverPath).isNull());
+        QSignalSpy extraStarts(capture, &PreviewCapture::started);
+        controller.setArtworkMode(id, "cover");
+        QCOMPARE(controller.sessions().first().toMap().value("thumbnailKind").toString(),
+                 "generated");
+        QVERIFY(controller.sessions().first().toMap().value("hasFrame").toBool());
+        controller.setArtworkMode(id, "frame");
+        QCOMPARE(controller.sessions().first().toMap().value("thumbnailKind").toString(), "frame");
+        QCOMPARE(QImage(framePath), captured);
+        QVERIFY(extraStarts.isEmpty());
         QVERIFY(!controller.sessions().first().toMap().value("vlcRunning").toBool());
         if (!tailIndex) {
             // The real player must report progress and seek on the next launch.

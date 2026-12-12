@@ -21,6 +21,7 @@
 #include <QJsonObject>
 #include <QNetworkReply>
 #include <QProcessEnvironment>
+#include <QRandomGenerator>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTcpServer>
@@ -28,6 +29,7 @@
 #include <QTimer>
 #include <QUrlQuery>
 #include <QUuid>
+#include <algorithm>
 
 namespace bitfly {
 static QString dataRoot() {
@@ -55,6 +57,16 @@ static bool videoFile(const QString& name) {
     static const QStringList extensions = {"mp4", "mkv",  "avi", "webm", "mov", "m4v",
                                            "ts",  "m2ts", "wmv", "mpg",  "mpeg"};
     return extensions.contains(QFileInfo(name).suffix().toLower());
+}
+
+static bool needsFrame(const QVariantMap& entry) {
+    return entry.value("artworkMode") == "frame" && !entry.value("hasFrame").toBool();
+}
+
+static void copyArtwork(QVariantMap& row, const QVariantMap& entry) {
+    for (const auto* key :
+         {"thumbnail", "thumbnailKind", "artworkMode", "hasFrame", "hasCustomCover"})
+        row[key] = entry.value(key);
 }
 
 static bool hasCachedMedia(const QVariantMap& row) {
@@ -127,13 +139,18 @@ ApplicationController::ApplicationController(QObject* parent, QString directory)
         emit changed();
     });
     connect(m_previews, &PreviewCapture::failed, this, [this](QString id) {
-        if (m_stopping)
+        if (m_stopping || !needsFrame(historyEntry(id))) {
+            if (!m_stopping && historyEntry(id).value("artworkMode") == "frame") {
+                m_previewStatus[id] = "Preview unavailable · previous frame kept";
+                emit changed();
+            }
             return;
+        }
         const auto row = session(id);
         m_previewFailedBytes[id] = row.value("downloaded").toLongLong();
         const int count = ++m_previewFailures[id];
         m_previewRetryAfter[id] =
-            QDateTime::currentMSecsSinceEpoch() + qMin(300000, 30000 * (1 << qMin(count - 1, 4)));
+            QDateTime::currentMSecsSinceEpoch() + qMin(300000, 5000 * (1 << qMin(count - 1, 6)));
         m_previewStatus[id] = row.value("progress").toDouble() >= 1.0
                                   ? "Preview unavailable · use the artwork menu to retry"
                                   : "Waiting for video data · preview will retry automatically";
@@ -152,6 +169,8 @@ ApplicationController::ApplicationController(QObject* parent, QString directory)
         ensureThumbnail(entry);
         value = entry;
     }
+    connect(this, &ApplicationController::changed, this,
+            &ApplicationController::refreshSavedStreams);
     m_queue = m_store.get("queue", QVariantList{}).toList();
     m_context = new QObject;
     m_context->moveToThread(&m_worker);
@@ -182,7 +201,7 @@ ApplicationController::ApplicationController(QObject* parent, QString directory)
                     auto row = item.toMap();
                     const auto id = row.value("id").toString();
                     const auto saved = historyEntry(id);
-                    if (m_generatePreviews && validVlc(m_vlcPath) &&
+                    if (m_generatePreviews && needsFrame(saved) && validVlc(m_vlcPath) &&
                         row.value("selected", -1).toInt() < 0 && !m_requested.contains(id) &&
                         !row.value("state").toString().contains("pause", Qt::CaseInsensitive) &&
                         saved.value("fileIndex", -1).toInt() < 0 &&
@@ -203,26 +222,15 @@ ApplicationController::ApplicationController(QObject* parent, QString directory)
                         QDateTime::currentMSecsSinceEpoch() >= m_previewRetryAfter.value(id) &&
                         row.value("downloaded").toLongLong() > m_previewFailedBytes.value(id) &&
                         !row.value("state").toString().contains("pause", Qt::CaseInsensitive) &&
-                        saved.value("thumbnailKind", "generated") == "generated") {
+                        needsFrame(saved)) {
                         m_previewFailedBytes.remove(id);
                         QTimer::singleShot(0, this, [this, id] {
                             if (m_generatePreviews && !m_stopping && !session(id).isEmpty() &&
-                                historyEntry(id).value("thumbnailKind", "generated") == "generated")
-                                refreshPreview(id);
+                                needsFrame(historyEntry(id)))
+                                requestPreview(id);
                         });
                     }
-                    row["previewStatus"] = m_previewStatus.value(id);
-                    if (m_generatePreviews && row.value("previewStatus").toString().isEmpty() &&
-                        saved.value("thumbnailKind", "generated") == "generated" &&
-                        videoFile(row.value("selectedName").toString())) {
-                        row["previewStatus"] =
-                            !validVlc(m_vlcPath) ? "Install VLC to create video previews"
-                            : row.value("state").toString().contains("pause", Qt::CaseInsensitive)
-                                ? "Preview paused"
-                                : "Waiting for video preview data…";
-                    }
-                    row["thumbnail"] = saved.value("thumbnail");
-                    row["thumbnailKind"] = saved.value("thumbnailKind", "generated");
+                    updateSessionArtwork(row, saved);
                     row["vlcRunning"] = m_players.contains(id);
                     row["torrentState"] = row.value("state");
                     if (m_players.contains(id))
@@ -256,8 +264,9 @@ ApplicationController::ApplicationController(QObject* parent, QString directory)
                         for (qsizetype i = m_queue.size(); i-- > 0;)
                             if (m_queue[i].toMap().value("id").toString() == id)
                                 m_queue.removeAt(i);
-                        m_previews->cancel(id);
+                        cancelPreview(id);
                         QFile::remove(ownedThumbnailPath(m_dataRoot, id));
+                        QFile::remove(ownedFramePath(m_dataRoot, id));
                         persist();
                         setNotice("Removed the entry, its artwork, and retained cached files.");
                         emit changed();
@@ -305,6 +314,7 @@ ApplicationController::ApplicationController(QObject* parent, QString directory)
         fail("Cannot open session database: " + m_store.error());
     else
         persist();
+    refreshSavedStreams();
 }
 ApplicationController::~ApplicationController() {
     m_stopping = true;
@@ -349,6 +359,7 @@ void ApplicationController::clearNotice() {
     emit changed();
 }
 void ApplicationController::persist() {
+    m_savedRefreshAt = 0;
     const QList<QPair<QString, QVariant>> values = {
         {"cachePath", m_cachePath},
         {"storageRoots", m_storageRoots},
@@ -374,23 +385,52 @@ void ApplicationController::persist() {
         fail("Cannot save settings: " + m_store.error());
 }
 
-QVariantList ApplicationController::savedStreams() const {
+void ApplicationController::refreshSavedStreams() {
     QSet<QString> active;
     for (const auto& value : m_sessions)
         active.insert(value.toMap().value("id").toString());
 
+    // Engine progress and player status change frequently. Recheck the filesystem only
+    // on library changes, active membership changes, or periodically for external deletes.
+    const auto now = QDateTime::currentMSecsSinceEpoch();
+    if (now < m_savedRefreshAt && m_savedActiveIds == active)
+        return;
     QVariantList saved;
     for (const auto& value : m_history) {
         const auto entry = value.toMap();
         const auto id = entry.value("id").toString();
         if (id.isEmpty() || active.contains(id) || m_forgotten.contains(id))
             continue;
-        saved.append(QVariantMap{{"id", id},
-                                 {"name", entry.value("name")},
-                                 {"thumbnail", entry.value("thumbnail")},
-                                 {"available", hasCachedMedia(entry)}});
+        QVariantMap row{{"id", id}, {"available", hasCachedMedia(entry)}, {"previewStatus", ""}};
+        for (const auto* key : {"name", "fileName", "total", "opened"})
+            row[key] = entry.value(key);
+        copyArtwork(row, entry);
+        saved.append(row);
     }
-    return saved;
+    // Preserve the history order for ties and older entries without timestamps.
+    std::stable_sort(saved.begin(), saved.end(), [](const QVariant& a, const QVariant& b) {
+        return a.toMap().value("opened").toString() > b.toMap().value("opened").toString();
+    });
+    m_savedRefreshAt = now + 10000;
+    m_savedActiveIds = std::move(active);
+    if (m_savedStreams != saved) {
+        m_savedStreams = std::move(saved);
+        emit savedStreamsChanged();
+    }
+}
+
+void ApplicationController::updateSessionArtwork(QVariantMap& row, const QVariantMap& entry) const {
+    copyArtwork(row, entry);
+    const auto id = row.value("id").toString();
+    row["previewStatus"] = m_previewStatus.value(id);
+    if (m_generatePreviews && row.value("previewStatus").toString().isEmpty() &&
+        needsFrame(entry) && videoFile(row.value("selectedName").toString())) {
+        row["previewStatus"] =
+            !validVlc(m_vlcPath) ? "Install VLC to create video previews"
+            : row.value("state").toString().contains("pause", Qt::CaseInsensitive)
+                ? "Preview paused"
+                : "Waiting for video preview data…";
+    }
 }
 
 QVariantMap ApplicationController::updatedEntry(const QVariantMap& row) {
@@ -400,7 +440,11 @@ QVariantMap ApplicationController::updatedEntry(const QVariantMap& row) {
         entry["id"] = id;
         entry["opened"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
     }
-    entry["name"] = displayTitle(row);
+    const auto title = displayTitle(row);
+    const bool needsArtwork =
+        !entry.contains("artworkMode") ||
+        (entry.value("thumbnailKind") == "generated" && entry.value("name").toString() != title);
+    entry["name"] = title;
     if (!row.value("magnet").toString().isEmpty())
         entry["magnet"] = row.value("magnet");
     for (const auto* key : {"input", "savePath", "total"})
@@ -411,7 +455,8 @@ QVariantMap ApplicationController::updatedEntry(const QVariantMap& row) {
         entry["fileIndex"] = selected;
     if (!row.value("selectedName").toString().isEmpty())
         entry["fileName"] = row.value("selectedName");
-    ensureThumbnail(entry);
+    if (needsArtwork)
+        ensureThumbnail(entry);
     return entry;
 }
 
@@ -464,30 +509,47 @@ void ApplicationController::ensureThumbnail(QVariantMap& entry) {
     const QString title = entry.value("name").toString().trimmed().isEmpty()
                               ? QStringLiteral("BitFly Library")
                               : entry.value("name").toString().trimmed();
-    const QString path = ownedThumbnailPath(m_dataRoot, id);
-    if (!QFileInfo::exists(path)) {
+    const QString cover = ownedThumbnailPath(m_dataRoot, id);
+    const QString frame = ownedFramePath(m_dataRoot, id);
+    const bool legacyEntry = !entry.contains("artworkMode");
+    const auto oldKind = entry.value("thumbnailKind").toString();
+    if (legacyEntry && !QFileInfo::exists(cover) && !QUuid(id).isNull()) {
         const QString legacy = QDir(m_dataRoot).filePath("thumbnails/" + id + ".png");
-        if (!QUuid(id).isNull() && QFileInfo(legacy).isFile() && !QFileInfo(legacy).isSymLink()) {
-            QFile::copy(legacy, path);
-            if (QFileInfo::exists(path))
-                QFile::remove(legacy);
-        }
+        if (QFileInfo(legacy).isFile() && !QFileInfo(legacy).isSymLink())
+            QFile::rename(legacy, cover);
     }
-    if (entry.value("thumbnailKind").toString().isEmpty())
-        entry["thumbnailKind"] = "generated";
-    const bool needsWrite =
-        !QFileInfo::exists(path) || (entry.value("thumbnailKind") == "generated" &&
-                                     entry.value("thumbTitle").toString() != title);
-    if (needsWrite) {
-        QString error;
-        if (writeCoverArt(path, title, id, &error, 384))
+    // Older databases used a single file for every kind of artwork. Keep a legacy
+    // frame intact until it can be moved safely into the separate frame cache.
+    if (legacyEntry && oldKind == "frame" && QFileInfo::exists(cover) &&
+        !QFileInfo::exists(frame) && !QFile::rename(cover, frame)) {
+        entry["thumbnail"] = QUrl::fromLocalFile(cover).toString();
+        return;
+    }
+    if (legacyEntry)
+        entry["artworkMode"] = oldKind == "custom" ? "cover" : "frame";
+    const bool custom =
+        entry.value("hasCustomCover", oldKind == "custom").toBool() && QFileInfo(cover).isFile();
+    const bool hasFrame = QFileInfo(frame).isFile();
+    const bool showFrame = entry.value("artworkMode") == "frame" && hasFrame;
+    entry["hasCustomCover"] = custom;
+    entry["hasFrame"] = hasFrame;
+    entry["thumbnailKind"] = showFrame ? "frame" : custom ? "custom" : "generated";
+    if (!showFrame && !custom &&
+        (entry.value("thumbTitle").toString() != title || !QFileInfo::exists(cover))) {
+        if (writeCoverArt(cover, title, id, nullptr, 384))
             entry["thumbTitle"] = title;
     }
-    if (QFileInfo::exists(path)) {
-        auto url = QUrl::fromLocalFile(path);
-        url.setQuery("v=" + QString::number(QFileInfo(path).lastModified().toMSecsSinceEpoch()));
-        entry["thumbnail"] = url.toString();
+    const QFileInfo image(showFrame ? frame : cover);
+    if (!image.isFile()) {
+        entry.remove("thumbnail");
+        entry.remove("thumbnailRatio");
+        return;
     }
+    auto url = QUrl::fromLocalFile(image.filePath());
+    url.setQuery("v=" + QString::number(image.lastModified().toMSecsSinceEpoch()));
+    entry["thumbnail"] = url.toString();
+    const auto size = QImageReader(image.filePath()).size();
+    entry["thumbnailRatio"] = size.width() / double(qMax(1, size.height()));
 }
 QVariantMap ApplicationController::session(QString id) const {
     for (const auto& value : m_sessions)
@@ -721,9 +783,8 @@ void ApplicationController::pause(QString id, bool paused) {
     }
     if (paused) {
         m_requested.remove(id);
-        m_previews->cancel(id);
-        m_previewStatus[id] = "Preview paused";
-    } else if (historyEntry(id).value("thumbnailKind", "generated") == "generated") {
+        cancelPreview(id);
+    } else if (needsFrame(historyEntry(id))) {
         m_previewFailedBytes[id] = -1;
         m_previewRetryAfter[id] = 0;
     }
@@ -735,7 +796,7 @@ void ApplicationController::remove(QString id, bool deleteData) {
         return;
     }
     m_requested.remove(id);
-    m_previews->cancel(id);
+    cancelPreview(id);
     ++m_seedGeneration[id];
     QMetaObject::invokeMethod(m_context,
                               [this, id, deleteData] { m_engine->remove(id, deleteData); });
@@ -826,7 +887,7 @@ void ApplicationController::removeLibraryEntry(QString id) {
         return;
     ++m_seedGeneration[id];
     m_pendingForget.insert(id);
-    m_previews->cancel(id);
+    cancelPreview(id);
     QMetaObject::invokeMethod(m_context, [this, id] { m_engine->purge(id); });
     setNotice("Removing the saved entry and its retained files…");
     emit changed();
@@ -974,14 +1035,13 @@ void ApplicationController::setGeneratePreviews(bool value) {
     m_generatePreviews = value;
     if (!value)
         for (const auto& row : m_sessions)
-            m_previews->cancel(row.toMap().value("id").toString());
+            cancelPreview(row.toMap().value("id").toString());
     if (value)
         for (const auto& value : m_sessions) {
             const auto row = value.toMap();
             const auto id = row.value("id").toString();
-            if (row.value("selected", -1).toInt() >= 0 &&
-                historyEntry(id).value("thumbnailKind", "generated") == "generated")
-                refreshPreview(id);
+            if (row.value("selected", -1).toInt() >= 0 && needsFrame(historyEntry(id)))
+                requestPreview(id);
         }
     persist();
     emit changed();
@@ -1017,63 +1077,118 @@ void ApplicationController::setPlayerPath(QUrl url) {
     persist();
     emit changed();
 }
-void ApplicationController::capturePreview(QString id, QUrl url) {
-    const auto row = session(id);
-    if (!m_generatePreviews || m_stopping || !validVlc(m_vlcPath) || row.isEmpty() ||
-        m_forgotten.contains(id))
+void ApplicationController::cancelPreview(const QString& id) {
+    if (m_previews)
+        m_previews->cancel(id);
+    m_previewStatus.remove(id);
+    m_previewFailedBytes.remove(id);
+    m_previewRetryAfter.remove(id);
+    m_previewFailures.remove(id);
+    m_previewSelections.remove(id);
+}
+void ApplicationController::capturePreview(QString id, QUrl url, bool refresh) {
+    if (!m_generatePreviews || m_stopping || m_forgotten.contains(id) ||
+        m_pendingForget.contains(id))
         return;
     const auto entry = historyEntry(id);
-    const QString kind = entry.value("thumbnailKind", "generated").toString();
-    if (kind == "custom" || (kind == "frame" && PreviewCapture::usefulFrame(
-                                                    QImage(ownedThumbnailPath(m_dataRoot, id)))))
+    if (entry.value("artworkMode") != "frame" || (!refresh && !needsFrame(entry)))
         return;
-    if (row.value("state").toString().contains("pause", Qt::CaseInsensitive))
+    const auto row = session(id);
+    if (!videoFile(row.value("selectedName").toString()) || !validVlc(m_vlcPath) ||
+        row.value("torrentState", row.value("state"))
+            .toString()
+            .contains("pause", Qt::CaseInsensitive))
         return;
-    if (videoFile(row.value("selectedName").toString()))
-        m_previews->submit(id, url, m_vlcPath, ownedThumbnailPath(m_dataRoot, id));
+    // Start near the buffered opening. Only an explicit refresh asks for a later still.
+    m_previews->submit(id, url, m_vlcPath, ownedFramePath(m_dataRoot, id),
+                       refresh ? QRandomGenerator::global()->bounded(30, 91) : 3);
 }
 void ApplicationController::artworkReady(QString id, QString kind) {
     if (m_stopping || m_forgotten.contains(id) || m_pendingForget.contains(id))
         return;
-    m_previewStatus.remove(id);
-    m_previewFailedBytes.remove(id);
-    m_previewFailures.remove(id);
+    cancelPreview(id);
     for (auto& value : m_history) {
         auto row = value.toMap();
         if (row.value("id").toString() != id)
             continue;
-        row["thumbnailKind"] = kind;
-        row["thumbnailRatio"] =
-            QImageReader(ownedThumbnailPath(m_dataRoot, id)).size().width() /
-            double(qMax(1, QImageReader(ownedThumbnailPath(m_dataRoot, id)).size().height()));
+        row["artworkMode"] = kind == "frame" ? "frame" : "cover";
+        if (kind == "custom" || kind == "generated")
+            row["hasCustomCover"] = kind == "custom";
+        if (kind == "generated")
+            row.remove("thumbTitle");
         ensureThumbnail(row);
+        if (kind == "generated" && !row.contains("thumbTitle")) {
+            fail("Could not restore the original cover.");
+            return;
+        }
         value = row;
+        for (auto& item : m_sessions) {
+            auto active = item.toMap();
+            if (active.value("id") == id) {
+                updateSessionArtwork(active, row);
+                item = active;
+                break;
+            }
+        }
         persist();
         emit changed();
         return;
     }
+}
+void ApplicationController::requestPreview(QString id, bool refresh) {
+    const int index = session(id).value("selected", -1).toInt();
+    if (index < 0 || m_stopping)
+        return;
+    QMetaObject::invokeMethod(m_context, [this, id, index, refresh] {
+        const QUrl url = m_http->url(id + "/" + QString::number(index));
+        QMetaObject::invokeMethod(this, [this, id, index, url, refresh] {
+            if (session(id).value("selected", -1).toInt() == index)
+                capturePreview(id, url, refresh);
+        });
+    });
+}
+void ApplicationController::setArtworkMode(QString id, QString mode) {
+    const auto entry = historyEntry(id);
+    if (entry.isEmpty() || (mode != "frame" && mode != "cover"))
+        return;
+    if (mode == "cover" || QFileInfo(ownedFramePath(m_dataRoot, id)).isFile()) {
+        artworkReady(id, mode);
+        return;
+    }
+    if (!m_generatePreviews || !validVlc(m_vlcPath)) {
+        fail("Enable video previews and select an installed VLC in Settings to capture a frame.");
+        return;
+    }
+    const auto row = session(id);
+    if (row.isEmpty()) {
+        fail("Reopen this stream to capture its first video frame.");
+        return;
+    }
+    artworkReady(id, "frame");
+    requestPreview(id);
+}
+void ApplicationController::resetLibraryArtwork(QString id) {
+    artworkReady(id, "generated");
 }
 void ApplicationController::refreshPreview(QString id) {
     if (!m_generatePreviews || !validVlc(m_vlcPath)) {
         fail("Enable video previews and select an installed VLC in Settings to capture a frame.");
         return;
     }
-    if (session(id).value("selected", -1).toInt() < 0) {
+    const auto row = session(id);
+    if (!videoFile(row.value("selectedName").toString()) || row.value("selected", -1).toInt() < 0) {
         fail("Select a video in an active session to capture its preview.");
         return;
     }
-    for (auto& value : m_history) {
-        auto row = value.toMap();
-        if (row.value("id").toString() == id) {
-            row["thumbnailKind"] = "generated";
-            value = row;
-        }
+    if (row.value("torrentState", row.value("state"))
+            .toString()
+            .contains("pause", Qt::CaseInsensitive)) {
+        fail("Resume this stream to capture a new frame.");
+        return;
     }
-    const int index = session(id).value("selected", -1).toInt();
-    QMetaObject::invokeMethod(m_context, [this, id, index] {
-        const QUrl url = m_http->url(id + "/" + QString::number(index));
-        QMetaObject::invokeMethod(this, [this, id, url] { capturePreview(id, url); });
-    });
+    if (historyEntry(id).value("artworkMode") != "frame")
+        artworkReady(id, "frame");
+    requestPreview(id, true);
 }
 void ApplicationController::setLibraryArtwork(QString id, QUrl file) {
     if (historyEntry(id).isEmpty() || !file.isLocalFile() ||
@@ -1094,7 +1209,6 @@ void ApplicationController::setLibraryArtwork(QString id, QUrl file) {
         fail("This image could not be opened.");
         return;
     }
-    m_previews->cancel(id);
     if (!writeArtworkImage(ownedThumbnailPath(m_dataRoot, id), image)) {
         fail("Could not save the library artwork.");
         return;
