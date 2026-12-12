@@ -26,3 +26,11 @@ Use libtorrent v2.0.11 commit `9d7443f467147d1784fb7516d2a882db1abb5a8b`
 with its pinned submodules. OpenSSL enables HTTPS trackers; Qt Network can use
 Windows Schannel. Packaging must deploy all discovered DLL dependencies and Qt
 plugins. See scripts/package.ps1 and the release guide.
+
+For a local MinGW source build, CMake generates a build-only copy of
+libtorrent's `random.cpp` when it finds the affected seed initialization.
+The generator stays thread-local, but its seed is destroyed immediately after
+initialization to avoid a crash during worker teardown. The dependency checkout
+stays unchanged. The MSVC/vcpkg builds do not use this adjustment. MinGW strips
+symbols from the Release and MinSizeRel app executables. Use RelWithDebInfo for
+debugging.
