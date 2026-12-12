@@ -102,6 +102,7 @@ struct HttpServer::Client {
     qsizetype outputOffset = 0;
     QString streamId;
     qint64 position = 0;
+    qint64 nextDemand = 0;
     qint64 end = -1;
     qint64 fileSize = 0;
     qint64 lastProgressMs = 0;
@@ -380,14 +381,27 @@ void HttpServer::pump(Client* client) {
         client->output.clear();
         client->outputOffset = 0;
         const qint64 remaining = client->end - client->position + 1;
-        d->source->demand(client->streamId, client->position, std::min(remaining, DemandWindow));
+        // Refresh halfway through the requested window. Short reads and pending
+        // pieces trigger an immediate retry, even with very small torrent pieces.
+        if (client->position >= client->nextDemand) {
+            const qint64 window = std::min(remaining, DemandWindow);
+            d->source->demand(client->streamId, client->position, window);
+            client->nextDemand = client->position + std::min(window, DemandWindow / 2);
+        }
         const qint64 allowance =
             std::min({ReadChunk, remaining, MaxSocketQueue - client->socket->bytesToWrite()});
         if (allowance <= 0)
             return;
         client->output = d->source->readVerified(client->streamId, client->position, allowance);
-        if (client->output.isEmpty())
+        if (client->output.size() < allowance)
+            client->nextDemand = client->position;
+        if (client->output.isEmpty()) {
+            // Selection changes and removal revoke the stream. Close immediately
+            // instead of holding a player or preview open for the stall timeout.
+            if (!d->source->describe(client->streamId))
+                client->socket->disconnectFromHost();
             return;
+        }
         if (client->output.size() > allowance)
             client->output.truncate(qsizetype(allowance));
         client->position += client->output.size();

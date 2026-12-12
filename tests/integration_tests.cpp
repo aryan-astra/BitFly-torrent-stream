@@ -293,6 +293,22 @@ class IntegrationTests final : public QObject {
         QCOMPARE(added.count(), 3);
         QCOMPARE(QDir::cleanPath(findSession(sessions, id).value("savePath").toString()),
                  QDir::cleanPath(QDir(currentBase).filePath("torrents/" + id + "/data")));
+        // A pending magnet has no libtorrent payload yet. Removal still needs
+        // exactly one completion, and must honor the ownership marker.
+        const QString recreated = QDir(currentBase).filePath("torrents/" + id);
+        QFile owner(QDir(recreated).filePath(".bitfly-session"));
+        QVERIFY(owner.remove());
+        engine.remove(id, true);
+        QCOMPARE(removed.count(), 4);
+        QVERIFY(!removed.last().at(2).toBool());
+        QVERIFY(QFileInfo::exists(recreated));
+        QVERIFY(owner.open(QIODevice::WriteOnly));
+        QCOMPARE(owner.write(id.toUtf8()), qint64(id.size()));
+        owner.close();
+        engine.remove(id, true);
+        QTRY_COMPARE_WITH_TIMEOUT(removed.count(), 5, 5000);
+        QVERIFY(removed.last().at(2).toBool());
+        QVERIFY(!QFileInfo::exists(recreated));
         QVERIFY(awaitStop(engine));
     }
 
@@ -507,6 +523,8 @@ class IntegrationTests final : public QObject {
         }
         qInfo().noquote() << QStringLiteral("INTEGRATION_INPUT mode=%1 kind=%2 input=%3")
                                  .arg(mode, inputKind, engineInput);
+        QElapsedTimer startupTimer;
+        startupTimer.start();
         engine->add(engineInput);
         QTRY_VERIFY2_WITH_TIMEOUT(
             !latestSessions.isEmpty() &&
@@ -577,6 +595,11 @@ class IntegrationTests final : public QObject {
             QFAIL(qPrintable(diagnostic + QLatin1Char(' ') + seederState));
         }
         QCOMPARE(ready.first().at(0).toString(), id);
+        const qint64 startupMs = startupTimer.elapsed();
+        QCOMPARE(stateAtReady.value("buffer").toDouble(), 1.0);
+        QVERIFY(!engine->describe(id + "/invalid").has_value());
+        QVERIFY(engine->readVerified(id + "/invalid", 0, 4096).isEmpty());
+        QCOMPARE(engine->readVerified(id + "/0", 16377, 8192), expected.mid(16377, 8192));
         QCOMPARE(stateAtReady.value("selected").toInt(), 0);
         QVERIFY(!stateAtReady.value("selectedName").toString().isEmpty());
         QVERIFY(!stateAtReady.value("savePath").toString().isEmpty());
@@ -643,10 +666,12 @@ class IntegrationTests final : public QObject {
         }
         qInfo().noquote()
             << QStringLiteral(
-                   "INTEGRATION_METRICS mode=%1 downloaded_at_stream_ready=%2 seek_ranges_ms=%3")
+                   "INTEGRATION_METRICS mode=%1 downloaded_at_stream_ready=%2 seek_ranges_ms=%3 "
+                   "startup_ms=%4")
                    .arg(mode)
                    .arg(downloadedAtReady)
-                   .arg(seekTimer.elapsed());
+                   .arg(seekTimer.elapsed())
+                   .arg(startupMs);
 
         const QString vlcPath = qEnvironmentVariable("BITFLY_TEST_VLC");
         if (!vlcPath.isEmpty()) {

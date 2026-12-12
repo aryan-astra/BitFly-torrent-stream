@@ -74,6 +74,9 @@ class TorrentEngine final : public QObject, public ByteSource {
     void addTorrent(const QString& id, const QString& input, bool restore = false,
                     const QString& existingDir = {}, bool notifyAdded = false);
     void configureFiles(Torrent& t);
+    void detachTorrent(Torrent& torrent);
+    bool ownsDirectory(const QString& dir, const QString& id) const;
+    bool removeOwnedDirectory(const QString& dir, const QString& id) const;
     void finishRemoval(Torrent* torrent, bool success);
     bool validateMetadata(Torrent& t);
     void maybeStreamReady(Torrent& t);
@@ -82,6 +85,8 @@ class TorrentEngine final : public QObject, public ByteSource {
     void applyStreamWindow(Torrent& t, qint64 offset);
     void resetStreamWindow(Torrent& t);
     void requestPieceReads(Torrent& t);
+    Torrent* streamTorrent(const QString& id) const;
+    qint64 cachedBytes(const Torrent& t, qint64 offset, qint64 maxBytes, QByteArray* output);
     void cachePiece(const QString& key, QByteArray bytes);
     void evictCache();
     void scanManagedStorage();
