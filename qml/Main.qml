@@ -29,6 +29,7 @@ ApplicationWindow {
     property string page: "Library"
     property string pendingRemovalId: ""
     property bool pendingRemovalIsLibrary: false
+    property bool pendingHasFiles: false
     property string pendingRemovalName: ""
     property string endedSessionId: ""
     property string pendingArtworkId: ""
@@ -632,6 +633,7 @@ ApplicationWindow {
                                         window.pendingRemovalId = id
                                         window.pendingRemovalName = window.displayName(shelfCell.modelData)
                                         window.pendingRemovalIsLibrary = true
+                                        window.pendingHasFiles = shelfCell.modelData.available === true
                                         removeDialog.open()
                                     }
                                 }
@@ -1082,10 +1084,10 @@ ApplicationWindow {
     Dialog {
         id: removeDialog
         objectName: "removalDialog"
-        title: window.pendingRemovalIsLibrary ? "Delete saved stream?" : "Stop this session?"
+        title: window.pendingRemovalIsLibrary ? "Remove saved stream?" : "Stop this session?"
         modal: true
         anchors.centerIn: parent
-        width: 430
+        width: 500
         padding: 20
         background: Rectangle {
             color: Theme.raised
@@ -1108,7 +1110,9 @@ ApplicationWindow {
             Label {
                 Layout.fillWidth: true
                 text: window.pendingRemovalIsLibrary
-                      ? "This permanently deletes the saved link, artwork and any downloaded files BitFly kept for this stream. You’ll need to add the torrent again to watch it."
+                      ? (window.pendingHasFiles
+                         ? "Delete files only to keep the link and artwork. Delete stream and files also removes the saved entry and its queued files."
+                         : "This deletes the saved link, artwork, queue entries and any partial downloads for this stream.")
                       : "This stops the torrent and removes its queued files. The link stays in your library so you can stream it again."
                 color: Theme.secondary
                 font.pixelSize: 12
@@ -1149,6 +1153,15 @@ ApplicationWindow {
                 spacing: 8
                 Item { Layout.fillWidth: true }
                 QuietButton { objectName: "cancelRemoval"; text: "Cancel"; onClicked: removeDialog.close() }
+                QuietButton {
+                    objectName: "clearDownload"
+                    visible: window.pendingRemovalIsLibrary && window.pendingHasFiles
+                    text: "Delete files only"
+                    onClicked: {
+                        app.clearDownload(window.pendingRemovalId)
+                        removeDialog.close()
+                    }
+                }
                 QuietButton {
                     objectName: "confirmRemoval"
                     text: window.pendingRemovalIsLibrary ? "Delete stream and files"

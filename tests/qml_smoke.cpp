@@ -258,6 +258,10 @@ class MockApp final : public QObject {
         emit changed();
     }
     Q_INVOKABLE void relaunch(const QString&) {}
+    QString clearedDownload;
+    Q_INVOKABLE void clearDownload(const QString& id) {
+        clearedDownload = id;
+    }
     Q_INVOKABLE void removeLibraryEntry(const QString& id) {
         removedEntry = id;
     }
@@ -550,7 +554,12 @@ int main(int argc, char** argv) {
         if (!QTest::qWaitFor([&] { return firstHasCard("shelf-1"); }, 1000))
             return 40;
         auto* first = shelf->property("currentItem").value<QQuickItem*>();
-        if (!click(first->findChild<QObject*>("removeSaved_shelf-1")) ||
+        auto* removeSaved = first->findChild<QObject*>("removeSaved_shelf-1");
+        if (!click(removeSaved) || !click(window->findChild<QObject*>("clearDownload")) ||
+            controller.clearedDownload != "shelf-1" || !controller.removedEntry.isEmpty())
+            return 42;
+        QCoreApplication::processEvents();
+        if (!click(removeSaved) ||
             window->property("pendingRemovalName").toString() != "The Quiet Orbit" ||
             !window->property("pendingRemovalIsLibrary").toBool() ||
             !click(window->findChild<QObject*>("confirmRemoval")) ||

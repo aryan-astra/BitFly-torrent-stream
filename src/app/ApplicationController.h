@@ -176,6 +176,7 @@ class ApplicationController : public QObject {
     Q_INVOKABLE void clearNotice();
     Q_INVOKABLE void relaunch(QString id);
     Q_INVOKABLE void removeLibraryEntry(QString id);
+    Q_INVOKABLE void clearDownload(QString id);
     Q_INVOKABLE void openStorageFolder();
     Q_INVOKABLE void revealSession(QString id);
   signals:
@@ -235,7 +236,9 @@ class ApplicationController : public QObject {
     };
     QHash<QString, PendingRelaunch> m_pendingRelaunch;
     QSet<QString> m_forgotten;
-    QSet<QString> m_pendingForget;
+    enum class Removal { Stop, FilesOnly, Forget };
+    void purgeSaved(const QString& id, Removal action);
+    QHash<QString, Removal> m_removals;
     QSet<QString> m_previewSelections;
     QHash<QString, qint64> m_previewFailedBytes, m_previewRetryAfter;
     QHash<QString, int> m_previewFailures;

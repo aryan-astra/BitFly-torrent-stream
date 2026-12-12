@@ -247,30 +247,43 @@ ApplicationController::ApplicationController(QObject* parent, QString directory)
             });
             connect(m_engine, &TorrentEngine::error, this,
                     [this](QString message) { fail(message); });
-            connect(m_engine, &TorrentEngine::removalFinished, this,
-                    [this](QString id, bool, bool success) {
-                        if (!m_pendingForget.remove(id)) {
-                            emit changed();
-                            return;
-                        }
-                        if (!success) {
-                            fail("Could not remove the cached files. The library entry was kept.");
-                            return;
-                        }
-                        m_forgotten.insert(id);
-                        for (qsizetype i = m_history.size(); i-- > 0;)
-                            if (m_history[i].toMap().value("id").toString() == id)
-                                m_history.removeAt(i);
-                        for (qsizetype i = m_queue.size(); i-- > 0;)
-                            if (m_queue[i].toMap().value("id").toString() == id)
-                                m_queue.removeAt(i);
-                        cancelPreview(id);
-                        QFile::remove(ownedThumbnailPath(m_dataRoot, id));
-                        QFile::remove(ownedFramePath(m_dataRoot, id));
-                        persist();
-                        setNotice("Removed the entry, its artwork, and retained cached files.");
+            connect(
+                m_engine, &TorrentEngine::removalFinished, this,
+                [this](QString id, bool, bool success) {
+                    if (!m_removals.contains(id))
+                        return;
+                    const auto action = m_removals.take(id);
+                    m_savedRefreshAt = 0;
+                    if (!success) {
+                        m_notice.clear();
+                        fail("Could not complete removal. Your saved stream and queue were kept.");
+                        return;
+                    }
+                    if (action == Removal::FilesOnly) {
+                        setNotice("Downloaded files deleted. The saved link and artwork are still "
+                                  "in your library.");
                         emit changed();
-                    });
+                        return;
+                    }
+                    for (qsizetype i = m_queue.size(); i-- > 0;)
+                        if (m_queue[i].toMap().value("id").toString() == id)
+                            m_queue.removeAt(i);
+                    if (action == Removal::Stop) {
+                        persist();
+                        emit changed();
+                        return;
+                    }
+                    m_forgotten.insert(id);
+                    for (qsizetype i = m_history.size(); i-- > 0;)
+                        if (m_history[i].toMap().value("id").toString() == id)
+                            m_history.removeAt(i);
+                    cancelPreview(id);
+                    QFile::remove(ownedThumbnailPath(m_dataRoot, id));
+                    QFile::remove(ownedFramePath(m_dataRoot, id));
+                    persist();
+                    setNotice("Removed the entry, its artwork, and retained cached files.");
+                    emit changed();
+                });
             connect(m_engine, &TorrentEngine::sessionAdded, this,
                     [this](QString id, QString input) {
                         const QString key = magnetKey(input);
@@ -791,20 +804,18 @@ void ApplicationController::pause(QString id, bool paused) {
     QMetaObject::invokeMethod(m_context, [this, id, paused] { m_engine->pause(id, paused); });
 }
 void ApplicationController::remove(QString id, bool deleteData) {
+    if (m_removals.contains(id))
+        return;
     if (m_players.contains(id)) {
         fail("Close this session’s VLC window before removing its cached data.");
         return;
     }
+    m_removals.insert(id, Removal::Stop);
     m_requested.remove(id);
     cancelPreview(id);
     ++m_seedGeneration[id];
     QMetaObject::invokeMethod(m_context,
                               [this, id, deleteData] { m_engine->remove(id, deleteData); });
-    for (int i = m_queue.size() - 1; i >= 0; --i)
-        if (m_queue[i].toMap().value("id").toString() == id)
-            m_queue.removeAt(i);
-    persist();
-    emit changed();
 }
 void ApplicationController::finishSession(QString id, QString action) {
     if (action == "delete")
@@ -825,6 +836,10 @@ void ApplicationController::relaunch(QString id) {
     requestSavedPlayback(id, -1);
 }
 bool ApplicationController::requestSavedPlayback(QString id, int requestedIndex) {
+    if (m_removals.contains(id)) {
+        fail("Wait for removal to finish before reopening this stream.");
+        return false;
+    }
     const auto current = session(id);
     if (!current.isEmpty())
         return play(id,
@@ -872,6 +887,14 @@ bool ApplicationController::requestSavedPlayback(QString id, int requestedIndex)
 }
 
 void ApplicationController::removeLibraryEntry(QString id) {
+    purgeSaved(id, Removal::Forget);
+}
+
+void ApplicationController::clearDownload(QString id) {
+    purgeSaved(id, Removal::FilesOnly);
+}
+
+void ApplicationController::purgeSaved(const QString& id, Removal action) {
     const auto entry = historyEntry(id);
     if (entry.isEmpty())
         return;
@@ -883,13 +906,14 @@ void ApplicationController::removeLibraryEntry(QString id) {
         fail("Close this session’s VLC window before deleting it from the library.");
         return;
     }
-    if (m_pendingForget.contains(id))
+    if (m_removals.contains(id))
         return;
     ++m_seedGeneration[id];
-    m_pendingForget.insert(id);
+    m_removals.insert(id, action);
     cancelPreview(id);
     QMetaObject::invokeMethod(m_context, [this, id] { m_engine->purge(id); });
-    setNotice("Removing the saved entry and its retained files…");
+    setNotice(action == Removal::FilesOnly ? "Deleting downloaded files…"
+                                           : "Removing the saved entry and its retained files…");
     emit changed();
 }
 
@@ -1087,8 +1111,7 @@ void ApplicationController::cancelPreview(const QString& id) {
     m_previewSelections.remove(id);
 }
 void ApplicationController::capturePreview(QString id, QUrl url, bool refresh) {
-    if (!m_generatePreviews || m_stopping || m_forgotten.contains(id) ||
-        m_pendingForget.contains(id))
+    if (!m_generatePreviews || m_stopping || m_forgotten.contains(id) || m_removals.contains(id))
         return;
     const auto entry = historyEntry(id);
     if (entry.value("artworkMode") != "frame" || (!refresh && !needsFrame(entry)))
@@ -1104,7 +1127,7 @@ void ApplicationController::capturePreview(QString id, QUrl url, bool refresh) {
                        refresh ? QRandomGenerator::global()->bounded(30, 91) : 3);
 }
 void ApplicationController::artworkReady(QString id, QString kind) {
-    if (m_stopping || m_forgotten.contains(id) || m_pendingForget.contains(id))
+    if (m_stopping || m_forgotten.contains(id) || m_removals.contains(id))
         return;
     cancelPreview(id);
     for (auto& value : m_history) {

@@ -136,8 +136,20 @@ class ControllerTests final : public QObject {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
         const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        const auto root = directory.filePath("cache/torrents/" + id);
+        const auto data = root + "/data";
+        QVERIFY(QDir().mkpath(data + "/clips"));
+        QFile marker(root + "/.retained");
+        QVERIFY(marker.open(QIODevice::WriteOnly));
+        QCOMPARE(marker.write(id.toUtf8()), id.size());
+        marker.close();
+        QFile video(data + "/clips/short.avi");
+        QVERIFY(video.open(QIODevice::WriteOnly));
+        QCOMPARE(video.write("payload"), 7);
+        video.close();
         seed(directory.path(), {QVariantMap{{"id", id},
                                             {"name", "My film"},
+                                            {"savePath", data},
                                             {"fileName", "clips/short.avi"},
                                             {"total", 12345},
                                             {"thumbnailKind", "frame"}}});
@@ -193,8 +205,17 @@ class ControllerTests final : public QObject {
             QVERIFY(!saved().value("hasCustomCover").toBool());
             QCOMPARE(QImage(cover).size(), QSize(384, 384));
             QCOMPARE(QImage(frame), still);
+            QVERIFY(saved().value("available").toBool());
+            controller.enqueue(id, 0);
+            controller.clearDownload(id);
+            QTRY_VERIFY_WITH_TIMEOUT(!saved().value("available").toBool(), 5000);
+            QVERIFY(!QFileInfo::exists(root));
+            QCOMPARE(controller.queue().size(), 1);
+            QCOMPARE(QImage(frame), still);
+            QVERIFY(QFileInfo::exists(cover));
             controller.removeLibraryEntry(id);
             QTRY_VERIFY_WITH_TIMEOUT(controller.savedStreams().isEmpty(), 5000);
+            QVERIFY(controller.queue().isEmpty());
             QVERIFY(!QFile::exists(frame));
             QVERIFY(!QFile::exists(cover));
             QCOMPARE(QImage(input), custom);
@@ -334,9 +355,11 @@ class ControllerTests final : public QObject {
         controller.setCachePath(QUrl::fromLocalFile(next));
         QTRY_COMPARE_WITH_TIMEOUT(controller.cachePath(), QFileInfo(next).canonicalFilePath(),
                                   3000);
+        controller.enqueue("../outside", 2);
         controller.removeLibraryEntry("../outside");
         QTRY_VERIFY_WITH_TIMEOUT(!controller.error().isEmpty(), 3000);
         QCOMPARE(controller.history().size(), 1);
+        QCOMPARE(controller.queue().size(), 1);
     }
 };
 QTEST_MAIN(ControllerTests)
