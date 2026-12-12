@@ -31,6 +31,22 @@ if(BITFLY_LIBTORRENT_SOURCE)
   set(build_examples OFF CACHE BOOL "" FORCE)
   set(build_tools OFF CACHE BOOL "" FORCE)
   add_subdirectory("${BITFLY_LIBTORRENT_SOURCE}" external/libtorrent EXCLUDE_FROM_ALL)
+  if(MINGW)
+    # MinGW can free emulated TLS before seed_seq's destructor runs on thread exit.
+    # Keep the per-thread generator, but destroy the seed during initialization.
+    set(random_source "${BITFLY_LIBTORRENT_SOURCE}/src/random.cpp")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${random_source}")
+    file(READ "${random_source}" random_code)
+    string(REGEX REPLACE
+      "thread_local static std::seed_seq seed[^;]*;[ \t\r\n]+thread_local static std::mt19937 rng\\(seed\\);"
+      "thread_local static std::mt19937 rng = [&] { std::seed_seq seed({dev(), dev(), dev(), dev()}); return std::mt19937(seed); }();"
+      random_fixed "${random_code}")
+    if(NOT random_fixed STREQUAL random_code)
+      file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/random-mingw.cpp" CONTENT "@random_fixed@" @ONLY)
+      set_source_files_properties("${random_source}" TARGET_DIRECTORY torrent-rasterbar PROPERTIES HEADER_FILE_ONLY TRUE)
+      target_sources(torrent-rasterbar PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/random-mingw.cpp")
+    endif()
+  endif()
   set(BITFLY_TORRENT_TARGET torrent-rasterbar)
 else()
   find_package(LibtorrentRasterbar 2.0.11 CONFIG REQUIRED)
@@ -60,6 +76,9 @@ add_library(bitfly_app STATIC src/app/ApplicationController.cpp src/app/Applicat
 target_compile_definitions(bitfly_app PRIVATE BITFLY_VERSION="${PROJECT_VERSION}")
 target_link_libraries(bitfly_app PUBLIC bitfly_stream bitfly_torrent bitfly_platform Qt6::Gui Qt6::Network)
 qt_add_executable(BitFly WIN32 src/main.cpp)
+if(MINGW)
+  target_link_options(BitFly PRIVATE "$<$<CONFIG:Release,MinSizeRel>:-s>")
+endif()
 target_include_directories(BitFly PRIVATE packaging)
 qt_add_resources(BitFly branding PREFIX "/branding" BASE packaging FILES packaging/BitFly.ico)
 target_compile_definitions(BitFly PRIVATE BITFLY_VERSION="${PROJECT_VERSION}")
