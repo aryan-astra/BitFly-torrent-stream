@@ -17,12 +17,12 @@ Button {
         color: root.hovered ? Theme.accentHover : Theme.accent
         font.family: Theme.fontFamily
         font.pixelSize: 12
-        font.underline: true
+        font.underline: root.hovered || root.activeFocus
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
     }
     background: Rectangle {
-        color: Theme.surface
+        color: "transparent"
         border.color: root.activeFocus ? Theme.accent : "transparent"
         border.width: root.activeFocus ? 1 : 0
         radius: 2

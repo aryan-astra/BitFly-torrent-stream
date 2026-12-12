@@ -6,12 +6,15 @@ import QtQuick.Layouts
 Rectangle {
     id: root
     required property var session
+    required property bool autoCapture
     signal playRequested(string id, int fileIndex)
     signal queueRequested(string id, int fileIndex)
     signal pauseRequested(string id, bool paused)
     signal removeRequested(string id)
     signal revealRequested(string id)
     signal artworkRequested(string id)
+    signal artworkModeRequested(string id, string mode)
+    signal resetCoverRequested(string id)
     signal refreshRequested(string id)
 
     property var mediaFiles: (session.files || []).filter(function (file) { return file.playable })
@@ -22,15 +25,17 @@ Rectangle {
         return mediaFiles.length ? mediaFiles[0] : null
     }
     readonly property bool isPaused: String(session.state || "").toLowerCase().indexOf("pause") >= 0
-    readonly property bool compact: width < 430
+    readonly property bool compact: width < 385
     implicitHeight: body.implicitHeight + 30
     radius: Theme.radiusLarge
     color: Theme.surface
-    border.color: Theme.line
+    border.color: hover.hovered ? Theme.accent : Theme.line
     border.width: 1
 
     function humanRate(bytesPerSecond) {
-        return bytesPerSecond > 0 ? Theme.humanSize(bytesPerSecond) + "/s" : "waiting for peers"
+        if (isPaused) return "Paused"
+        if (session.progress >= 1) return "Complete"
+        return bytesPerSecond > 0 ? Theme.humanSize(bytesPerSecond) + "/s" : "Waiting for peers"
     }
     function statusColor(state) {
         const value = String(state || "").toLowerCase()
@@ -40,15 +45,8 @@ Rectangle {
         return Theme.accent
     }
 
-    Rectangle {
-        anchors.left: parent.left
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        width: 3
-        radius: 2
-        color: root.statusColor(root.session.state)
-        opacity: 0.75
-    }
+    HoverHandler { id: hover }
+    Behavior on border.color { ColorAnimation { duration: Theme.fastMotion } }
 
     ColumnLayout {
         id: body
@@ -64,6 +62,18 @@ Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: implicitHeight
             source: String(root.session.thumbnail || "")
+            ArtworkButton {
+                anchors.top: parent.top
+                anchors.right: parent.right
+                anchors.margins: 6
+                entry: root.session
+                live: true
+                autoCapture: root.autoCapture
+                onChooseFile: root.artworkRequested(root.session.id)
+                onSelectMode: mode => root.artworkModeRequested(root.session.id, mode)
+                onResetCover: root.resetCoverRequested(root.session.id)
+                onCapture: root.refreshRequested(root.session.id)
+            }
         }
 
         Label {
@@ -91,6 +101,7 @@ Rectangle {
                     spacing: 3
                     Label {
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: root.session.name || "Resolving torrent…"
                         color: Theme.ink
                         font.family: Theme.fontFamily
@@ -142,7 +153,8 @@ Rectangle {
                     width: parent.width * Math.max(0, Math.min(1, Number(root.session.progress || 0)))
                     height: parent.height
                     radius: 3
-                    color: Theme.accent
+                    color: root.statusColor(root.session.state)
+                    Behavior on width { NumberAnimation { duration: Theme.motion; easing.type: Easing.OutCubic } }
                 }
             }
 
@@ -274,7 +286,7 @@ Rectangle {
                     onClicked: root.playRequested(root.session.id, root.selectedFile ? root.selectedFile.index : -1)
                 }
                 QuietButton {
-                    text: root.isPaused ? "Continue torrent" : "Pause"
+                    text: root.isPaused ? "Resume" : "Pause"
                     implicitHeight: 30
                     enabled: !!root.session.id && !root.session.vlcRunning
                     onClicked: root.pauseRequested(root.session.id, !root.isPaused)
@@ -289,11 +301,12 @@ Rectangle {
                 Item { Layout.fillWidth: true }
                 IconButton {
                     glyph: "⋯"
-                    hint: "Artwork and files"
+                    hint: "Queue and downloaded files"
                     onClicked: mediaMenu.popup()
                 }
                 IconButton {
-                    glyph: "✕"
+                    objectName: "removeSession_" + root.session.id
+                    glyph: "×"
                     hint: "Remove this session"
                     destructive: true
                     onClicked: root.removeRequested(root.session.id)
@@ -306,8 +319,6 @@ Rectangle {
     Accessible.name: root.session.name || "Torrent session"
     Menu {
         id: mediaMenu
-        Action { text: "Choose artwork…"; onTriggered: root.artworkRequested(root.session.id) }
-        Action { text: "Refresh video preview"; onTriggered: root.refreshRequested(root.session.id) }
         Action { text: "Show downloaded files"; onTriggered: root.revealRequested(root.session.id) }
         Action { text: "Add to queue"; enabled: !!root.selectedFile; onTriggered: root.queueRequested(root.session.id, root.selectedFile ? root.selectedFile.index : -1) }
     }

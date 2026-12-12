@@ -29,6 +29,7 @@ ApplicationWindow {
     property string page: "Library"
     property string pendingRemovalId: ""
     property bool pendingRemovalIsLibrary: false
+    property string pendingRemovalName: ""
     property string endedSessionId: ""
     property string pendingArtworkId: ""
 
@@ -62,7 +63,6 @@ ApplicationWindow {
     }
     function syncAll() {
         window.syncRows(activeSessions, app.sessions)
-        window.syncRows(libraryEntries, app.savedStreams)
     }
 
     ListModel {
@@ -70,10 +70,40 @@ ApplicationWindow {
         objectName: "activeSessions"
         dynamicRoles: true
     }
-    ListModel {
-        id: libraryEntries
-        objectName: "libraryEntries"
-        dynamicRoles: true
+    readonly property var savedRows: app.savedStreams
+    function savedMatches(toolbar) {
+        if (!toolbar) return []
+        const query = toolbar.query
+        const filter = toolbar.availability
+        const order = toolbar.order
+        const result = []
+        for (const row of window.savedRows) {
+            if (filter === 1 && !row.available || filter === 2 && row.available)
+                continue
+            if (query && !window.displayName(row).toLowerCase().includes(query)
+                      && !window.displayFile(row).toLowerCase().includes(query))
+                continue
+            result.push(row)
+        }
+        if (order === 1)
+            result.sort((a, b) => window.displayName(a).localeCompare(window.displayName(b)))
+        else if (order === 2)
+            result.sort((a, b) => (b.total || 0) - (a.total || 0))
+        return result
+    }
+
+    Shortcut {
+        sequence: "Ctrl+F"
+        enabled: window.page === "Library" && window.savedRows.length > 0 && !removeDialog.visible && !endedDialog.visible
+        onActivated: {
+            libraryScroll.headerItem.toolbar.focusSearch()
+            libraryScroll.revealToolbar()
+        }
+    }
+    Shortcut {
+        sequence: "Ctrl+L"
+        enabled: window.page === "Library" && !removeDialog.visible && !endedDialog.visible
+        onActivated: { magnetInput.forceActiveFocus(); magnetInput.selectAll() }
     }
     Component.onCompleted: window.syncAll()
     Connections {
@@ -100,6 +130,7 @@ ApplicationWindow {
             Layout.preferredWidth: 190
             Layout.fillHeight: true
             color: Theme.rail
+            Rectangle { anchors.right: parent.right; height: parent.height; width: 1; color: Theme.line }
 
             ColumnLayout {
                 anchors.fill: parent
@@ -134,6 +165,7 @@ ApplicationWindow {
                     objectName: "navLibrary"
                     label: "Library"
                     iconName: "library"
+                    count: activeSessions.count + window.savedRows.length
                     selected: window.page === "Library"
                     Layout.fillWidth: true
                     onClicked: window.page = "Library"
@@ -142,6 +174,7 @@ ApplicationWindow {
                     objectName: "navQueue"
                     label: "Queue"
                     iconName: "queue"
+                    count: app.queue.length
                     selected: window.page === "Queue"
                     Layout.fillWidth: true
                     Layout.topMargin: 3
@@ -212,6 +245,7 @@ ApplicationWindow {
                                 height: parent.height
                                 radius: 2
                                 color: Theme.accent
+                                Behavior on width { NumberAnimation { duration: Theme.motion; easing.type: Easing.OutCubic } }
                             }
                         }
                         RowLayout {
@@ -247,7 +281,7 @@ ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 64
-                color: Theme.window
+                color: "#e8f6faff"
                 Label {
                     anchors.left: parent.left
                     anchors.leftMargin: 30
@@ -255,7 +289,7 @@ ApplicationWindow {
                     text: window.page
                     color: Theme.ink
                     font.family: Theme.displayFamily
-                    font.pixelSize: 32
+                    font.pixelSize: 30
                 }
                 Label {
                     visible: diagnostics.visible && app.advanced
@@ -274,6 +308,31 @@ ApplicationWindow {
                     anchors.verticalCenter: parent.verticalCenter
                     text: app.advanced ? "Hide diagnostics" : "Diagnostics"
                     onClicked: app.advanced = !app.advanced
+                }
+                ComboBox {
+                    id: settingsJump
+                    visible: window.page === "Settings"
+                    anchors.right: parent.right
+                    anchors.rightMargin: 30
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 198
+                    height: 34
+                    currentIndex: -1
+                    displayText: "Jump to section…"
+                    Accessible.name: "Jump to settings section"
+                    readonly property var sections: [storage, streaming, network, discovery,
+                                                     playback, appearance, cloudflare, updates]
+                    model: sections.map(section => section.title)
+                    onActivated: index => {
+                        const viewport = settingsScroll.contentItem
+                        viewport.contentY = Math.min(sections[index].y,
+                            Math.max(0, viewport.contentHeight - viewport.height))
+                    }
+                    background: Rectangle {
+                        radius: Theme.radiusSmall
+                        color: Theme.surface
+                        border.color: settingsJump.activeFocus ? Theme.accent : Theme.line
+                    }
                 }
             }
 
@@ -297,6 +356,7 @@ ApplicationWindow {
                     spacing: 10
                     Label {
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: banner.isError ? app.error : app.notice
                         color: banner.isError ? Theme.danger : Theme.accent
                         font.pixelSize: 12
@@ -311,6 +371,19 @@ ApplicationWindow {
 
             StackLayout {
                 id: pages
+                onCurrentIndexChanged: if (!Theme.reducedMotion) pageArrival.restart()
+                transform: Translate { id: pageOffset }
+                ParallelAnimation {
+                    id: pageArrival
+                    NumberAnimation {
+                        target: pages; property: "opacity"
+                        from: 0.45; to: 1; duration: Theme.fastMotion
+                    }
+                    NumberAnimation {
+                        target: pageOffset; property: "y"
+                        from: 8; to: 0; duration: Theme.motion; easing.type: Easing.OutCubic
+                    }
+                }
                 currentIndex: window.page === "Queue" ? 1 : window.page === "Settings" ? 2 : window.page === "Search" ? 3 : 0
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -365,7 +438,7 @@ ApplicationWindow {
                                     font.family: Theme.fontFamily
                                     font.pixelSize: 14
                                     background: Rectangle { color: "transparent" }
-                                    onAccepted: addButton.clicked()
+                                    onAccepted: if (addButton.enabled) addButton.clicked()
                                 }
                                 QuietButton {
                                     text: "Open .torrent"
@@ -390,16 +463,27 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             clip: true
-                            model: libraryEntries
+                            model: window.savedMatches(headerItem?.toolbar)
+                            function revealToolbar() {
+                                if (!headerItem || !headerItem.toolbar.visible) return
+                                userHasScrolled = activeSessions.count > 0
+                                contentY = headerItem.y + headerItem.toolbar.y
+                                returnToBounds()
+                            }
+                            boundsBehavior: Flickable.StopAtBounds
+                            populate: Transition {
+                                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.fastMotion }
+                            }
                             readonly property int columns: Math.max(2, Math.min(5, Math.floor(width / 218)))
                             cellWidth: width / columns
-                            cellHeight: cellWidth + 110
+                            cellHeight: Math.ceil((cellWidth - 34) * 9 / 16) + 142
                             cacheBuffer: cellHeight
                             reuseItems: true
                             property bool userHasScrolled: false
                             onMovementStarted: userHasScrolled = true
                             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                             header: ColumnLayout {
+                                property alias toolbar: savedTools
                                 width: libraryScroll.width
                                 spacing: 14
                                 onHeightChanged: {
@@ -433,14 +517,18 @@ ApplicationWindow {
                                                 objectName: "sessionCard_" + rowId
                                                 width: (activeFlow.width - (activeFlow.columns - 1) * activeFlow.spacing) / activeFlow.columns
                                                 session: payload
+                                                autoCapture: app.generatePreviews
                                                 onPlayRequested: (id, fileIndex) => app.play(id, fileIndex)
                                                 onQueueRequested: (id, fileIndex) => app.enqueue(id, fileIndex)
                                                 onPauseRequested: (id, paused) => app.pause(id, paused)
                                                 onArtworkRequested: id => { window.pendingArtworkId = id; artworkDialog.open() }
+                                                onArtworkModeRequested: (id, mode) => app.setArtworkMode(id, mode)
+                                                onResetCoverRequested: id => app.resetLibraryArtwork(id)
                                                 onRefreshRequested: id => app.refreshPreview(id)
                                                 onRevealRequested: id => app.revealSession(id)
                                                 onRemoveRequested: id => {
                                                     window.pendingRemovalId = id
+                                                    window.pendingRemovalName = window.displayName(payload)
                                                     window.pendingRemovalIsLibrary = false
                                                     removeDialog.open()
                                                 }
@@ -449,48 +537,100 @@ ApplicationWindow {
                                     }
                                 }
 
-                                Rectangle {
-                                    visible: activeSessions.count === 0 && libraryEntries.count === 0
+                                Item {
+                                    visible: activeSessions.count === 0 && window.savedRows.length === 0
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight: 110
-                                    radius: Theme.radiusLarge
-                                    color: Theme.surface
-                                    border.color: Theme.line
-                                    Label {
+                                    Layout.preferredHeight: Math.max(284, libraryScroll.height * 0.78)
+                                    ColumnLayout {
                                         anchors.centerIn: parent
-                                        text: "Paste a magnet link or open a .torrent file to get started."
-                                        color: Theme.ink
-                                        font.pixelSize: 14
+                                        spacing: 10
+                                        NavIcon {
+                                            name: "library"
+                                            Layout.alignment: Qt.AlignHCenter
+                                            Layout.preferredHeight: 88
+                                            Layout.preferredWidth: 88
+                                            sourceSize.width: 176
+                                            sourceSize.height: 176
+                                        }
+                                        Label {
+                                            Layout.alignment: Qt.AlignHCenter
+                                            text: "Your first stream"
+                                            color: Theme.ink
+                                            font.family: Theme.displayFamily
+                                            font.pixelSize: 30
+                                        }
+                                        Label {
+                                            Layout.alignment: Qt.AlignHCenter
+                                            text: "Add a magnet link or a .torrent file, then choose a video to play."
+                                            color: Theme.secondary
+                                            font.pixelSize: 15
+                                        }
+                                        RowLayout {
+                                            Layout.topMargin: 8
+                                            Layout.alignment: Qt.AlignHCenter
+                                            spacing: 8
+                                            QuietButton {
+                                                text: "Add a magnet link"
+                                                highlighted: true
+                                                onClicked: magnetInput.forceActiveFocus()
+                                            }
+                                            QuietButton { text: "Open .torrent"; onClicked: torrentDialog.open() }
+                                        }
                                     }
                                 }
 
-                                Label {
-                                    visible: libraryEntries.count > 0
-                                    Layout.topMargin: 8
-                                    text: "Saved streams (" + libraryEntries.count + ")"
-                                    color: Theme.ink
-                                    font.family: Theme.displayFamily
-                                    font.pixelSize: 21
+                                LibraryToolbar {
+                                    id: savedTools
+                                    visible: total > 0
+                                    Layout.fillWidth: true
+                                    total: window.savedRows.length
+                                    matches: libraryScroll.count
+                                    onCriteriaChanged: Qt.callLater(libraryScroll.revealToolbar)
+                                }
+                                Rectangle {
+                                    visible: window.savedRows.length > 0 && libraryScroll.count === 0
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 106
+                                    radius: Theme.radiusLarge
+                                    color: Theme.surface
+                                    border.color: Theme.line
+                                    ColumnLayout {
+                                        anchors.centerIn: parent
+                                        spacing: 8
+                                        Label {
+                                            text: "No saved streams match your filters."
+                                            color: Theme.secondary
+                                            font.pixelSize: 15
+                                        }
+                                        QuietButton {
+                                            objectName: "clearLibraryFilters"
+                                            Layout.alignment: Qt.AlignHCenter
+                                            text: "Clear filters"
+                                            onClicked: savedTools.resetFilters()
+                                        }
+                                    }
                                 }
                             }
                             delegate: Item {
                                 id: shelfCell
-                                required property string rowId
-                                required property var payload
+                                required property var modelData
                                 width: libraryScroll.cellWidth
                                 height: libraryScroll.cellHeight
                                 PosterCard {
-                                    objectName: "libraryCard_" + shelfCell.rowId
+                                    objectName: "libraryCard_" + shelfCell.modelData.id
                                     anchors.top: parent.top
                                     anchors.left: parent.left
                                     anchors.right: parent.right
                                     anchors.margins: 7
-                                    entry: shelfCell.payload
+                                    entry: shelfCell.modelData
+                                    onArtworkModeRequested: (id, mode) => app.setArtworkMode(id, mode)
+                                    onResetCoverRequested: id => app.resetLibraryArtwork(id)
                                     onPlayRequested: id => app.relaunch(id)
                                     onArtworkRequested: id => { window.pendingArtworkId = id; artworkDialog.open() }
                                     onRevealRequested: id => app.revealSession(id)
                                     onRemoveRequested: id => {
                                         window.pendingRemovalId = id
+                                        window.pendingRemovalName = window.displayName(shelfCell.modelData)
                                         window.pendingRemovalIsLibrary = true
                                         removeDialog.open()
                                     }
@@ -510,11 +650,12 @@ ApplicationWindow {
 
                         RowLayout {
                             Layout.fillWidth: true
+                            spacing: 12
                             Label {
                                 text: "Up next"
                                 color: Theme.ink
-                                font.pixelSize: 15
-                                font.weight: Font.DemiBold
+                                font.family: Theme.displayFamily
+                                font.pixelSize: 21
                             }
                             Label {
                                 text: "Your next file opens when the current player closes."
@@ -554,6 +695,7 @@ ApplicationWindow {
                                         radius: Theme.radius
                                         color: Theme.surface
                                         border.color: queueHover.hovered ? Theme.accent : Theme.line
+                                        Behavior on border.color { ColorAnimation { duration: Theme.fastMotion } }
                                         RowLayout {
                                             anchors.fill: parent
                                             anchors.leftMargin: 10
@@ -563,7 +705,7 @@ ApplicationWindow {
                                                 implicitWidth: 38
                                                 implicitHeight: 38
                                                 radius: Theme.radiusSmall
-                                                color: Theme.raised
+                                                color: queueRow.index === 0 ? Theme.accentWash : Theme.raised
                                                 Label {
                                                     anchors.centerIn: parent
                                                     text: (queueRow.index + 1).toString().padStart(2, "0")
@@ -579,6 +721,7 @@ ApplicationWindow {
                                                 Label {
                                                     Layout.fillWidth: true
                                                     text: window.displayName(queueRow.modelData)
+                                                    textFormat: Text.PlainText
                                                     color: Theme.ink
                                                     font.pixelSize: 14
                                                     font.weight: Font.DemiBold
@@ -588,6 +731,7 @@ ApplicationWindow {
                                                     visible: window.displayFile(queueRow.modelData).length > 0
                                                     Layout.fillWidth: true
                                                     text: window.displayFile(queueRow.modelData)
+                                                    textFormat: Text.PlainText
                                                     color: Theme.secondary
                                                     font.pixelSize: 12
                                                     elide: Text.ElideMiddle
@@ -672,6 +816,7 @@ ApplicationWindow {
                             spacing: 10
 
                             SettingsCard {
+                                id: storage
                                 title: "Storage"
                                 SettingRow {
                                     title: "Download folder"
@@ -698,6 +843,7 @@ ApplicationWindow {
                             }
 
                             SettingsCard {
+                                id: streaming
                                 title: "Streaming"
                                 SettingRow {
                                     title: "Read-ahead buffer"
@@ -729,6 +875,7 @@ ApplicationWindow {
                             }
 
                             SettingsCard {
+                                id: network
                                 title: "Network"
                                 SettingRow {
                                     title: "Peer connections"
@@ -773,6 +920,7 @@ ApplicationWindow {
                             }
 
                             SettingsCard {
+                                id: discovery
                                 title: "Discovery"
                                 SettingRow {
                                     title: "Find peers with DHT"
@@ -792,6 +940,7 @@ ApplicationWindow {
                             }
 
                             SettingsCard {
+                                id: playback
                                 title: "Playback"
                                 SettingRow {
                                     title: "External player"
@@ -817,6 +966,7 @@ ApplicationWindow {
                             }
 
                             SettingsCard {
+                                id: appearance
                                 title: "Look & feel"
                                 SettingRow {
                                     title: "Reduce motion"
@@ -824,19 +974,25 @@ ApplicationWindow {
                                     Switch { checked: app.reducedMotion; onToggled: app.reducedMotion = checked; Accessible.name: "Reduce motion" }
                                 }
                                 SettingRow {
-                                    title: "Video previews"
-                                    hint: "Use installed VLC to sample a later video frame, even if another player is selected. Blank frames are skipped; slow streams may need Refresh video preview. Turning this off keeps saved artwork."
+                                    title: "Automatic video previews"
+                                    hint: "Use VLC to capture a video frame while streaming. Open the Cover or Frame menu on a stream to switch artwork or capture a new frame. Existing artwork stays saved when this is off."
                                     Switch { checked: app.generatePreviews; onToggled: app.generatePreviews = checked; Accessible.name: "Generate video previews" }
                                 }
                             }
 
                             SettingsCard {
+                                id: cloudflare
                                 title: "Cloudflare connection"
                                 SettingRow {
                                     title: "Cloudflare One Client"
                                     hint: "This separate client changes your device's network connection, including other apps. BitFly does not bundle it or enable it automatically."
                                     detail: app.cloudflareStatus
-                                    QuietButton { text: "Refresh"; enabled: !app.cloudflareBusy; onClicked: app.refreshCloudflare() }
+                                    QuietButton {
+                                        objectName: "refreshCloudflare"
+                                        text: app.cloudflareBusy ? "Checking…" : "Refresh"
+                                        enabled: !app.cloudflareBusy
+                                        onClicked: app.refreshCloudflare()
+                                    }
                                     QuietButton { text: app.cloudflareInstalled ? "Open client" : "Get client"; onClicked: app.cloudflareInstalled ? app.openCloudflareClient() : app.openCloudflareDownload() }
                                 }
                                 SettingRow {
@@ -867,6 +1023,7 @@ ApplicationWindow {
                             }
 
                             SettingsCard {
+                                id: updates
                                 title: "Updates"
                                 SettingRow {
                                     title: "Stable releases"
@@ -924,7 +1081,8 @@ ApplicationWindow {
 
     Dialog {
         id: removeDialog
-        title: window.pendingRemovalIsLibrary ? "Remove from library?" : "Remove torrent?"
+        objectName: "removalDialog"
+        title: window.pendingRemovalIsLibrary ? "Delete saved stream?" : "Stop this session?"
         modal: true
         anchors.centerIn: parent
         width: 430
@@ -938,15 +1096,27 @@ ApplicationWindow {
             spacing: 12
             Label {
                 Layout.fillWidth: true
+                text: window.pendingRemovalName
+                textFormat: Text.PlainText
+                color: Theme.ink
+                font.pixelSize: 16
+                font.weight: Font.DemiBold
+                wrapMode: Text.Wrap
+                maximumLineCount: 3
+                elide: Text.ElideMiddle
+            }
+            Label {
+                Layout.fillWidth: true
                 text: window.pendingRemovalIsLibrary
-                      ? "This removes the saved poster and any retained files for this entry. You will need the magnet again to stream it."
-                      : "This stops the live session. Cached media can be kept for the library or deleted from disk."
+                      ? "This permanently deletes the saved link, artwork and any downloaded files BitFly kept for this stream. You’ll need to add the torrent again to watch it."
+                      : "This stops the torrent and removes its queued files. The link stays in your library so you can stream it again."
                 color: Theme.secondary
                 font.pixelSize: 12
                 wrapMode: Text.Wrap
             }
             CheckBox {
                 id: deleteData
+                objectName: "deleteData"
                 visible: !window.pendingRemovalIsLibrary
                 text: "Also delete downloaded data"
                 font.family: Theme.fontFamily
@@ -978,10 +1148,12 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 spacing: 8
                 Item { Layout.fillWidth: true }
-                QuietButton { text: "Cancel"; onClicked: removeDialog.close() }
+                QuietButton { objectName: "cancelRemoval"; text: "Cancel"; onClicked: removeDialog.close() }
                 QuietButton {
-                    text: "Remove"
-                    destructive: true
+                    objectName: "confirmRemoval"
+                    text: window.pendingRemovalIsLibrary ? "Delete stream and files"
+                          : deleteData.checked ? "Stop and delete files" : "Stop and keep files"
+                    destructive: window.pendingRemovalIsLibrary || deleteData.checked
                     onClicked: {
                         if (window.pendingRemovalIsLibrary)
                             app.removeLibraryEntry(window.pendingRemovalId)

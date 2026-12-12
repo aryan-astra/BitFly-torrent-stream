@@ -19,7 +19,7 @@
 class MockApp final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantList sessions MEMBER m_sessions NOTIFY changed)
-    Q_PROPERTY(QVariantList savedStreams MEMBER m_savedStreams NOTIFY changed)
+    Q_PROPERTY(QVariantList savedStreams MEMBER m_savedStreams NOTIFY savedStreamsChanged)
     Q_PROPERTY(QVariantList queue MEMBER m_queue NOTIFY changed)
     Q_PROPERTY(QString error MEMBER m_error NOTIFY changed)
     Q_PROPERTY(QString notice MEMBER m_notice NOTIFY changed)
@@ -101,6 +101,9 @@ class MockApp final : public QObject {
                                 {"fileName", i % 2 ? "Episode 01.mkv" : "Feature.mp4"},
                                 {"total", qint64(420 + i * 137) * 1024 * 1024},
                                 {"available", i % 2 == 0},
+                                {"hasFrame", i % 3 == 0},
+                                {"thumbnailKind", i % 3 == 0 ? "frame" : "generated"},
+                                {"artworkMode", i % 3 == 0 ? "frame" : "cover"},
                                 {"thumbnail", QUrl::fromLocalFile(path).toString()}});
             }
             return;
@@ -175,7 +178,12 @@ class MockApp final : public QObject {
     Q_INVOKABLE void moveQueue(int, int) {}
     Q_INVOKABLE void removeQueue(int) {}
     Q_INVOKABLE void pause(const QString&, bool) {}
-    Q_INVOKABLE void remove(const QString&, bool) {}
+    QString removedSession, removedEntry, artworkId, artworkMode;
+    bool deletedData = false, checkedCloudflare = false;
+    Q_INVOKABLE void remove(const QString& id, bool deleteData) {
+        removedSession = id;
+        deletedData = deleteData;
+    }
     Q_INVOKABLE void finishSession(const QString&, const QString&) {}
     Q_INVOKABLE void refreshSessions() {
         if (!m_sessions.isEmpty()) {
@@ -191,6 +199,11 @@ class MockApp final : public QObject {
     QString lastSearch;
     Q_INVOKABLE void setPlayerPath(const QUrl&) {}
     Q_INVOKABLE void refreshPreview(const QString&) {}
+    Q_INVOKABLE void setArtworkMode(const QString& id, const QString& mode) {
+        artworkId = id;
+        artworkMode = mode;
+    }
+    Q_INVOKABLE void resetLibraryArtwork(const QString&) {}
     Q_INVOKABLE void setLibraryArtwork(const QString&, const QUrl&) {}
     Q_INVOKABLE void configureSearch(const QString& feed, const QString& key) {
         m_searchFeed = feed;
@@ -205,7 +218,9 @@ class MockApp final : public QObject {
     Q_INVOKABLE void openSearchResult(int) {}
     Q_INVOKABLE void downloadUpdate() {}
     Q_INVOKABLE void installUpdate() {}
-    Q_INVOKABLE void refreshCloudflare() {}
+    Q_INVOKABLE void refreshCloudflare() {
+        checkedCloudflare = true;
+    }
     Q_INVOKABLE void connectCloudflare() {}
     Q_INVOKABLE void disconnectCloudflare() {}
     Q_INVOKABLE void setCloudflareMode(const QString&) {}
@@ -224,6 +239,9 @@ class MockApp final : public QObject {
         auto url = QUrl::fromLocalFile(path);
         url.setQuery("v=123");
         first.insert("thumbnail", url.toString());
+        first.insert("thumbnailKind", landscape ? "frame" : "generated");
+        first.insert("artworkMode", landscape ? "frame" : "cover");
+        first.insert("hasFrame", landscape);
         first.insert("previewStatus", "");
         m_sessions[0] = first;
         emit changed();
@@ -240,7 +258,9 @@ class MockApp final : public QObject {
         emit changed();
     }
     Q_INVOKABLE void relaunch(const QString&) {}
-    Q_INVOKABLE void removeLibraryEntry(const QString&) {}
+    Q_INVOKABLE void removeLibraryEntry(const QString& id) {
+        removedEntry = id;
+    }
     Q_INVOKABLE void openStorageFolder() {}
     Q_INVOKABLE void revealSession(const QString&) {}
     void setCacheLimitGiB(int value) {
@@ -269,6 +289,7 @@ class MockApp final : public QObject {
     }
   signals:
     void changed();
+    void savedStreamsChanged();
     void playbackEnded(const QString& id);
 
   private:
@@ -351,6 +372,9 @@ int main(int argc, char** argv) {
     window->setProperty("page", page);
     window->show();
     QTest::qWait(350);
+    const auto click = [](QObject* button) {
+        return button && QMetaObject::invokeMethod(button, "click");
+    };
     if (scenario == "dense") {
         window->setProperty("page", "Library");
         QTest::qWait(75);
@@ -432,6 +456,21 @@ int main(int argc, char** argv) {
                          shelf ? shelf->property("count").toInt() : -1);
             return 14;
         }
+        auto* chooseCover = card->findChild<QObject*>("useCover_session-1");
+        if (!chooseCover || !QMetaObject::invokeMethod(chooseCover, "trigger") ||
+            controller.artworkId != "session-1" || controller.artworkMode != "cover")
+            return 31;
+        auto* stop = card->findChild<QObject*>("removeSession_session-1");
+        auto* cancel = window->findChild<QObject*>("cancelRemoval");
+        auto* confirm = window->findChild<QObject*>("confirmRemoval");
+        auto* erase = window->findChild<QObject*>("deleteData");
+        if (!click(stop) || !erase || !erase->setProperty("checked", true) || !click(cancel) ||
+            !controller.removedSession.isEmpty())
+            return 32;
+        QCoreApplication::processEvents();
+        if (!click(stop) || erase->property("checked").toBool() || !click(confirm) ||
+            controller.removedSession != "session-1" || controller.deletedData)
+            return 33;
     }
     for (const auto& [name, target] :
          {qMakePair("navLibrary", "Library"), qMakePair("navQueue", "Queue"),
@@ -460,6 +499,8 @@ int main(int argc, char** argv) {
     if (!QTest::qWaitFor([tooltip] { return tooltip->property("visible").toBool(); }, 1500))
         return 24;
     queueNavigation->forceActiveFocus(Qt::TabFocusReason);
+    if (!click(window->findChild<QObject*>("refreshCloudflare")) || !controller.checkedCloudflare)
+        return 34;
     if (scenario == "large-library") {
         window->setProperty("page", "Library");
         QTest::qWait(100);
@@ -479,6 +520,42 @@ int main(int argc, char** argv) {
                 instantiated);
             return 20;
         }
+        auto* query = window->findChild<QObject*>("libraryQuery");
+        auto* filter = window->findChild<QObject*>("libraryFilter");
+        auto* sort = window->findChild<QObject*>("librarySort");
+        if (!query || !filter || !sort)
+            return 35;
+        const auto matches = [shelf](int count) {
+            return QTest::qWaitFor([=] { return shelf->property("count").toInt() == count; }, 1000);
+        };
+        query->setProperty("text", "  QUiet Orbit  ");
+        if (!matches(84))
+            return 36;
+        filter->setProperty("currentIndex", 2);
+        if (!matches(0) || !click(window->findChild<QObject*>("clearLibraryFilters")) ||
+            !matches(1000))
+            return 37;
+        query->setProperty("text", "Episode 01.mkv");
+        if (!matches(500))
+            return 38;
+        query->setProperty("text", "");
+        sort->setProperty("currentIndex", 2);
+        const auto firstHasCard = [shelf](const QString& id) {
+            auto* first = shelf->property("currentItem").value<QQuickItem*>();
+            return first && first->findChild<QQuickItem*>("libraryCard_" + id);
+        };
+        if (!matches(1000) || !QTest::qWaitFor([&] { return firstHasCard("shelf-1000"); }, 1000))
+            return 39;
+        sort->setProperty("currentIndex", 0);
+        if (!QTest::qWaitFor([&] { return firstHasCard("shelf-1"); }, 1000))
+            return 40;
+        auto* first = shelf->property("currentItem").value<QQuickItem*>();
+        if (!click(first->findChild<QObject*>("removeSaved_shelf-1")) ||
+            window->property("pendingRemovalName").toString() != "The Quiet Orbit" ||
+            !window->property("pendingRemovalIsLibrary").toBool() ||
+            !click(window->findChild<QObject*>("confirmRemoval")) ||
+            controller.removedEntry != "shelf-1")
+            return 41;
     }
     if (scenario == "search") {
         window->setProperty("page", "Search");

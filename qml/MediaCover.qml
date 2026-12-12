@@ -23,7 +23,7 @@ Item {
         radius: root.ready ? Theme.radius : width / 2
         color: Theme.sky
         clip: true
-        opacity: root.dimmed ? 0.48 : 1
+        opacity: root.dimmed ? 0.79 : 1
         Behavior on width { NumberAnimation { duration: Theme.coverMotion; easing.type: Easing.OutCubic } }
         Behavior on radius { NumberAnimation { duration: Theme.coverMotion; easing.type: Easing.OutCubic } }
         Image {
