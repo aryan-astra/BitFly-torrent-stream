@@ -1,9 +1,9 @@
 #include "SearchService.h"
 #include <QFile>
+#include <QHash>
 #include <QHostAddress>
 #include <QNetworkReply>
 #include <QRegularExpression>
-#include <QSet>
 #include <QUrlQuery>
 #include <QUuid>
 #include <QXmlStreamReader>
@@ -30,18 +30,21 @@ bool SearchService::sameOrigin(const QUrl& a, const QUrl& b) {
     return a.scheme() == b.scheme() && a.host().compare(b.host(), Qt::CaseInsensitive) == 0 &&
            port(a) == port(b);
 }
-bool SearchService::validMagnet(const QString& value) {
-    if (value.size() > 16384)
-        return false;
+static QString magnetHash(const QString& value) {
+    if (value.isEmpty() || value.size() > 16384)
+        return {};
     const QUrl url(value);
     if (!url.isValid() || url.scheme() != "magnet")
-        return false;
+        return {};
     static const QRegularExpression hash(
         "^urn:(btih:([0-9a-fA-F]{40}|[A-Z2-7a-z]{32})|btmh:1220[0-9a-fA-F]{64})$");
     for (const auto& xt : QUrlQuery(url).allQueryItemValues("xt"))
         if (hash.match(xt).hasMatch())
-            return true;
-    return false;
+            return xt.toLower();
+    return {};
+}
+bool SearchService::validMagnet(const QString& value) {
+    return !magnetHash(value).isEmpty();
 }
 bool SearchService::configure(QUrl feed, QString apiKey) {
     if (!safeEndpoint(feed)) {
@@ -78,7 +81,7 @@ QVariantList SearchService::parseFeed(const QByteArray& data, const QUrl& feed, 
         return reject("The search response is invalid or too large.");
     QXmlStreamReader xml(data);
     QVariantList results;
-    QSet<QString> seen;
+    QHash<QString, qsizetype> positions;
     bool rss = false;
     while (!xml.atEnd()) {
         xml.readNext();
@@ -125,24 +128,40 @@ QVariantList SearchService::parseFeed(const QByteArray& data, const QUrl& feed, 
             } else
                 xml.skipCurrentElement();
         }
-        if (!validMagnet(magnet))
-            magnet = validMagnet(link) ? link : QString();
-        const auto download = feed.resolved(QUrl(link));
-        if (title.trimmed().isEmpty() ||
-            (magnet.isEmpty() && (!safeEndpoint(download) || !sameOrigin(download, feed))))
+        if (title.trimmed().isEmpty())
             continue;
-        const auto identity = magnet.isEmpty() ? download.toString() : magnet;
-        if (seen.contains(identity))
+        auto identity = magnetHash(magnet);
+        if (identity.isEmpty()) {
+            magnet = link.trimmed();
+            identity = magnetHash(magnet);
+        }
+        QUrl download;
+        if (identity.isEmpty()) {
+            if (link.trimmed().isEmpty())
+                continue;
+            download = feed.resolved(QUrl(link.trimmed()));
+            if (!safeEndpoint(download) || !sameOrigin(download, feed))
+                continue;
+            QUrlQuery params(download);
+            params.removeAllQueryItems("apikey");
+            download.setQuery(params);
+            identity = download.toString();
+            magnet.clear();
+        }
+        // Preserve the indexer's ranking while preferring the better seeded duplicate.
+        const auto index = positions.value(identity, -1);
+        if (index >= 0 && results.at(index).toMap().value("seeders").toInt() >= seeders)
             continue;
-        seen.insert(identity);
-        results.push_back(QVariantMap{{"title", title},
-                                      {"size", size},
-                                      {"seeders", seeders},
-                                      {"provider", provider.isEmpty() ? feed.host() : provider},
-                                      {"magnet", magnet},
-                                      {"downloadUrl", magnet.isEmpty() ? download : QUrl()}});
-        if (results.size() == 100)
-            break;
+        QVariantMap row{
+            {"title", title},     {"size", size},
+            {"seeders", seeders}, {"provider", provider.isEmpty() ? feed.host() : provider},
+            {"magnet", magnet},   {"downloadUrl", download}};
+        if (index >= 0)
+            results[index] = row;
+        else if (results.size() < 100) {
+            positions.insert(identity, results.size());
+            results.append(row);
+        }
     }
     if (xml.hasError() || !rss)
         return reject("The provider did not return a valid Torznab feed.");
@@ -165,8 +184,6 @@ void SearchService::search(QString query) {
     parameters.addQueryItem("t", "search");
     parameters.addQueryItem("q", query);
     parameters.addQueryItem("limit", "100");
-    if (!m_apiKey.isEmpty())
-        parameters.addQueryItem("apikey", m_apiKey);
     url.setQuery(parameters);
     m_message = "Searching your configured indexers…";
     m_deadline.start(30000);

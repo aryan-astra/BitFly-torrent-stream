@@ -44,6 +44,25 @@ QByteArray feed(QString links = {}) {
 class ServicesTests final : public QObject {
     Q_OBJECT
   private slots:
+    void prefersTheHealthiestCopyOfAMagnetAndIgnoresMissingLinks() {
+        const QUrl endpoint("http://127.0.0.1:9117/torznab");
+        QString error;
+        const auto data = QByteArrayLiteral(
+            "<rss><channel><item><title>Missing</title></item>"
+            "<item><title>First</"
+            "title><link>magnet:?xt=urn:btih:0123456789012345678901234567890123456789"
+            "&amp;dn=First</link><attr name='seeders' value='1'/></item>"
+            "<item><title>Other</title><link>/torrent/2?apikey=secret</link></item>"
+            "<item><title>Healthy</"
+            "title><link>magnet:?dn=Second&amp;xt=urn:btih:0123456789012345678901234567890123456789"
+            "</link><attr name='seeders' value='20'/></item></channel></rss>");
+        const auto rows = SearchService::parseFeed(data, endpoint, &error);
+        QVERIFY(error.isEmpty());
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows.first().toMap()["title"].toString(), "Healthy");
+        QCOMPARE(rows.first().toMap()["seeders"].toInt(), 20);
+        QCOMPARE(rows.last().toMap()["downloadUrl"].toUrl(), endpoint.resolved(QUrl("/torrent/2")));
+    }
     void updateRequiresStableExactInstallerAndDigest() {
         QString error;
         auto parsed = UpdateService::parseRelease(release(), "1.0.0", "x64", &error);
