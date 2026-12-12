@@ -106,11 +106,14 @@ function Get-PeImports([string]$Path) {
 $skippedCrt = [Collections.Generic.List[string]]::new()
 
 $isMsvc = $qt -match 'msvc'
-if ($isMsvc) {
-    & $windeployqt --release --no-translations --skip-plugin-types qmltooling --exclude-plugins qsqlmimer,qsqlodbc,qsqlpsql --no-compiler-runtime --qmldir (Join-Path $repo 'qml') $exe
-} else {
-    & $windeployqt --release --no-translations --skip-plugin-types qmltooling --exclude-plugins qsqlmimer,qsqlodbc,qsqlpsql --qmldir (Join-Path $repo 'qml') $exe
-}
+# main.cpp selects Qt Quick's raster renderer before creating the application.
+$deployOptions = @(
+    '--release', '--no-translations', '--no-system-d3d-compiler', '--no-opengl-sw',
+    '--skip-plugin-types', 'qmltooling', '--exclude-plugins', 'qsqlmimer,qsqlodbc,qsqlpsql',
+    '--qmldir', (Join-Path $repo 'qml')
+)
+if ($isMsvc) { $deployOptions += '--no-compiler-runtime' }
+& $windeployqt @deployOptions $exe
 if ($LASTEXITCODE -ne 0) { throw "windeployqt failed with exit code $LASTEXITCODE" }
 
 $triplet = if ($Architecture -eq 'x64') { 'x64-windows' } else { 'arm64-windows' }
