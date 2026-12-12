@@ -321,14 +321,8 @@ ApplicationWindow {
                     currentIndex: -1
                     displayText: "Jump to section…"
                     Accessible.name: "Jump to settings section"
-                    readonly property var sections: [storage, streaming, network, discovery,
-                                                     playback, appearance, cloudflare, updates]
-                    model: sections.map(section => section.title)
-                    onActivated: index => {
-                        const viewport = settingsScroll.contentItem
-                        viewport.contentY = Math.min(sections[index].y,
-                            Math.max(0, viewport.contentHeight - viewport.height))
-                    }
+                    model: settingsPage.item?.sections.map(section => section.title) ?? []
+                    onActivated: index => settingsPage.item.jumpTo(index)
                     background: Rectangle {
                         radius: Theme.radiusSmall
                         color: Theme.surface
@@ -368,6 +362,12 @@ ApplicationWindow {
                         onClicked: banner.isError ? app.clearError() : app.clearNotice()
                     }
                 }
+            }
+
+            // Instantiate secondary pages on first visit, then retain their input and scroll state.
+            component DeferredPage: Loader {
+                active: false
+                StackLayout.onIsCurrentItemChanged: if (StackLayout.isCurrentItem) active = true
             }
 
             StackLayout {
@@ -643,8 +643,8 @@ ApplicationWindow {
                 }
 
                 // Queue -------------------------------------------------------
-                Item {
-                    ColumnLayout {
+                DeferredPage {
+                    sourceComponent: ColumnLayout {
                         anchors.fill: parent
                         anchors.margins: 30
                         anchors.topMargin: 8
@@ -798,9 +798,17 @@ ApplicationWindow {
                 }
 
                 // Settings ----------------------------------------------------
-                Item {
-                    ScrollView {
+                DeferredPage {
+                    id: settingsPage
+                    sourceComponent: ScrollView {
                         id: settingsScroll
+                        readonly property var sections: [storage, streaming, network, discovery,
+                                                         playback, appearance, cloudflare, updates]
+                        function jumpTo(index) {
+                            const viewport = contentItem
+                            viewport.contentY = Math.min(sections[index].y,
+                                Math.max(0, viewport.contentHeight - viewport.height))
+                        }
                         anchors.fill: parent
                         anchors.leftMargin: 30
                         anchors.rightMargin: 30
@@ -1046,9 +1054,11 @@ ApplicationWindow {
                         }
                     }
                 }
-                SearchPage {
-                    controller: app
-                    onStreamChosen: window.page = "Library"
+                DeferredPage {
+                    sourceComponent: SearchPage {
+                        controller: app
+                        onStreamChosen: window.page = "Library"
+                    }
                 }
             }
         }
