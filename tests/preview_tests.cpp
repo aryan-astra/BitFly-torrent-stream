@@ -258,10 +258,14 @@ class PreviewTests final : public QObject {
                                       10000);
             QCOMPARE(status(first, "?command=pl_forcepause").value("state").toString(),
                      QString("paused"));
-            status(first, "?command=seek&val=3");
+            // VLC can report a requested timestamp before its decoder has caught up.
+            // Require playback to advance beyond the seek before pausing for resume.
+            status(first, "?command=seek&val=2");
             status(first, "?command=pl_forceresume");
             QTRY_VERIFY_WITH_TIMEOUT(status(first).value("time").toInt() >= 3, 3000);
             status(first, "?command=pl_forcepause");
+            QTRY_COMPARE_WITH_TIMEOUT(status(first).value("state").toString(), QString("paused"),
+                                      3000);
             const int savedTime = status(first).value("time").toInt();
             QVERIFY(savedTime >= 3 && savedTime < 6);
             const QString magnet = QString::fromStdString(lt::make_magnet_uri(handle));
@@ -273,6 +277,7 @@ class PreviewTests final : public QObject {
                                                       .toHex());
             SessionStore progress(data.filePath("sessions.sqlite"));
             QTRY_COMPARE_WITH_TIMEOUT(progress.get(key, -1).toInt(), savedTime, 5000);
+            QCOMPARE(status(first).value("time").toInt(), savedTime);
             first->kill();
             QTRY_VERIFY_WITH_TIMEOUT(!player(), 5000);
             controller.clearError();

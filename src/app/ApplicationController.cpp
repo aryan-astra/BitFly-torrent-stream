@@ -696,7 +696,7 @@ void ApplicationController::launch(QString id, QUrl url) {
                       << "--http-port=" + QString::number(port)
                       << "--http-password=" + QString::fromLatin1(password) << media;
             auto* poll = new QTimer(process);
-            poll->setInterval(2000);
+            poll->setInterval(1000);
             connect(process, &QProcess::started, poll, qOverload<>(&QTimer::start));
             connect(process, &QProcess::finished, poll, &QTimer::stop);
             connect(
@@ -709,44 +709,55 @@ void ApplicationController::launch(QString id, QUrl url) {
                     QNetworkRequest request(QUrl("http://127.0.0.1:" + QString::number(port) +
                                                  "/requests/status.json"));
                     request.setRawHeader("Authorization", "Basic " + (":" + password).toBase64());
+                    // A VLC restart or a stalled status response can leave a stale socket.
+                    request.setRawHeader("Connection", "close");
                     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                                          QNetworkRequest::ManualRedirectPolicy);
                     request.setTransferTimeout(1500);
                     auto* reply = m_network.get(request);
                     connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
                     connect(process, &QObject::destroyed, reply, &QNetworkReply::abort);
-                    connect(
-                        reply, &QNetworkReply::finished, process,
-                        [this, reply, poll, progressKey, resume] {
-                            poll->setProperty("busy", false);
-                            const bool success =
-                                reply->error() == QNetworkReply::NoError &&
-                                reply->attribute(QNetworkRequest::HttpStatusCodeAttribute)
-                                        .toInt() == 200;
-                            if (!success || m_stopping)
-                                return;
-                            const auto status =
-                                QJsonDocument::fromJson(reply->read(256 * 1024)).object();
-                            if (status.value("state").toString() != "playing" &&
-                                status.value("state").toString() != "paused")
-                                return;
-                            const int time = status.value("time").toInt(-1),
-                                      length = status.value("length").toInt();
-                            if (time < 0 || time > 604800 || (length > 0 && time > length))
-                                return;
-                            if (!poll->property("observed").toBool() && resume > 0 &&
-                                time < qMax(1, resume - 5))
-                                return;
-                            poll->setProperty("observed", true);
-                            if (!m_store.put(progressKey,
-                                             length > 0 && time >= length - qMin(15, length / 20)
-                                                 ? 0
-                                                 : time)) {
-                                poll->stop();
-                                fail("Could not save playback progress. Check available disk "
-                                     "space.");
-                            }
-                        });
+                    connect(reply, &QNetworkReply::finished, process,
+                            [this, reply, poll, progressKey, resume] {
+                                poll->setProperty("busy", false);
+                                const bool success =
+                                    reply->error() == QNetworkReply::NoError &&
+                                    reply->attribute(QNetworkRequest::HttpStatusCodeAttribute)
+                                            .toInt() == 200;
+                                if (m_stopping || !poll->isActive())
+                                    return;
+                                if (!success) {
+                                    poll->start(500);
+                                    return;
+                                }
+                                const auto status =
+                                    QJsonDocument::fromJson(reply->read(256 * 1024)).object();
+                                const QString state = status.value("state").toString();
+                                const int interval = state == "paused" ? 2000 : 1000;
+                                if (poll->interval() != interval)
+                                    poll->start(interval);
+                                if (state != "playing" && state != "paused")
+                                    return;
+                                const int time = status.value("time").toInt(-1),
+                                          length = status.value("length").toInt();
+                                if (time < 0 || time > 604800 || (length > 0 && time > length))
+                                    return;
+                                if (!poll->property("observed").toBool() && resume > 0 &&
+                                    time < qMax(1, resume - 5))
+                                    return;
+                                poll->setProperty("observed", true);
+                                const int position =
+                                    length > 0 && time >= length - qMin(15, length / 20) ? 0 : time;
+                                if (poll->property("savedPosition") == position)
+                                    return;
+                                if (m_store.put(progressKey, position)) {
+                                    poll->setProperty("savedPosition", position);
+                                } else {
+                                    poll->stop();
+                                    fail("Could not save playback progress. Check available disk "
+                                         "space.");
+                                }
+                            });
                 });
             reservation.close();
         }
