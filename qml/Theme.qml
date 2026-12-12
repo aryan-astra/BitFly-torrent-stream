@@ -2,6 +2,14 @@ pragma Singleton
 import QtQuick
 
 QtObject {
+    function humanSize(bytes, empty = "0 B") {
+        if (!(bytes > 0)) return empty
+        const units = ["B", "KiB", "MiB", "GiB", "TiB"]
+        let value = bytes, unit = 0
+        while (value >= 1024 && unit < units.length - 1) { value /= 1024; ++unit }
+        return (unit === 0 ? Math.round(value) : value.toFixed(1)) + " " + units[unit]
+    }
+
     readonly property color window: "#eef2f7"
     readonly property color rail: "#e9edf3"
     readonly property color surface: "#f6f7fa"

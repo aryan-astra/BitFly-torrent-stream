@@ -10,11 +10,10 @@ Rectangle {
     signal removeRequested(string id)
     signal revealRequested(string id)
     signal artworkRequested(string id)
-    signal refreshRequested(string id)
     readonly property var item: root.entry || ({})
     readonly property string itemId: String(root.item.id || "")
     readonly property string title: String(root.item.name || "Untitled torrent")
-    readonly property bool available: root.item.active === true || root.item.available === true
+    readonly property bool available: root.item.available === true
     readonly property bool hovered: hover.hovered
     implicitWidth: 200
     implicitHeight: body.implicitHeight + 24
@@ -30,12 +29,16 @@ Rectangle {
         anchors.fill: parent
         anchors.margins: 12
         spacing: 7
-        MediaCover {
-            objectName: "cover_" + root.itemId
+        Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: implicitHeight
-            source: String(root.item.thumbnail || "")
-            dimmed: !root.available
+            Layout.preferredHeight: width
+            MediaCover {
+                objectName: "cover_" + root.itemId
+                anchors.centerIn: parent
+                width: parent.width
+                source: String(root.item.thumbnail || "")
+                dimmed: !root.available
+            }
         }
         Label {
             Layout.fillWidth: true
@@ -83,7 +86,6 @@ Rectangle {
     Menu {
         id: artworkMenu
         Action { text: "Choose artwork…"; onTriggered: root.artworkRequested(root.itemId) }
-        Action { text: "Refresh video preview"; enabled: root.item.active === true; onTriggered: root.refreshRequested(root.itemId) }
         Action { text: "Show downloaded files"; enabled: root.available; onTriggered: root.revealRequested(root.itemId) }
     }
     Accessible.role: Accessible.Grouping

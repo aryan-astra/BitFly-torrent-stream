@@ -38,22 +38,6 @@ ApplicationWindow {
     function displayFile(item) {
         return item.fileName || item.media || ""
     }
-    function humanSize(bytes) {
-        if (!bytes || bytes <= 0) return "0 B"
-        const units = ["B", "KB", "MB", "GB", "TB"]
-        let value = bytes, unit = 0
-        while (value >= 1024 && unit < units.length - 1) { value /= 1024; ++unit }
-        return (unit === 0 ? Math.round(value) : value.toFixed(1)) + " " + units[unit]
-    }
-    function pageSubtitle() {
-        if (window.page === "Queue")
-            return "Line up files from any active session."
-        if (window.page === "Settings")
-            return "A few preferences. Make yourself at home."
-        if (window.page === "Search")
-            return "Find a stream through your connected indexers."
-        return "A little home for everything you want to watch."
-    }
     function syncRows(model, incoming) {
         const ids = new Set()
         for (let i = 0; i < incoming.length; ++i)
@@ -76,20 +60,9 @@ ApplicationWindow {
             }
         }
     }
-    function syncSessions() {
-        window.syncRows(activeSessions, app.sessions || [])
-    }
-    function syncLibrary() {
-        const all = app.library || []
-        const saved = []
-        for (let i = 0; i < all.length; ++i)
-            if (all[i].active !== true)
-                saved.push(all[i])
-        window.syncRows(libraryEntries, saved)
-    }
     function syncAll() {
-        window.syncSessions()
-        window.syncLibrary()
+        window.syncRows(activeSessions, app.sessions)
+        window.syncRows(libraryEntries, app.savedStreams)
     }
 
     ListModel {
@@ -149,32 +122,14 @@ ApplicationWindow {
                         sourceSize.height: 84
                         fillMode: Image.PreserveAspectFit
                     }
-                    ColumnLayout {
-                        spacing: 0
-                        Label {
-                            text: "BitFly"
-                            color: Theme.ink
-                            font.family: Theme.displayFamily
-                            font.pixelSize: 23
-                            font.weight: Font.Normal
-                        }
-                        Label {
-                            text: "a little less waiting"
-                            color: Theme.secondary
-                            font.pixelSize: 12
-                        }
+                    Label {
+                        text: "BitFly"
+                        color: Theme.ink
+                        font.family: Theme.displayFamily
+                        font.pixelSize: 23
                     }
                 }
 
-                Label {
-                    text: "YOUR SPACE"
-                    color: Theme.faint
-                    font.pixelSize: 12
-                    font.weight: Font.DemiBold
-                    font.letterSpacing: 1.4
-                    Layout.leftMargin: 12
-                    Layout.bottomMargin: 8
-                }
                 NavItem {
                     objectName: "navLibrary"
                     label: "Library"
@@ -242,7 +197,7 @@ ApplicationWindow {
                             }
                         }
                         Label {
-                            text: window.humanSize(app.cacheBytes) + " of " + app.cacheLimitGiB + " GiB"
+                            text: Theme.humanSize(app.cacheBytes) + " of " + app.cacheLimitGiB + " GiB"
                             color: Theme.ink
                             font.pixelSize: 12
                             font.weight: Font.DemiBold
@@ -291,132 +246,66 @@ ApplicationWindow {
 
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 98
+                Layout.preferredHeight: 64
                 color: Theme.window
-                RowLayout {
-                    anchors.fill: parent
+                Label {
+                    anchors.left: parent.left
                     anchors.leftMargin: 30
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: window.page
+                    color: Theme.ink
+                    font.family: Theme.displayFamily
+                    font.pixelSize: 32
+                }
+                Label {
+                    visible: diagnostics.visible && app.advanced
+                    anchors.right: diagnostics.left
+                    anchors.rightMargin: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: app.connectionLimit + " peer slots · " + app.uploadLimitKiB + " KiB/s up · " + app.streamAheadMiB + " MiB read-ahead"
+                    color: Theme.secondary
+                    font.pixelSize: 12
+                }
+                LinkButton {
+                    id: diagnostics
+                    visible: window.page === "Library"
+                    anchors.right: parent.right
                     anchors.rightMargin: 30
-                    spacing: 12
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 3
-                        Label {
-                            text: window.page
-                            color: Theme.ink
-                            font.family: Theme.displayFamily
-                            font.pixelSize: 32
-                            font.weight: Font.Normal
-                        }
-                        Label {
-                            Layout.fillWidth: true
-                            text: window.pageSubtitle()
-                            color: Theme.secondary
-                            font.pixelSize: 12
-                            elide: Text.ElideRight
-                        }
-                    }
-                    Rectangle {
-                        radius: 11
-                        color: Theme.surface
-                        border.color: Theme.line
-                        implicitWidth: activeChip.implicitWidth + 22
-                        implicitHeight: 32
-                        RowLayout {
-                            id: activeChip
-                            anchors.centerIn: parent
-                            spacing: 7
-                            Rectangle {
-                                implicitWidth: 6; implicitHeight: 6; radius: 3
-                                Layout.alignment: Qt.AlignVCenter
-                                color: Theme.accent
-                            }
-                            Label {
-                                text: (app.sessions ? app.sessions.length : 0) + " active"
-                                color: Theme.secondary
-                                font.pixelSize: 12
-                                font.weight: Font.DemiBold
-                            }
-                        }
-                    }
-                    Rectangle {
-                        radius: 11
-                        color: Theme.surface
-                        border.color: Theme.line
-                        implicitWidth: cacheChip.implicitWidth + 22
-                        implicitHeight: 32
-                        RowLayout {
-                            id: cacheChip
-                            anchors.centerIn: parent
-                            spacing: 7
-                            Label {
-                                text: "LOCAL"
-                                color: Theme.accent
-                                font.pixelSize: 12
-                                font.weight: Font.DemiBold
-                                font.letterSpacing: 1
-                            }
-                            Label {
-                                text: window.humanSize(app.cacheBytes)
-                                color: Theme.secondary
-                                font.pixelSize: 12
-                            }
-                        }
-                    }
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: app.advanced ? "Hide diagnostics" : "Diagnostics"
+                    onClicked: app.advanced = !app.advanced
                 }
             }
 
-            // Inline status banners
             Rectangle {
-                visible: app.error.length > 0
+                id: banner
+                readonly property bool isError: app.error.length > 0
+                visible: isError || app.notice.length > 0
                 Layout.fillWidth: true
                 Layout.leftMargin: 30
                 Layout.rightMargin: 30
                 Layout.bottomMargin: 8
-                implicitHeight: errorRow.implicitHeight + 18
+                implicitHeight: bannerRow.implicitHeight + 18
                 radius: Theme.radius
-                color: Theme.dangerWash
+                color: isError ? Theme.dangerWash : Theme.accentWash
                 border.color: Theme.line
                 RowLayout {
-                    id: errorRow
+                    id: bannerRow
                     anchors.fill: parent
                     anchors.leftMargin: 13
                     anchors.rightMargin: 9
                     spacing: 10
                     Label {
                         Layout.fillWidth: true
-                        text: app.error
-                        color: Theme.danger
+                        text: banner.isError ? app.error : app.notice
+                        color: banner.isError ? Theme.danger : Theme.accent
                         font.pixelSize: 12
                         wrapMode: Text.Wrap
                     }
-                    QuietButton { text: "Dismiss"; onClicked: app.clearError() }
-                }
-            }
-            Rectangle {
-                visible: app.error.length === 0 && app.notice.length > 0
-                Layout.fillWidth: true
-                Layout.leftMargin: 30
-                Layout.rightMargin: 30
-                Layout.bottomMargin: 8
-                implicitHeight: noticeRow.implicitHeight + 18
-                radius: Theme.radius
-                color: Theme.accentWash
-                border.color: Theme.line
-                RowLayout {
-                    id: noticeRow
-                    anchors.fill: parent
-                    anchors.leftMargin: 13
-                    anchors.rightMargin: 9
-                    spacing: 10
-                    Label {
-                        Layout.fillWidth: true
-                        text: app.notice
-                        color: Theme.accent
-                        font.pixelSize: 12
-                        wrapMode: Text.Wrap
+                    QuietButton {
+                        text: "Dismiss"
+                        onClicked: banner.isError ? app.clearError() : app.clearNotice()
                     }
-                    QuietButton { text: "Dismiss"; onClicked: app.clearNotice() }
                 }
             }
 
@@ -517,41 +406,18 @@ ApplicationWindow {
                                     if (!libraryScroll.userHasScrolled)
                                         Qt.callLater(function () { libraryScroll.positionViewAtBeginning() })
                                 }
-                                RowLayout {
-                                    Layout.fillWidth: true
+                                Label {
+                                    visible: activeSessions.count > 0
                                     Layout.topMargin: 6
-                                    spacing: 9
-                                    Label {
-                                        text: "Active sessions"
-                                        color: Theme.ink
-                                        font.family: Theme.displayFamily
-                                        font.pixelSize: 21
-                                        font.weight: Font.Normal
-                                    }
-                                    Rectangle {
-                                        visible: activeSessions.count > 0
-                                        implicitWidth: activeCount.implicitWidth + 14
-                                        implicitHeight: 20
-                                        radius: 10
-                                        color: Theme.accentWash
-                                        Label {
-                                            id: activeCount
-                                            anchors.centerIn: parent
-                                            text: activeSessions.count
-                                            color: Theme.accent
-                                            font.pixelSize: 12
-                                            font.weight: Font.DemiBold
-                                        }
-                                    }
-                                    Item { Layout.fillWidth: true }
-                                    LinkButton {
-                                        text: app.advanced ? "Hide diagnostics" : "Diagnostics"
-                                        onClicked: app.advanced = !app.advanced
-                                    }
+                                    text: "Active sessions (" + activeSessions.count + ")"
+                                    color: Theme.ink
+                                    font.family: Theme.displayFamily
+                                    font.pixelSize: 21
                                 }
 
                                 Item {
                                     Layout.fillWidth: true
+                                    visible: activeSessions.count > 0
                                     implicitHeight: activeFlow.childrenRect.height
                                     Flow {
                                         id: activeFlow
@@ -584,54 +450,28 @@ ApplicationWindow {
                                 }
 
                                 Rectangle {
-                                    visible: activeSessions.count === 0
+                                    visible: activeSessions.count === 0 && libraryEntries.count === 0
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight: 150
+                                    Layout.preferredHeight: 110
                                     radius: Theme.radiusLarge
                                     color: Theme.surface
                                     border.color: Theme.line
-                                    ColumnLayout {
+                                    Label {
                                         anchors.centerIn: parent
-                                        spacing: 5
-                                        Label {
-                                            Layout.alignment: Qt.AlignHCenter
-                                            text: "What shall we watch?"
-                                            color: Theme.ink
-                                            font.pixelSize: 15
-                                            font.weight: Font.DemiBold
-                                        }
-                                        Label {
-                                            text: "Paste a magnet above or open a .torrent file to start buffering."
-                                            color: Theme.secondary
-                                            font.pixelSize: 12
-                                        }
-                                    }
-                                }
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    Layout.topMargin: 8
-                                    spacing: 9
-                                    Label {
-                                        text: "Library"
+                                        text: "Paste a magnet link or open a .torrent file to get started."
                                         color: Theme.ink
-                                        font.family: Theme.displayFamily
-                                        font.pixelSize: 21
-                                        font.weight: Font.Normal
-                                    }
-                                    Label {
-                                        text: libraryEntries.count + (libraryEntries.count === 1 ? " saved stream" : " saved streams")
-                                        color: Theme.faint
-                                        font.pixelSize: 12
-                                    }
-                                    Item { Layout.fillWidth: true }
-                                    Label {
-                                        text: "Pick up where you left off"
-                                        color: Theme.faint
-                                        font.pixelSize: 12
+                                        font.pixelSize: 14
                                     }
                                 }
 
+                                Label {
+                                    visible: libraryEntries.count > 0
+                                    Layout.topMargin: 8
+                                    text: "Saved streams (" + libraryEntries.count + ")"
+                                    color: Theme.ink
+                                    font.family: Theme.displayFamily
+                                    font.pixelSize: 21
+                                }
                             }
                             delegate: Item {
                                 id: shelfCell
@@ -648,7 +488,6 @@ ApplicationWindow {
                                     entry: shelfCell.payload
                                     onPlayRequested: id => app.relaunch(id)
                                     onArtworkRequested: id => { window.pendingArtworkId = id; artworkDialog.open() }
-                                    onRefreshRequested: id => app.refreshPreview(id)
                                     onRevealRequested: id => app.revealSession(id)
                                     onRemoveRequested: id => {
                                         window.pendingRemovalId = id
@@ -657,65 +496,6 @@ ApplicationWindow {
                                     }
                                 }
                             }
-                            footer: ColumnLayout {
-                                width: libraryScroll.width
-                                spacing: 14
-                                Rectangle {
-                                    visible: libraryEntries.count === 0
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 76
-                                    radius: Theme.radiusLarge
-                                    color: Theme.surface
-                                    border.color: Theme.line
-                                    Label {
-                                        anchors.centerIn: parent
-                                        text: "Your saved streams will live here. Their links and covers stay until you remove them."
-                                        color: Theme.faint
-                                        font.pixelSize: 12
-                                    }
-                                }
-
-                                Rectangle {
-                                    visible: app.advanced
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 42
-                                    radius: Theme.radius
-                                    color: Theme.surface
-                                    border.color: Theme.line
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 13
-                                        anchors.rightMargin: 13
-                                        spacing: 16
-                                        Label {
-                                            text: "DIAGNOSTICS"
-                                            color: Theme.faint
-                                            font.pixelSize: 12
-                                            font.weight: Font.DemiBold
-                                            font.letterSpacing: 1
-                                        }
-                                        Label {
-                                            text: "Cache " + window.humanSize(app.cacheBytes) + " / " + app.cacheLimitGiB + " GiB"
-                                            color: Theme.secondary
-                                            font.pixelSize: 12
-                                        }
-                                        Label {
-                                            text: app.connectionLimit + " peer slots · " + app.uploadLimitKiB + " KiB/s up · " + app.streamAheadMiB + " MiB read-ahead"
-                                            color: Theme.secondary
-                                            font.pixelSize: 12
-                                        }
-                                        Item { Layout.fillWidth: true }
-                                        Label {
-                                            visible: app.updateMessage.length > 0
-                                            text: app.updateMessage
-                                            color: Theme.faint
-                                            font.pixelSize: 12
-                                            elide: Text.ElideRight
-                                            Layout.maximumWidth: 260
-                                        }
-                                    }
-                                }
-                                Item { Layout.preferredHeight: 4 }                            }
                         }
                     }
                 }
@@ -904,7 +684,7 @@ ApplicationWindow {
                                 SettingRow {
                                     title: "Cache limit"
                                     hint: "Hard cap on managed data across every download folder. At the cap, background sessions pause and new downloads are refused until space is freed."
-                                    detail: "In use: " + window.humanSize(app.cacheBytes)
+                                    detail: "In use: " + Theme.humanSize(app.cacheBytes)
                                     SettingSpinBox {
                                         Accessible.name: "Cache limit in GiB"
                                         from: 1; to: 1024; stepSize: 1

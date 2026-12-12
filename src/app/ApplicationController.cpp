@@ -148,6 +148,7 @@ ApplicationController::ApplicationController(QObject* parent, QString directory)
         auto entry = value.toMap();
         if (!entry.contains("fileIndex") || entry.value("fileIndex").toInt() < 0)
             entry["fileIndex"] = entry.value("selected", -1);
+        entry.remove("selected");
         ensureThumbnail(entry);
         value = entry;
     }
@@ -180,10 +181,11 @@ ApplicationController::ApplicationController(QObject* parent, QString directory)
                 for (auto& item : m_sessions) {
                     auto row = item.toMap();
                     const auto id = row.value("id").toString();
+                    const auto saved = historyEntry(id);
                     if (m_generatePreviews && validVlc(m_vlcPath) &&
                         row.value("selected", -1).toInt() < 0 && !m_requested.contains(id) &&
                         !row.value("state").toString().contains("pause", Qt::CaseInsensitive) &&
-                        historyEntry(id).value("fileIndex", -1).toInt() < 0 &&
+                        saved.value("fileIndex", -1).toInt() < 0 &&
                         !m_previewSelections.contains(id)) {
                         for (const auto& value : row.value("files").toList()) {
                             const auto file = value.toMap();
@@ -197,8 +199,6 @@ ApplicationController::ApplicationController(QObject* parent, QString directory)
                             break;
                         }
                     }
-                    row["active"] = true;
-                    const auto saved = historyEntry(id);
                     if (m_generatePreviews && m_previewFailedBytes.contains(id) &&
                         QDateTime::currentMSecsSinceEpoch() >= m_previewRetryAfter.value(id) &&
                         row.value("downloaded").toLongLong() > m_previewFailedBytes.value(id) &&
@@ -223,7 +223,6 @@ ApplicationController::ApplicationController(QObject* parent, QString directory)
                     }
                     row["thumbnail"] = saved.value("thumbnail");
                     row["thumbnailKind"] = saved.value("thumbnailKind", "generated");
-                    row["available"] = hasCachedMedia(row);
                     row["vlcRunning"] = m_players.contains(id);
                     row["torrentState"] = row.value("state");
                     if (m_players.contains(id))
@@ -269,12 +268,8 @@ ApplicationController::ApplicationController(QObject* parent, QString directory)
                         auto pending = m_pendingRelaunch.find(key);
                         if (pending == m_pendingRelaunch.end())
                             return;
-                        const int index = pending->value("fileIndex", -1).toInt();
+                        const int index = pending->fileIndex;
                         m_pendingRelaunch.erase(pending);
-                        if (index < 0) {
-                            fail("That library entry has no saved file selection.");
-                            return;
-                        }
                         m_requested.insert(id, index);
                         QMetaObject::invokeMethod(
                             m_context, [this, id, index] { m_engine->select(id, index); });
@@ -379,127 +374,82 @@ void ApplicationController::persist() {
         fail("Cannot save settings: " + m_store.error());
 }
 
-QVariantList ApplicationController::library() {
-    QVariantList out;
+QVariantList ApplicationController::savedStreams() const {
     QSet<QString> active;
-    for (const auto& value : m_sessions) {
-        auto row = value.toMap();
-        const QString id = row.value("id").toString();
-        if (id.isEmpty() || m_forgotten.contains(id))
-            continue;
-        active.insert(id);
-        row["active"] = true;
-        row["dimmed"] = false;
-        auto entry = historyEntry(id);
-        for (const auto& key : {"thumbnail", "thumbnailKind", "thumbnailRatio"})
-            if (entry.contains(key))
-                row[key] = entry.value(key);
-        out.append(row);
-    }
+    for (const auto& value : m_sessions)
+        active.insert(value.toMap().value("id").toString());
+
+    QVariantList saved;
     for (const auto& value : m_history) {
-        auto entry = value.toMap();
-        const QString id = entry.value("id").toString();
+        const auto entry = value.toMap();
+        const auto id = entry.value("id").toString();
         if (id.isEmpty() || active.contains(id) || m_forgotten.contains(id))
             continue;
-        entry["active"] = false;
-        entry["available"] = hasCachedMedia(entry);
-        entry["dimmed"] = !entry.value("available").toBool();
-        entry["state"] = entry.value("available").toBool() ? "Cached" : "Not downloaded";
-        entry["progress"] = 0.0;
-        entry["rate"] = 0;
-        entry["peers"] = 0;
-        entry["buffer"] = 0.0;
-        if (entry.value("name").toString().isEmpty())
-            entry["name"] = QStringLiteral("Untitled torrent");
-        out.append(entry);
+        saved.append(QVariantMap{{"id", id},
+                                 {"name", entry.value("name")},
+                                 {"thumbnail", entry.value("thumbnail")},
+                                 {"available", hasCachedMedia(entry)}});
     }
-    return out;
+    return saved;
+}
+
+QVariantMap ApplicationController::updatedEntry(const QVariantMap& row) {
+    const auto id = row.value("id").toString();
+    auto entry = historyEntry(id);
+    if (entry.isEmpty()) {
+        entry["id"] = id;
+        entry["opened"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+    }
+    entry["name"] = displayTitle(row);
+    if (!row.value("magnet").toString().isEmpty())
+        entry["magnet"] = row.value("magnet");
+    for (const auto* key : {"input", "savePath", "total"})
+        entry[key] = row.value(key);
+    // A reconnect may publish metadata before the previous selection is restored.
+    const int selected = row.value("selected", -1).toInt();
+    if (selected >= 0)
+        entry["fileIndex"] = selected;
+    if (!row.value("selectedName").toString().isEmpty())
+        entry["fileName"] = row.value("selectedName");
+    ensureThumbnail(entry);
+    return entry;
 }
 
 void ApplicationController::syncHistoryWithSessions() {
-    bool dirty = false;
     QVariantList merged;
     QSet<QString> seen;
     for (const auto& value : m_sessions) {
         const auto row = value.toMap();
-        const QString id = row.value("id").toString();
-        if (id.isEmpty() || m_forgotten.contains(id))
+        const auto id = row.value("id").toString();
+        if (id.isEmpty() || seen.contains(id) || m_forgotten.contains(id))
             continue;
-        QVariantMap entry;
-        for (const auto& existing : m_history) {
-            const auto candidate = existing.toMap();
-            if (candidate.value("id").toString() == id) {
-                entry = candidate;
-                break;
-            }
-        }
-        if (entry.isEmpty()) {
-            entry["id"] = id;
-            entry["opened"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
-            dirty = true;
-        }
-        const auto assign = [&entry, &dirty](const QString& key, const QVariant& next) {
-            if (entry.value(key) != next) {
-                entry[key] = next;
-                dirty = true;
-            }
-        };
-        assign("name", displayTitle(row));
-        if (!row.value("magnet").toString().isEmpty())
-            assign("magnet", row.value("magnet"));
-        assign("input", row.value("input"));
-        assign("savePath", row.value("savePath"));
-        assign("total", row.value("total"));
-        const int selected = row.value("selected").toInt();
-        if (selected >= 0) {
-            assign("selected", selected);
-            assign("fileIndex", selected);
-        }
-        if (!row.value("selectedName").toString().isEmpty())
-            assign("fileName", row.value("selectedName"));
-        const QString thumbnail = entry.value("thumbnail").toString();
-        ensureThumbnail(entry);
-        if (entry.value("thumbnail").toString() != thumbnail)
-            dirty = true;
-        merged.append(entry);
+        merged.append(updatedEntry(row));
         seen.insert(id);
     }
     for (const auto& value : m_history) {
-        const auto entry = value.toMap();
-        const QString id = entry.value("id").toString();
+        const auto id = value.toMap().value("id").toString();
         if (id.isEmpty() || seen.contains(id) || m_forgotten.contains(id))
             continue;
-        merged.append(entry);
+        merged.append(value);
         seen.insert(id);
     }
     if (merged != m_history) {
-        m_history = merged;
-        dirty = true;
-    }
-    if (dirty)
+        m_history = std::move(merged);
         persist();
+    }
 }
 
 void ApplicationController::rememberPlayback(QString id) {
-    QVariantMap entry = historyEntry(id);
+    if (m_forgotten.contains(id))
+        return;
+    auto entry = historyEntry(id);
     if (entry.isEmpty()) {
-        const auto current = session(id);
-        entry["id"] = id;
-        entry["name"] = displayTitle(current);
-        entry["magnet"] = current.value("magnet");
-        entry["input"] = current.value("input");
-        entry["savePath"] = current.value("savePath");
-        entry["total"] = current.value("total");
-        const int selected = current.value("selected").toInt();
-        if (selected >= 0) {
-            entry["selected"] = selected;
-            entry["fileIndex"] = selected;
-        }
-        if (!current.value("selectedName").toString().isEmpty())
-            entry["fileName"] = current.value("selectedName");
+        const auto row = session(id);
+        if (row.isEmpty())
+            return;
+        entry = updatedEntry(row);
     }
     entry["opened"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
-    ensureThumbnail(entry);
     for (int i = m_history.size() - 1; i >= 0; --i)
         if (m_history[i].toMap().value("id").toString() == id)
             m_history.removeAt(i);
@@ -566,14 +516,14 @@ void ApplicationController::openTorrent(QUrl url) {
     }
     openInput(url.toLocalFile());
 }
-void ApplicationController::play(QString id, int index) {
+bool ApplicationController::play(QString id, int index) {
     if (!validPlayer(m_playerPath)) {
         fail("Choose an installed media player in Settings before streaming.");
-        return;
+        return false;
     }
     if (m_players.contains(id)) {
         fail("This torrent already has an active player session. Close it before switching files.");
-        return;
+        return false;
     }
     const auto current = session(id);
     bool found = false;
@@ -586,12 +536,14 @@ void ApplicationController::play(QString id, int index) {
     }
     if (!found) {
         fail("This media is unavailable. Open the torrent and select a playable file.");
-        return;
+        return false;
     }
     ++m_seedGeneration[id];
     m_requested.insert(id, index);
     QMetaObject::invokeMethod(m_context, [this, id, index] { m_engine->select(id, index); });
+    return true;
 }
+
 void ApplicationController::launch(QString id, QUrl url) {
     if (m_stopping || m_players.contains(id))
         return;
@@ -759,11 +711,7 @@ void ApplicationController::playQueued(int index) {
         return;
     const auto entry = m_queue[index].toMap();
     const auto id = entry.value("id").toString();
-    requestSavedPlayback(id, entry.value("fileIndex", -1).toInt());
-    bool accepted = m_requested.contains(id);
-    for (const auto& pending : m_pendingRelaunch)
-        accepted |= pending.value("id").toString() == id;
-    if (accepted)
+    if (requestSavedPlayback(id, entry.value("fileIndex", -1).toInt()))
         removeQueue(index);
 }
 void ApplicationController::pause(QString id, bool paused) {
@@ -815,54 +763,51 @@ void ApplicationController::finishSession(QString id, QString action) {
 void ApplicationController::relaunch(QString id) {
     requestSavedPlayback(id, -1);
 }
-void ApplicationController::requestSavedPlayback(QString id, int requestedIndex) {
+bool ApplicationController::requestSavedPlayback(QString id, int requestedIndex) {
     const auto current = session(id);
-    if (!current.isEmpty()) {
-        play(id, requestedIndex >= 0 ? requestedIndex : current.value("selected", -1).toInt());
-        return;
-    }
-    auto entry = historyEntry(id);
+    if (!current.isEmpty())
+        return play(id,
+                    requestedIndex >= 0 ? requestedIndex : current.value("selected", -1).toInt());
+    const auto entry = historyEntry(id);
     if (entry.isEmpty()) {
         fail("This library entry is no longer available.");
-        return;
+        return false;
     }
     QString input = entry.value("magnet").toString().trimmed();
     if (input.isEmpty())
         input = entry.value("input").toString().trimmed();
     if (input.isEmpty()) {
         fail("This entry has no saved magnet link. Open the torrent again to rebuild it.");
-        return;
+        return false;
     }
     if (!validPlayer(m_playerPath)) {
         fail("Choose an installed media player in Settings before streaming.");
-        return;
+        return false;
     }
-    if (requestedIndex >= 0)
-        entry["fileIndex"] = requestedIndex;
-    const int index = entry.value("fileIndex", entry.value("selected", -1)).toInt();
+    const int index = requestedIndex >= 0 ? requestedIndex : entry.value("fileIndex", -1).toInt();
     if (index < 0) {
         fail("This entry has no saved file selection. Open the torrent and choose a file.");
-        return;
+        return false;
     }
     m_forgotten.remove(id);
     const QString key = magnetKey(input);
     if (m_pendingRelaunch.contains(key)) {
         setNotice("This torrent is already reconnecting…");
         emit changed();
-        return;
+        return false;
     }
     const QString requestToken = QUuid::createUuid().toString();
-    entry["requestToken"] = requestToken;
-    m_pendingRelaunch.insert(key, entry);
+    m_pendingRelaunch.insert(key, {index, requestToken});
     setNotice("Reconnecting the saved magnet and buffering the selected file…");
     emit changed();
     QMetaObject::invokeMethod(m_context, [this, id, input] { m_engine->reopen(id, input); });
     QTimer::singleShot(90000, this, [this, key, requestToken] {
-        if (m_pendingRelaunch.value(key).value("requestToken").toString() != requestToken)
+        if (m_pendingRelaunch.value(key).token != requestToken)
             return;
         m_pendingRelaunch.remove(key);
         fail("BitFly could not reconnect that torrent. Check the saved magnet and try again.");
     });
+    return true;
 }
 
 void ApplicationController::removeLibraryEntry(QString id) {

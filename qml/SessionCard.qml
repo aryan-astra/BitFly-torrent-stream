@@ -29,15 +29,8 @@ Rectangle {
     border.color: Theme.line
     border.width: 1
 
-    function humanSize(bytes) {
-        if (!bytes || bytes <= 0) return "—"
-        const units = ["B", "KB", "MB", "GB", "TB"]
-        let value = bytes, unit = 0
-        while (value >= 1024 && unit < units.length - 1) { value /= 1024; ++unit }
-        return (unit === 0 ? Math.round(value) : value.toFixed(1)) + " " + units[unit]
-    }
     function humanRate(bytesPerSecond) {
-        return bytesPerSecond > 0 ? humanSize(bytesPerSecond) + "/s" : "waiting for peers"
+        return bytesPerSecond > 0 ? Theme.humanSize(bytesPerSecond) + "/s" : "waiting for peers"
     }
     function statusColor(state) {
         const value = String(state || "").toLowerCase()
@@ -111,8 +104,8 @@ Rectangle {
                         Layout.fillWidth: true
                         text: root.session.error ? root.session.error
                                                  : ((root.session.peers || 0) + " peers  ·  "
-                                                    + root.humanSize(root.session.downloaded) + " of "
-                                                    + root.humanSize(root.session.total))
+                                                    + Theme.humanSize(root.session.downloaded) + " of "
+                                                    + Theme.humanSize(root.session.total, "—"))
                         color: root.session.error ? Theme.danger : Theme.secondary
                         font.family: Theme.fontFamily
                         font.pixelSize: 12
@@ -217,7 +210,7 @@ Rectangle {
                             font.pixelSize: 12
                         }
                         Label {
-                            text: root.humanSize(fileDelegate.modelData ? fileDelegate.modelData.size : 0)
+                            text: Theme.humanSize(fileDelegate.modelData ? fileDelegate.modelData.size : 0, "—")
                             color: Theme.faint
                             font.family: Theme.fontFamily
                             font.pixelSize: 12

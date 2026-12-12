@@ -18,6 +18,36 @@ class ControllerTests final : public QObject {
             {{"dhtEnabled", false}, {"localDiscoveryEnabled", false}, {"history", history}}));
     }
   private slots:
+    void keepsQueuedFileWhenAnotherFileIsReconnecting() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        QFile player(directory.filePath("vlc.exe"));
+        QVERIFY(player.open(QIODevice::WriteOnly));
+        player.write("fixture");
+        player.close();
+        seed(directory.path(), {QVariantMap{{"id", id},
+                                            {"selected", 3},
+                                            {"savePath", directory.path()},
+                                            {"fileName", "vlc.exe"},
+                                            {"input", directory.filePath("missing.torrent")}}});
+        {
+            SessionStore store(directory.filePath("sessions.sqlite"));
+            QVERIFY(store.put("playerPath", player.fileName()));
+        }
+        ApplicationController controller(nullptr, directory.path());
+        QSignalSpy ready(&controller, &ApplicationController::workerReady);
+        QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 10000);
+        QCOMPARE(controller.history().first().toMap().value("fileIndex", -1).toInt(), 3);
+        QVERIFY(controller.savedStreams().first().toMap().value("available").toBool());
+        controller.enqueue(id, 3);
+        controller.enqueue(id, 4);
+        controller.playQueued(0);
+        QCOMPARE(controller.queue().size(), 1);
+        controller.playQueued(0);
+        QCOMPARE(controller.queue().size(), 1);
+        QCOMPARE(controller.queue().first().toMap().value("fileIndex").toInt(), 4);
+    }
     void retainsLibraryAndOwnsArtworkPaths() {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
@@ -39,12 +69,14 @@ class ControllerTests final : public QObject {
             QSignalSpy ready(&controller, &ApplicationController::workerReady);
             QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 10000);
             QCOMPARE(controller.history().size(), history.size());
-            for (const auto& value : controller.library()) {
+            QCOMPARE(controller.savedStreams().size(), history.size());
+            for (const auto& value : controller.savedStreams()) {
                 const auto row = value.toMap();
                 QVERIFY(QUrl(row.value("thumbnail").toString())
                             .toLocalFile()
                             .startsWith(directory.path() + "/thumbnails/"));
-                QVERIFY(row.value("dimmed").toBool());
+                QVERIFY(row.contains("available"));
+                QVERIFY(!row.value("available").toBool());
             }
             QVERIFY(QFileInfo::exists(outside));
         }
@@ -127,6 +159,9 @@ class ControllerTests final : public QObject {
         QTRY_COMPARE_WITH_TIMEOUT(controller.sessions().first().toMap().value("selected").toInt(),
                                   0, 10000);
         QVERIFY(!controller.sessions().first().toMap().value("vlcRunning").toBool());
+        QCOMPARE(controller.history().size(), 1);
+        QCOMPARE(controller.history().first().toMap().value("fileIndex", -1).toInt(), 0);
+        QVERIFY(controller.savedStreams().isEmpty());
     }
     void unavailableUpdateKeepsActiveAndPausedSessions() {
         QTemporaryDir directory;

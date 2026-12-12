@@ -19,8 +19,7 @@
 class MockApp final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantList sessions MEMBER m_sessions NOTIFY changed)
-    Q_PROPERTY(QVariantList library MEMBER m_library NOTIFY changed)
-    Q_PROPERTY(QVariantList history MEMBER m_history NOTIFY changed)
+    Q_PROPERTY(QVariantList savedStreams MEMBER m_savedStreams NOTIFY changed)
     Q_PROPERTY(QVariantList queue MEMBER m_queue NOTIFY changed)
     Q_PROPERTY(QString error MEMBER m_error NOTIFY changed)
     Q_PROPERTY(QString notice MEMBER m_notice NOTIFY changed)
@@ -96,13 +95,13 @@ class MockApp final : public QObject {
                     if (scenario == "cover-shapes" && i % 3 == 0)
                         QImage(path).scaled(384, 216, Qt::IgnoreAspectRatio).save(path);
                 }
-                m_library.append(QVariantMap{{"id", id},
-                                             {"name", title},
-                                             {"fileName", i % 2 ? "Episode 01.mkv" : "Feature.mp4"},
-                                             {"total", qint64(420 + i * 137) * 1024 * 1024},
-                                             {"active", false},
-                                             {"available", i % 2 == 0},
-                                             {"thumbnail", QUrl::fromLocalFile(path).toString()}});
+                m_savedStreams.append(
+                    QVariantMap{{"id", id},
+                                {"name", title},
+                                {"fileName", i % 2 ? "Episode 01.mkv" : "Feature.mp4"},
+                                {"total", qint64(420 + i * 137) * 1024 * 1024},
+                                {"available", i % 2 == 0},
+                                {"thumbnail", QUrl::fromLocalFile(path).toString()}});
             }
             return;
         }
@@ -156,23 +155,16 @@ class MockApp final : public QObject {
                 {"name", QString("Queued title %1 with a long descriptive name").arg(i + 1)},
                 {"fileName", i % 2 ? "Bonus Feature.mp4" : "Episode 04.mkv"}});
         }
-        m_library = {QVariantMap{{"id", "library-1"},
-                                 {"name", "Saved science documentary"},
-                                 {"fileName", "Documentary.mkv"},
-                                 {"total", 3221225472LL},
-                                 {"active", false},
-                                 {"thumbnail", ""}},
-                     QVariantMap{{"id", "library-2"},
-                                 {"name", "Saved animation collection"},
-                                 {"fileName", "Animation.mp4"},
-                                 {"total", 734003200LL},
-                                 {"active", false},
-                                 {"thumbnail", ""}},
-                     QVariantMap{{"id", "session-1"},
-                                 {"name", "Active entry hidden from the dimmed shelf"},
-                                 {"active", true},
-                                 {"thumbnail", ""}}};
-        m_history = m_library;
+        m_savedStreams = {QVariantMap{{"id", "library-1"},
+                                      {"name", "Saved science documentary"},
+                                      {"fileName", "Documentary.mkv"},
+                                      {"total", 3221225472LL},
+                                      {"thumbnail", ""}},
+                          QVariantMap{{"id", "library-2"},
+                                      {"name", "Saved animation collection"},
+                                      {"fileName", "Animation.mp4"},
+                                      {"total", 734003200LL},
+                                      {"thumbnail", ""}}};
     }
 
     Q_INVOKABLE void openInput(const QString&) {}
@@ -280,7 +272,7 @@ class MockApp final : public QObject {
     void playbackEnded(const QString& id);
 
   private:
-    QVariantList m_sessions, m_library, m_history, m_queue, m_searchResults;
+    QVariantList m_sessions, m_savedStreams, m_queue, m_searchResults;
     QString m_searchFeed, m_searchMessage, m_availableVersion;
     QString m_cloudflareStatus = "Cloudflare One Client is not installed.";
     bool m_reducedMotion = false, m_generatePreviews = true, m_dhtEnabled = true,

@@ -20,8 +20,7 @@ class NetworkAssistant;
 class ApplicationController : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantList sessions READ sessions NOTIFY changed)
-    Q_PROPERTY(QVariantList library READ library NOTIFY changed)
-    Q_PROPERTY(QVariantList history READ history NOTIFY changed)
+    Q_PROPERTY(QVariantList savedStreams READ savedStreams NOTIFY changed)
     Q_PROPERTY(QVariantList queue READ queue NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QString notice READ notice NOTIFY changed)
@@ -66,7 +65,7 @@ class ApplicationController : public QObject {
     QVariantList sessions() const {
         return m_sessions;
     }
-    QVariantList library();
+    QVariantList savedStreams() const;
     QVariantList history() const {
         return m_history;
     }
@@ -158,7 +157,7 @@ class ApplicationController : public QObject {
     Q_INVOKABLE void setLibraryArtwork(QString id, QUrl file);
     Q_INVOKABLE void openInput(QString input);
     Q_INVOKABLE void openTorrent(QUrl url);
-    Q_INVOKABLE void play(QString id, int index);
+    Q_INVOKABLE bool play(QString id, int index);
     Q_INVOKABLE void enqueue(QString id, int index);
     Q_INVOKABLE void moveQueue(int from, int to);
     Q_INVOKABLE void removeQueue(int index);
@@ -185,6 +184,7 @@ class ApplicationController : public QObject {
     void persist();
     void fail(QString message);
     void setNotice(QString message);
+    QVariantMap updatedEntry(const QVariantMap& row);
     void syncHistoryWithSessions();
     void rememberPlayback(QString id);
     void ensureThumbnail(QVariantMap& entry);
@@ -192,7 +192,7 @@ class ApplicationController : public QObject {
     void artworkReady(QString id, QString kind);
     void applyNetworkSettings();
     void applyDiscoverySettings();
-    void requestSavedPlayback(QString id, int index);
+    bool requestSavedPlayback(QString id, int index);
     QVariantMap session(QString id) const;
     QVariantMap historyEntry(QString id) const;
     QString m_dataRoot;
@@ -217,7 +217,11 @@ class ApplicationController : public QObject {
     bool m_dhtEnabled = true, m_localDiscoveryEnabled = true, m_portMappingEnabled = false;
     bool m_advanced = false, m_stopping = false, m_updatePending = false;
     QHash<QString, int> m_requested;
-    QHash<QString, QVariantMap> m_pendingRelaunch;
+    struct PendingRelaunch {
+        int fileIndex;
+        QString token;
+    };
+    QHash<QString, PendingRelaunch> m_pendingRelaunch;
     QSet<QString> m_forgotten;
     QSet<QString> m_pendingForget;
     QSet<QString> m_previewSelections;

@@ -9,11 +9,6 @@ Item {
     property bool configuring: controller.searchFeed.length === 0
     signal streamChosen()
 
-    function humanSize(bytes) {
-        const gib = Number(bytes || 0) / 1073741824
-        return gib >= 1 ? gib.toFixed(1) + " GiB" : Math.round(gib * 1024) + " MiB"
-    }
-
     ColumnLayout {
         anchors.fill: parent
         anchors.leftMargin: 30
@@ -170,7 +165,7 @@ Item {
                         }
                         Label {
                             Layout.fillWidth: true
-                            text: root.humanSize(result.modelData.size) + " · " + (result.modelData.seeders || 0) + " seeders"
+                            text: Theme.humanSize(result.modelData.size) + " · " + (result.modelData.seeders || 0) + " seeders"
                                   + (result.modelData.provider ? " · " + result.modelData.provider : "")
                             color: Theme.secondary
                             font.pixelSize: 12
