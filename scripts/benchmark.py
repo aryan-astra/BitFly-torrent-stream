@@ -51,6 +51,7 @@ for _ in range(args.runs):
                 idle_observed_seconds = round(time.perf_counter() - frame_observed_at, 3)
             if time.perf_counter() - start > 20:
                 child.kill()
+                child.wait()
                 raise RuntimeError("Benchmark process failed to exit")
             time.sleep(0.01)
         if child.returncode != 0 or not marker.exists():

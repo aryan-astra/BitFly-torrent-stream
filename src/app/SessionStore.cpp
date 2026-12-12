@@ -69,7 +69,7 @@ bool SessionStore::putMany(const QList<QPair<QString, QVariant>>& values) {
     }
     QSqlQuery q(m_db);
     q.prepare("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET "
-              "value=excluded.value");
+              "value=excluded.value WHERE settings.value IS NOT excluded.value");
     for (const auto& [key, value] : values) {
         q.bindValue(0, key);
         q.bindValue(1, QJsonDocument(QJsonObject{{"value", QJsonValue::fromVariant(value)}})
