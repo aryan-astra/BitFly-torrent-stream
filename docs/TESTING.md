@@ -1,20 +1,24 @@
 # Testing
 
-Build with `BUILD_TESTING=ON` (the default). CTest registers twelve default
-groups. Set `-DBITFLY_TEST_INSTALLED_VLC=ON` to add the installed-VLC preview group.
+Build with `BUILD_TESTING=ON` (the default). Use `ctest --test-dir build -N`
+to list the registered groups. Set `-DBITFLY_TEST_INSTALLED_VLC=ON` to add
+the installed-VLC preview group.
 
 | Test | What it covers |
 | --- | --- |
 | `http` | Byte ranges, request validation, token routing, host/absolute-target rejection, disconnect handling |
 | `torrent` | Scheduler deadlines, path handling, and deterministic streaming rules |
 | `app` | Version parsing and transactional SQLite persistence, including future-schema refusal |
+| `poster` | Cleaned titles, local matching, image URL checks, shared requests, image size bounds and retries against a fake network |
 | `renderer` | Renderer overrides, input preservation, low memory, unavailable devices and software-only platforms |
 | `integration` | Real libtorrent sessions against a local throttled seeder, with optional VLC decode |
 | `recovery` | Corrupt v1/v2 resume fallback and cache-quota admission/recovery |
-| `qml_smoke`, `qml_search`, `qml_large_library` | Real QML, keyboard/help/selection/morph, search forwarding and virtualized 1000-entry shelf |
+| `qml_smoke`, `qml_search`, `qml_large_library` | Real QML, help, player selection, Cloudflare controls, search forwarding and virtualized 1000-entry shelf |
+| `qml_fan` | Artwork views, saved shelf navigation and layout switching |
+| `qml_dock_theme` | Magnet field and theme controls at minimum window size |
 | `lifecycle` | Stable-ID reopen, original-root restore, safe retained purge |
 | `services` | Torznab, API/redirect limits, update digests/tampering, CLI allowlist |
-| `controller` | Library retention, owned/custom artwork, protected keys, settings and folder acknowledgement |
+| `controller` | Library retention, artwork, protected keys, network defaults, player arguments and folder acknowledgement |
 | `previews` (opt-in) | Installed VLC decodes AVI/MP4 through HTTP; cancellation, artwork preservation, reported playback progress and resume seeking |
 
 ```powershell
@@ -65,8 +69,9 @@ v2 magnet, and hybrid torrent modes. That result is recorded in
 The integration suite also has `v1-corrupt-resume`, `v2-corrupt-resume` and
 `v1-quota` fault rows. The resume rows damage the saved resume bytes after a
 clean stop, require fallback to stored metadata, and verify restored HTTP
-content. The quota row denies admission with a zero-byte quota, then raises it
-and explicitly selects the file before continuing. These are not physical
+content. The quota row injects a zero-byte limit directly into the engine,
+raises it and explicitly selects the file before continuing. The app manages
+storage automatically and has no user-facing disk quota. These are not physical
 disk-full or abrupt-process-kill simulations. Run only the new rows with:
 
 ```powershell
@@ -75,6 +80,36 @@ disk-full or abrupt-process-kill simulations. Run only the new rows with:
   realLibtorrentStreamsRangesAndRestores:v2-corrupt-resume `
   realLibtorrentStreamsRangesAndRestores:v1-quota
 ```
+
+## Library and settings checks
+
+Run the focused tests from a configured build.
+
+```powershell
+ctest --test-dir build -R '^(poster|controller|qml_.*)$' --output-on-failure
+```
+
+Use synthetic titles and a fake network for poster tests. A normal launch can
+send saved titles to FreeAPI.pro immediately. A fresh `--diagnostic-data-dir`
+skips automatic poster traffic by default. For the desktop checks below,
+use an isolated profile and media you have permission to share.
+
+- Start on Home. Hover over the magnet field and move away. Confirm that
+  **Ctrl+L** opens the field without a mouse and that typed text stays visible.
+- Check Home in both themes and renderers. Follow the binary digits into
+  the logo from the left and the single beam out to the right. Move the
+  pointer and check that the logo stays sharp and the input remains readable.
+- Switch among **Posters**, **Names** and **Frames** in both shelf layouts.
+  Check the same entry with a custom cover and a frame. Also check one with
+  neither. Restart with the same profile and verify the chosen view.
+- In Settings, check the entrance and compact help at 800 × 520. Repeat
+  with **Reduce motion**. Listen for gallery taps and the theme change on
+  a machine with audio output. Offscreen rendering cannot verify sound.
+- Confirm Cloudflare starts off. Check that showing and hiding its controls
+  leaves the actual connection alone. Avoid network changes on a live device.
+- Browse to a trusted local player. Verify that it opens the stream, plays
+  and seeks. Check that the next launch keeps the player selection and that
+  Windows file associations are unchanged.
 
 ## Renderer checks
 

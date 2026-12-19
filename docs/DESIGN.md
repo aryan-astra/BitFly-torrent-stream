@@ -12,12 +12,15 @@ Use the unmodified `qml/assets/bitfly-mark.png` in both themes and in design pre
 BitFly opens on **Home**. The header puts the original B mark on the left,
 five tabs in the center and a light/dark switch on the right. **Ctrl+1**
 through **Ctrl+4** select Library, Queue, Search and Settings. Icons have
-accessible names. Help opens on hover or keyboard focus and closes with Escape.
+accessible names. Settings help opens on hover or keyboard focus and closes
+with Escape. Tooltips fit short hints closely and wrap longer text at 248 px.
 
 ## Adding and finding streams
 
-Home and Library share a frosted field at the bottom. It changes width
-and slides the controls into place as you switch tabs.
+Home starts with a compact, pill-shaped magnet field at the bottom. Hover,
+tap or focus it to reveal the full input and folder button. It keeps typed
+text and validation errors visible when the pointer leaves. In Library the
+same area becomes a filter.
 
 - **Ctrl+L** opens Home and focuses the magnet field. Paste a magnet or
   v1 info hash to submit after validation. Press Enter for typed input,
@@ -39,10 +42,13 @@ and slides the controls into place as you switch tabs.
   the main feature over a sample.
 - The saved shelf opens as a fan. Scroll, drag, use the arrow keys or select a
   neighboring card to move through it. The fan reuses up to seven cards.
-  The grid button switches to a virtualized shelf of 2:3 images. Missing art
-  leaves the title visible. Choose local images or video frames from the
-  artwork menu. **Find posters** enables [online matching](INTEGRATIONS.md#online-posters).
-  **Retry posters** checks for missing images again.
+  The grid button switches to a virtualized shelf.
+- Both layouts share the artwork selector. **Posters** shows portrait covers,
+  preferring a custom image to a downloaded poster. **Names** hides images.
+  **Frames** shows landscape VLC captures and labels missing ones **No frame
+  yet**. The image menu lets you choose a local cover or capture a frame from
+  an active video. Switching views leaves [automatic poster searches](INTEGRATIONS.md#online-posters)
+  running in the background.
 
 ## Queue, Search and Settings
 
@@ -52,25 +58,33 @@ Torznab indexer and, outside the Store edition, a separate browser search.
 
 | Settings tab | Controls |
 | --- | --- |
-| General | Player, download folder, cache limit, video previews, online posters, library and theme sounds, reduced motion |
-| Network | Speed limits, peer connections, discovery, port mapping and the separately installed Cloudflare client |
-| Advanced | Read-ahead, seeding duration and stream diagnostics |
+| General | Default player for BitFly, download folder, video previews and reduced motion. Storage use is shown and the cache is managed automatically. |
+| Network | Speed limits, peer connections, discovery, port mapping and optional Cloudflare One Client controls (off by default) |
+| Advanced | Read-ahead (256 MiB by default), seeding after playback (off by default) and stream diagnostics |
 | Updates | [Update controls](INTEGRATIONS.md#application-updates) for the installed edition |
+
+**Choose player…** opens **Default player for BitFly**. Select a detected
+desktop player or **Browse…** to choose a trusted local `.exe` that accepts
+an HTTP URL. Windows file associations stay unchanged.
 
 ## Theme and motion
 
 The light and dark themes use the original mark’s graphite and pearl tones.
-Leaf green marks controls and selections. A stream of gold and green dots
-responds to the pointer. BitFly draws it procedurally.
+Leaf green marks controls and selections. On Home, warm streams of zeros
+and ones converge on the original logo from the left. A single white beam
+edged in gold and leaf green emerges on the right. The artwork responds to
+the pointer and fades into the background on other tabs.
 The navigation bar and bottom field have a matte, frosted finish. Text
 and icons stay sharp over the softened background.
 
-The theme switch sends a wave of flipping zeros and ones across the window.
-Rose, gold and green dots form each digit. **Reduce motion** changes the
-theme immediately.
-Turn off **Settings → General → Library & theme sounds** to mute the theme
-chime and the tick when moving between cards. Theme, shelf layout and sound
-preferences persist in the profile’s `ui.ini`.
+The theme switch starts a wave of warm, flipping zeros and ones at the button.
+The number of bits grows exponentially. Each flip has a short click, and
+moving between gallery cards produces a separate tap. The profile’s `ui.ini`
+remembers the theme, shelf layout and artwork view.
+
+Settings drops from the navigation bar on two strands of binary digits,
+swings briefly and settles. **Reduce motion** shows the settled panel and
+switches themes immediately. Sounds remain active.
 
 See [renderer checks](TESTING.md#renderer-checks) for native launch tests.
 The offscreen QML harness checks navigation, magnet validation, theme
