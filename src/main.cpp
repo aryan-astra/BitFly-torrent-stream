@@ -2,6 +2,7 @@
 #include "app/GraphicsDevice.h"
 #include "app/ThemeChime.h"
 #include "app/UpdateService.h"
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFont>
@@ -15,7 +16,11 @@
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTimer>
+#include <QUrl>
+#include <optional>
 
 namespace {
 constexpr int retryWithSoftware = 3;
@@ -24,12 +29,34 @@ int runInterface(QGuiApplication& application, const QStringList& args, const QS
                  const QElapsedTimer& startup) {
     const auto renderer = bitfly::initializeGraphics(option);
     const int diagnostic = args.indexOf("--diagnostic-data-dir");
-    const QString diagnosticDirectory =
-        diagnostic >= 0 && diagnostic + 1 < args.size() ? args[diagnostic + 1] : QString();
+    const int probe = args.indexOf("--startup-probe");
+    const int quit = args.indexOf("--quit-after");
+    const int shot = args.indexOf("--screenshot");
+    std::optional<QTemporaryDir> temporaryProfile;
+    QString diagnosticDirectory;
+    if (diagnostic >= 0) {
+        diagnosticDirectory = args.value(diagnostic + 1);
+        if (diagnosticDirectory.isEmpty() || diagnosticDirectory.startsWith("--") ||
+            !QDir().mkpath(diagnosticDirectory)) {
+            qWarning("Expected a usable --diagnostic-data-dir path");
+            return 2;
+        }
+    } else if (probe >= 0 || shot >= 0 || quit >= 0) {
+        // A standalone probe must never load or overwrite the user's sessions or UI settings.
+        temporaryProfile.emplace();
+        if (!temporaryProfile->isValid())
+            return 2;
+        diagnosticDirectory = temporaryProfile->path();
+    }
     bitfly::ApplicationController controller(nullptr, diagnosticDirectory);
+    const QDir profile(diagnosticDirectory.isEmpty()
+                           ? QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
+                           : diagnosticDirectory);
     bitfly::ThemeChime themeChime;
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("app", &controller);
+    engine.rootContext()->setContextProperty(
+        "preferencesLocation", QUrl::fromLocalFile(profile.absoluteFilePath("ui.ini")));
     engine.rootContext()->setContextProperty("reducedEffects", !renderer.accelerated);
     engine.rootContext()->setContextProperty("themeChime", &themeChime);
     // Install graphics checks before Qt can expose the first frame.
@@ -73,7 +100,6 @@ int runInterface(QGuiApplication& application, const QStringList& args, const QS
             openInput();
         },
         Qt::SingleShotConnection);
-    const int probe = args.indexOf("--startup-probe");
     QObject::connect(
         window, &QQuickWindow::frameSwapped, window,
         [&] {
@@ -94,11 +120,9 @@ int runInterface(QGuiApplication& application, const QStringList& args, const QS
             }
         },
         Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection));
-    const int quit = args.indexOf("--quit-after");
     if (quit >= 0 && quit + 1 < args.size())
         QTimer::singleShot(qBound(100, args[quit + 1].toInt(), 60000), &application,
                            &QCoreApplication::quit);
-    const int shot = args.indexOf("--screenshot");
     if (shot >= 0 && shot + 1 < args.size()) {
         QTimer::singleShot(1800, window, [&] {
             const bool saved = window->grabWindow().save(args[shot + 1]);
