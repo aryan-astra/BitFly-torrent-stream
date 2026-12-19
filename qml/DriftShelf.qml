@@ -152,8 +152,8 @@ Control {
                         const ctx = getContext("2d")
                         ctx.shadowBlur = 5
                         ctx.shadowOffsetY = 2
-                        ctx.shadowColor = "#050822"
-                        ctx.fillStyle = "#050822"
+                        ctx.shadowColor = "#131610"
+                        ctx.fillStyle = "#131610"
                         ctx.beginPath()
                         ctx.roundedRect(9, 9, 62, 82, 4, 4)
                         ctx.fill()
@@ -171,7 +171,7 @@ Control {
                 Rectangle {
                     anchors.fill: parent
                     radius: cover.currentCornerRadius
-                    color: Qt.rgba(0.03, 0.045, 0.11, Math.min(0.22, card.depth * 0.095))
+                    color: Qt.rgba(0.04, 0.05, 0.03, Math.min(0.22, card.depth * 0.095))
                     border.color: root.visualFocus && card.emphasis > 0.95 ? Theme.accent : "#20ffffff"
                     border.width: root.visualFocus && card.emphasis > 0.95 ? 2 : 1
                 }
@@ -180,9 +180,9 @@ Control {
                     radius: cover.currentCornerRadius
                     opacity: cover.ready ? card.emphasis : 0
                     gradient: Gradient {
-                        GradientStop { position: 0.46; color: "#00071021" }
-                        GradientStop { position: 0.75; color: "#bd071021" }
-                        GradientStop { position: 1; color: "#eb071021" }
+                        GradientStop { position: 0.46; color: "#0010130d" }
+                        GradientStop { position: 0.75; color: "#bd10130d" }
+                        GradientStop { position: 1; color: "#eb10130d" }
                     }
                     Label {
                         anchors.horizontalCenter: parent.horizontalCenter

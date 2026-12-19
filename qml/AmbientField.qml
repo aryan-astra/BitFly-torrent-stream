@@ -40,8 +40,8 @@ Item {
                 ctx.clearRect(0, 0, width, height)
                 const spacing = Math.max(10, width / 132)
                 const colors = ctx.createLinearGradient(0, 0, width, 0)
-                colors.addColorStop(0, night ? "#968bff" : "#484bc2")
-                colors.addColorStop(1, night ? "#40dcfa" : "#0079bc")
+                colors.addColorStop(0, Theme.dotStart)
+                colors.addColorStop(1, Theme.dotEnd)
                 ctx.fillStyle = colors
                 for (let row = -13; row <= 13; ++row) {
                     const v = row / 14
@@ -70,7 +70,9 @@ Item {
         anchors.fill: parent
         active: !field.lightMode
         sourceComponent: ShaderEffect {
-            property real night: Theme.dark ? 1 : 0
+            property color baseColor: Theme.window
+            property color startColor: Theme.dotStart
+            property color endColor: Theme.dotEnd
             property real aspect: width / Math.max(1, height)
             property point gaze: field.gaze
             property real emphasis: field.strength

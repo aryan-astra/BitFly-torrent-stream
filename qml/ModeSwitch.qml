@@ -15,7 +15,7 @@ AbstractButton {
 
     background: Rectangle {
         radius: height / 2
-        color: Theme.dark ? "#27324c" : "#dce5f8"
+        color: Theme.raised
         border.color: control.visualFocus ? Theme.accent : Qt.alpha(Theme.ink, control.hovered ? 0.20 : 0.08)
         border.width: control.visualFocus ? 2 : 1
     }
@@ -26,7 +26,7 @@ AbstractButton {
             height: parent.height - 8
             width: height
             radius: height / 2
-            color: Theme.dark ? "#475a89" : "#ffffff"
+            color: Theme.dark ? Theme.raisedHover : Theme.surface
             Behavior on x { NumberAnimation { duration: Theme.motion; easing.type: Easing.InOutCubic } }
         }
         NavIcon {
@@ -35,7 +35,7 @@ AbstractButton {
             height: width
             x: (parent.height - width) / 2
             anchors.verticalCenter: parent.verticalCenter
-            color: Theme.dark ? Theme.faint : "#a95b06"
+            color: Theme.dark ? Theme.faint : Theme.warning
         }
         NavIcon {
             name: "moon"
@@ -43,7 +43,7 @@ AbstractButton {
             height: width
             x: parent.width - (parent.height + width) / 2
             anchors.verticalCenter: parent.verticalCenter
-            color: Theme.dark ? "#ffffff" : Theme.secondary
+            color: Theme.dark ? Theme.accent : Theme.secondary
         }
     }
 }

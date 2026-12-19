@@ -59,12 +59,14 @@ Torznab indexer and, outside the Store edition, a separate browser search.
 
 ## Theme and motion
 
-A stream of dots responds to the pointer. BitFly draws it procedurally.
+The light and dark themes use the original mark’s graphite and pearl tones.
+Leaf green marks controls and selections. A stream of gold and green dots
+responds to the pointer. BitFly draws it procedurally.
 The navigation bar and bottom field have a matte, frosted finish. Text
 and icons stay sharp over the softened background.
 
 The theme switch sends a wave of flipping zeros and ones across the window.
-Red, green and blue dots form each digit. **Reduce motion** changes the
+Rose, gold and green dots form each digit. **Reduce motion** changes the
 theme immediately.
 Turn off **Settings → General → Library & theme sounds** to mute the theme
 chime and the tick when moving between cards. Theme, shelf layout and sound

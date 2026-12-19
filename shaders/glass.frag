@@ -5,6 +5,8 @@ layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
     float night;
+    vec4 glassColor;
+    vec4 rimColor;
     float pressure;
     float frosting;
     vec2 extent;
@@ -24,7 +26,7 @@ void main() {
     float drop = max(length(cap-vec2(0.,3.))-radius,0.);
     float shadow = (.099+.09*night)*exp(-drop*.27)
                  * (1.-smoothstep(8.,11.,-distanceToEdge));
-    vec4 color = vec4(vec3(.018,.050,.110)*shadow,shadow);
+    vec4 color = vec4(vec3(.050,.067,.043)*shadow,shadow);
     if (coverage > 0.) {
         vec2 uv = region.xy + (px / extent + .5) * region.zw;
         vec2 d = region.zw / extent * (3.5 + 4.0 * frosting);
@@ -37,11 +39,11 @@ void main() {
                         + texture(backdrop,uv+d).rgb + texture(backdrop,uv-d).rgb
                         + texture(backdrop,uv+vec2(-d.x,d.y)).rgb
                         + texture(backdrop,uv+vec2(d.x,-d.y)).rgb);
-        vec3 tint = mix(vec3(1.),vec3(.192,.232,.322),night);
+        vec3 tint = glassColor.rgb;
         vec3 body = mix(blurred,tint,.35+.28*frosting+.075*pressure);
-        vec3 rim = mix(vec3(.67,.72,.82),vec3(.48,.55,.67),night);
+        vec3 rim = rimColor.rgb;
         float edge = 1.-smoothstep(.1,1.45,distanceToEdge);
-        body = mix(body,rim,edge*.46);
+        body = mix(body,rim,edge*.22);
         color = mix(color,vec4(body,1.),coverage);
     }
     fragColor = color * qt_Opacity;

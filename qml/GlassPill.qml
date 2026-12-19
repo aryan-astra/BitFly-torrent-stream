@@ -35,6 +35,8 @@ Item {
         sourceComponent: ShaderEffect {
             property var backdrop: pill.sky.texture
             property real night: Theme.dark ? 1 : 0
+            property color glassColor: Theme.dark ? Theme.raised : Theme.surface
+            property color rimColor: Theme.dark ? Theme.faint : Theme.secondary
             property real pressure: pill.pressure
             property real frosting: pill.frosting
             property point extent: Qt.point(pill.width, pill.height)

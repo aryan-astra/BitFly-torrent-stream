@@ -4,7 +4,9 @@ layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
-    float night;
+    vec4 baseColor;
+    vec4 startColor;
+    vec4 endColor;
     float aspect;
     vec2 gaze;
     float emphasis;
@@ -40,9 +42,8 @@ void main() {
     float dotRadius = min(.32*inversesqrt(determinant),.54+1.34*band+.76*pull);
     float point = 1.-smoothstep(dotRadius-.53,dotRadius+.53,length(pixel));
     float tint = smoothstep(.05,.98,uv.x+.17*v);
-    vec3 pigment = mix(vec3(.28,.29,.76),vec3(.00,.47,.73),tint);
-    pigment = mix(pigment,mix(vec3(.59,.55,1.),vec3(.25,.86,.98),tint),night);
-    vec3 base = mix(vec3(.957,.968,.992),vec3(.060,.075,.116),night);
+    vec3 pigment = mix(startColor.rgb, endColor.rgb, tint);
+    vec3 base = baseColor.rgb;
     float haze = (.055+.095*emphasis)*wings*exp(-v*v*.73);
     base = mix(base,pigment,haze+.052*pull);
     float weight = point*band*ink*(.46+.36*wings+.16*pull);

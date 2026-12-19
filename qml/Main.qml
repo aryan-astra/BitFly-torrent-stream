@@ -24,6 +24,11 @@ ApplicationWindow {
     palette.text: Theme.ink
     palette.buttonText: Theme.ink
     palette.button: Theme.raised
+    palette.link: Theme.accent
+    palette.linkVisited: Theme.accentHover
+    palette.toolTipBase: Theme.surface
+    palette.toolTipText: Theme.ink
+    palette.accent: Theme.accent
     palette.highlight: Theme.accent
     palette.highlightedText: Theme.accentInk
     palette.base: Theme.surface

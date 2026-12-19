@@ -28,8 +28,8 @@ Item {
         anchors.fill: parent
         radius: root.currentCornerRadius
         gradient: Gradient {
-            GradientStop { position: 0; color: Theme.dark ? "#35455c" : "#f9fbfe" }
-            GradientStop { position: 1; color: Theme.dark ? "#202c3d" : "#dce5f0" }
+            GradientStop { position: 0; color: Theme.dark ? Theme.raised : Theme.surface }
+            GradientStop { position: 1; color: Theme.dark ? Theme.surface : Theme.raised }
         }
         border.color: Qt.alpha(Theme.ink, 0.11)
         visible: picture.opacity < 1
