@@ -1,14 +1,16 @@
 import QtQuick
 
-FlightMark {
+// The original mark stays intact across themes. Only its visibility changes.
+Image {
     id: root
     enabled: false
-
-    unfold: 0
-    Component.onCompleted: {
-        if (Theme.reducedMotion) root.unfold = 1
-        else reveal.start()
-    }
+    Accessible.ignored: true
+    source: "assets/bitfly-mark.png"
+    sourceSize: Qt.size(2 * width, 2 * height)
+    fillMode: Image.PreserveAspectFit
+    smooth: true
+    mipmap: true
+    Component.onCompleted: if (!Theme.reducedMotion) reveal.start()
     Connections {
         target: Theme
         function onReducedMotionChanged() {
@@ -18,10 +20,10 @@ FlightMark {
     NumberAnimation {
         id: reveal
         target: root
-        property: "unfold"
+        property: "opacity"
         from: 0
         to: 1
         duration: Theme.coverMotion
-        easing.type: Easing.InOutQuad
+        easing.type: Easing.OutCubic
     }
 }

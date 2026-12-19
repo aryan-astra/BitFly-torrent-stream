@@ -86,7 +86,8 @@ target_compile_definitions(BitFly PRIVATE BITFLY_VERSION="${PROJECT_VERSION}")
 target_link_libraries(BitFly PRIVATE bitfly_app Qt6::Quick Qt6::QuickControls2)
 file(GLOB BITFLY_QML CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "qml/*.qml")
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
-qt_add_qml_module(BitFly URI BitFly VERSION 1.0 QML_FILES ${BITFLY_QML})
+qt_add_qml_module(BitFly URI BitFly VERSION 1.0 QML_FILES ${BITFLY_QML}
+    RESOURCES qml/assets/bitfly-mark.png)
 # Shared Qt loads plugins at runtime. package.ps1 scans qml/ with windeployqt.
 get_target_property(qt_core_type Qt6::Core TYPE)
 if(qt_core_type STREQUAL "SHARED_LIBRARY")

@@ -7,7 +7,9 @@ caps the initial width and height at 84% and 86% of the available desktop,
 and keeps an 800 × 520 minimum. A very small display keeps the title bar
 reachable at the top left.
 
-The header places the unfolding B mark on the left, four tabs in the center
+Use the unmodified `qml/assets/bitfly-mark.png` in both themes and in design previews. Keep `packaging/BitFly.ico` as the Windows icon. Never redraw or recolor the logo.
+
+The header places the original B mark on the left, four tabs in the center
 and the light/dark switch on the right. Ctrl+1 through Ctrl+4 select Library,
 Queue, Search and Settings. Segoe UI, rounded controls and a coral accent
 carry through both themes. Icons have accessible names. Help opens on hover
