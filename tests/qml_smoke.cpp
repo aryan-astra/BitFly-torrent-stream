@@ -82,7 +82,7 @@ class MockApp final : public QObject {
                                            {"provider", "Local test indexer"}}};
             return;
         }
-        if (scenario == "empty")
+        if (scenario == "empty" || scenario == "files")
             return;
         if (scenario == "shelf" || scenario == "large-library" || scenario == "cover-shapes") {
             const QString titles[] = {"The Quiet Orbit", "Deep Field",          "Aperture",
@@ -179,13 +179,15 @@ class MockApp final : public QObject {
     }
 
     QStringList opened;
-    int galleryTaps = 0, soundedBits = 0, waveMs = 0;
+    int galleryTaps = 0, waveMs = 0, reveals = 0;
+    bool toDark = false;
     Q_INVOKABLE void step(bool) {
         ++galleryTaps;
     }
     Q_INVOKABLE void stop() {}
-    Q_INVOKABLE void playBits(bool, int count, int duration) {
-        soundedBits = count;
+    Q_INVOKABLE void playReveal(bool dark, int duration) {
+        ++reveals;
+        toDark = dark;
         waveMs = duration;
     }
     Q_INVOKABLE void openInput(const QString& value) {
@@ -195,6 +197,19 @@ class MockApp final : public QObject {
     QString playedId;
     int playedFile = -1;
     int playedQueueIndex = -1;
+    bool rejectSelection = false, playSelection = false;
+    QVariantList chosenFiles;
+    Q_INVOKABLE bool submitFiles(const QString& id, const QVariantList& indices, bool playNow) {
+        if (rejectSelection) {
+            m_error = "This file is already queued.";
+            emit changed();
+            return false;
+        }
+        playedId = id;
+        chosenFiles = indices;
+        playSelection = playNow;
+        return true;
+    }
     Q_INVOKABLE void play(const QString& id, int index) {
         playedId = id;
         playedFile = index;
@@ -342,6 +357,7 @@ class MockApp final : public QObject {
     void changed();
     void savedStreamsChanged();
     void playbackEnded(const QString& id);
+    void fileSelectionRequested(const QString& id);
 
   private:
     QVariantList m_sessions, m_savedStreams, m_queue, m_searchResults;
@@ -524,11 +540,26 @@ int main(int argc, char** argv) {
             return 55;
         if (window->color() != QColor("#101010"))
             return 75;
-        if (controller.soundedBits < 4000 ||
-            controller.soundedBits != reveal->property("bitCount").toInt() ||
-            controller.waveMs != reveal->property("durationMs").toInt() ||
-            controller.waveMs + reveal->property("flipMs").toInt() > 2000)
+        if (controller.reveals != 1 || !controller.toDark ||
+            controller.waveMs != reveal->property("durationMs").toInt() || controller.waveMs <= 0 ||
+            controller.waveMs > 2000)
             return 73;
+        if (scenario == "empty") {
+            if (!click(toggle) ||
+                !QTest::qWaitFor(
+                    [&] {
+                        return !reveal->property("busy").toBool() &&
+                               window->color() == QColor("#fafafa");
+                    },
+                    3500) ||
+                controller.toDark || controller.reveals != 2)
+                return 95;
+            controller.setProperty("reducedMotion", true);
+            if (!click(toggle) || reveal->property("busy").toBool() || controller.reveals != 2 ||
+                window->color() != QColor("#101010"))
+                return 96;
+            controller.setProperty("reducedMotion", false);
+        }
     }
     if (scenario == "dense") {
         window->setProperty("page", "Library");
@@ -542,18 +573,18 @@ int main(int argc, char** argv) {
             return item;
         };
         QObject* card = firstCard();
-        QObject* combo = card ? card->findChild<QObject*>("fileChoice_session-1") : nullptr;
-        if (!card || !combo) {
+        QObject* choose = card ? card->findChild<QObject*>("changeFiles_session-1") : nullptr;
+        if (!card || !choose) {
             QObject* model = window->findChild<QObject*>("activeSessions");
             QObject* shelf = window->findChild<QObject*>("libraryRepeater");
             std::fprintf(stderr,
                          "Regression fixture: app.sessions=%d model.count=%d repeater.count=%d "
-                         "library.count=%d card=%p combo=%p\n",
+                         "library.count=%d card=%p choose=%p\n",
                          controller.property("sessions").toList().size(),
                          model ? model->property("count").toInt() : -1,
                          repeater ? repeater->property("count").toInt() : -1,
                          shelf ? shelf->property("count").toInt() : -1, static_cast<void*>(card),
-                         static_cast<void*>(combo));
+                         static_cast<void*>(choose));
             for (const auto& warning : qmlWarnings)
                 std::fprintf(stderr, "QML warning: %s\n", qPrintable(warning));
             return 9;
@@ -562,15 +593,14 @@ int main(int argc, char** argv) {
         if (!viewport ||
             firstCard()->mapToScene(QPointF()).y() < viewport->mapToScene(QPointF()).y())
             return 26;
-        if (!QMetaObject::invokeMethod(combo, "activated", Qt::DirectConnection, Q_ARG(int, 1)))
-            return 10;
-        if (card->property("selectedFileIndex").toInt() != 2)
+        auto* selected = card->findChild<QObject*>("selectedFile_session-1");
+        if (!selected || !selected->property("text").toString().startsWith("Episode 04"))
             return 11;
         controller.refreshSessions();
         QCoreApplication::processEvents();
         if (firstCard() != card)
             return 12;
-        if (card->property("selectedFileIndex").toInt() != 2)
+        if (!selected->property("text").toString().startsWith("Episode 04"))
             return 13;
         QObject* cover = card->findChild<QObject*>("cover_session-1");
         if (!cover || cover->property("ready").toBool() ||
@@ -938,6 +968,107 @@ int main(int argc, char** argv) {
         if (results->property("count").toInt() != 0 || controller.lastSearch != "Blender")
             return 91;
         query->setProperty("text", "Blender");
+    }
+    if (scenario == "files") {
+        window->setProperty("page", "Library");
+        const auto media = [](int index, const QString& path, bool playable = true) {
+            return QVariantMap{{"index", index},
+                               {"name", path},
+                               {"playable", playable},
+                               {"size", (650LL + 7 * index) * 1024 * 1024}};
+        };
+        const QVariantList files = {media(4, "Orbit/Season 1/S01E10 - New Light.mkv"),
+                                    media(8, "Orbit/Season 1/S01E02 - Meridian.mkv"),
+                                    media(2, "Orbit/Extras/Trailer.mp4"),
+                                    media(1, "Orbit/Season 1/S01E02.en.srt", false),
+                                    media(3, "Orbit/Season 1/S01E01 - Departure.mkv")};
+        QVariantMap row{{"id", "orbit"},
+                        {"name", "Orbit · Season 1"},
+                        {"state", "Choose a file"},
+                        {"files", files},
+                        {"selected", -1},
+                        {"needsSelection", true}};
+        controller.setProperty("sessions", QVariantList{row});
+        emit controller.fileSelectionRequested("orbit");
+        auto* picker = window->findChild<QObject*>("filePicker");
+        const auto opened = [&] { return picker && picker->property("opened").toBool(); };
+        const auto closed = [&] { return picker && !picker->property("visible").toBool(); };
+        if (!QTest::qWaitFor(opened, 1800))
+            return 97;
+        auto* list = picker->findChild<QQuickItem*>("fileList");
+        auto* order = picker->findChild<QQuickItem*>("fileOrder");
+        auto* add = picker->findChild<QObject*>("fileSelectAll");
+        auto* submit = picker->findChild<QObject*>("filePlayNow");
+        auto* queue = picker->findChild<QObject*>("fileQueue");
+        auto* search = picker->findChild<QQuickItem*>("fileSearch");
+        if (!list || !order || !search || !submit || !queue ||
+            list->property("count").toInt() != 4 || submit->property("enabled").toBool() ||
+            queue->property("enabled").toBool() || !click(add))
+            return 98;
+        // Select all skips the trailer, ignores the subtitle and sorts 2 before 10.
+        if (!QTest::qWaitFor(
+                [&] {
+                    return order->property("count").toInt() == 3 &&
+                           order->property("currentItem").value<QQuickItem*>();
+                },
+                1000))
+            return 99;
+        order->setProperty("currentIndex", 0);
+        auto* first = order->property("currentItem").value<QQuickItem*>();
+        if (!first || !click(first->findChild<QObject*>("fileDown_0")))
+            return 100;
+        // Search and a live update must not lose or reset the explicit order.
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+        if (!QTest::qWaitFor([&] { return search->hasActiveFocus(); }, 700))
+            return 101;
+        search->setProperty("text", "new light");
+        row["rate"] = 700;
+        controller.setProperty("sessions", QVariantList{row});
+        if (list->property("count").toInt() != 1 || order->property("count").toInt() != 3)
+            return 102;
+        controller.rejectSelection = true;
+        if (!click(queue) || !opened() || picker->property("errorMessage").toString().isEmpty())
+            return 103;
+        controller.rejectSelection = false;
+        if (!click(queue) || controller.chosenFiles != QVariantList{8, 3, 4} ||
+            controller.playSelection || controller.playedId != "orbit" ||
+            !QTest::qWaitFor(closed, 1300) || window->property("page").toString() != "Queue")
+            return 104;
+        controller.clearError();
+        window->setProperty("page", "Library");
+        auto* repeater = window->findChild<QObject*>("sessionRepeater");
+        QQuickItem* card = nullptr;
+        if (!repeater ||
+            !QMetaObject::invokeMethod(repeater, "itemAt", Qt::DirectConnection,
+                                       Q_RETURN_ARG(QQuickItem*, card), Q_ARG(int, 0)) ||
+            !card || !click(card->findChild<QObject*>("chooseFiles_orbit")) ||
+            !QTest::qWaitFor(opened, 1400))
+            return 105;
+        search->setProperty("text", "meridian");
+        list->setProperty("currentIndex", 0);
+        if (!QTest::qWaitFor(
+                [&] {
+                    auto* item = list->property("currentItem").value<QQuickItem*>();
+                    return item && item->objectName() == "filePick_8";
+                },
+                1000))
+            return 106;
+        auto* match = list->property("currentItem").value<QQuickItem*>();
+        if (!click(match->findChild<QObject*>("filePlay_8")) || !controller.playSelection ||
+            controller.chosenFiles != QVariantList{8} || !QTest::qWaitFor(closed, 1300))
+            return 107;
+        emit controller.fileSelectionRequested("orbit");
+        if (!QTest::qWaitFor(opened, 1400) || !click(add))
+            return 108;
+        if (page != "Files") {
+            if (!click(submit) || controller.chosenFiles != QVariantList{3, 8, 4} ||
+                !controller.playSelection || !QTest::qWaitFor(closed, 1300))
+                return 109;
+            emit controller.changed();
+            if (!closed())
+                return 110;
+        }
+        page = "Library";
     }
     window->setProperty("page", page);
     QTest::qWait(500);

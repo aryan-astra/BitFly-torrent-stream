@@ -85,7 +85,7 @@ qt_add_resources(BitFly branding PREFIX "/branding" BASE packaging FILES packagi
 qt_add_resources(BitFly release_notes PREFIX "/" FILES CHANGELOG.md)
 target_compile_definitions(BitFly PRIVATE BITFLY_VERSION="${PROJECT_VERSION}")
 target_link_libraries(BitFly PRIVATE bitfly_app Qt6::Quick Qt6::QuickControls2)
-file(GLOB BITFLY_QML CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "qml/*.qml")
+file(GLOB BITFLY_QML CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "qml/*.qml" "qml/*.js")
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(BitFly URI BitFly VERSION 1.0 QML_FILES ${BITFLY_QML}
     RESOURCES qml/assets/bitfly-mark.png)
@@ -139,6 +139,7 @@ if(BUILD_TESTING)
     -o "${CMAKE_CURRENT_BINARY_DIR}/test-results/recovery.txt,txt" -o -,txt)
   set_tests_properties(recovery PROPERTIES TIMEOUT 300 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   add_test(NAME lifecycle COMMAND integration_tests
+    metadataBeforeSelection
     reopensRetainedDataWithTheSameIdAndCanRecreatePurgedId
     restoresActiveSessionsFromTheirOriginalStorageRoot
     storageRootChangesKeepOldRootsManagedForSafePurge
@@ -177,6 +178,8 @@ if(BUILD_TESTING)
   add_test(NAME qml_large_library COMMAND qml_smoke --scenario=large-library)
   add_test(NAME qml_fan COMMAND qml_smoke --scenario=shelf --dark)
   add_test(NAME qml_dock_theme COMMAND qml_smoke --scenario=empty --dark --width=800 --height=520)
+  add_test(NAME qml_files COMMAND qml_smoke --scenario=files --width=800 --height=520)
+  set_tests_properties(qml_files PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   set_tests_properties(qml_search qml_large_library qml_dock_theme qml_fan PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   set_target_properties(services_tests controller_tests preview_tests qml_smoke
     PROPERTIES WIN32_EXECUTABLE FALSE)
