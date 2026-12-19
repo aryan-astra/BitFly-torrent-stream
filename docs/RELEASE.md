@@ -1,51 +1,111 @@
 # Windows builds and releases
 
-The Windows workflow builds and tests native x64 and ARM64 packages. Pull requests and pushes to `main` run both architecture jobs plus the reusable source-quality workflow. A tag matching `v*` runs the same jobs and publishes a GitHub Release only after the quality and both architecture jobs have completed successfully. `workflow_dispatch` can also be run against a version tag to repeat the same gated build and publish step.
+## Which download to use
 
-The build pins Qt 6.8.3 and aqtinstall 3.3.0. vcpkg is checked out at `84bab45d415d22042bd0b9081aea57f362da3f35` (the 2025.12.12 baseline), which resolves libtorrent to 2.0.11. x64 builds use the Windows Server 2022 runner and the MSVC 2022 x64 Qt kit. ARM64 builds run natively on `windows-11-arm` and use the MSVC 2022 ARM64 Qt kit with the installed v143 toolset.
+Choose the installer for your PC from [GitHub Releases](https://github.com/aryan-astra/BitFly-torrent-stream/releases/latest).
+The first release after `v1.0.4` switches to Velopack. Once published, the
+installers are `BitFly.Desktop-win-x64-Setup.exe` for Intel/AMD and
+`BitFly.Desktop-win-arm64-Setup.exe` for Windows on Arm.
 
-Each architecture job runs the QtTest suite, installs the application into a clean staging directory, deploys the Qt DLLs and QML imports with `windeployqt`, copies the vcpkg runtime DLLs and license notices, validates that every staged EXE and DLL has the requested PE machine type, then creates a portable ZIP and an Inno Setup per-user installer. For MSVC builds, the workflow discovers the matching Visual Studio installation and copies only release CRT files from its architecture-matched `VC/Redist/MSVC/<version>/<architecture>/Microsoft.VC143.CRT` folder. It does not source runtime DLLs from `System32` or compiler `bin` directories. This per-user app-local deployment does not require administrator rights; the project must update those CRT files with later releases because app-local copies are not serviced by Windows Update. The package includes its MSVC runtime provenance and licensing notice. CI downloads the pinned Inno Setup release asset and verifies its Authenticode signature and publisher before installation. A SHA-256 file accompanies each architecture's outputs. The release job uploads only the artifacts from that successful workflow run.
+**Moving from v1.0.4 or earlier** requires one manual installation. Close BitFly,
+uninstall the previous BitFly application from Windows Settings, then run the
+new installer. Keep your data and download folders. Velopack uses the app ID
+`BitFly.Desktop` so its install directory is separate from `%LOCALAPPDATA%\BitFly`.
+Older releases look for an Inno Setup filename and pass Inno-specific switches.
+Never rename a Velopack installer to `BitFly-<version>-windows-<arch>-setup.exe`.
 
-## Local packaging
+Portable users should extract each new ZIP into a fresh folder. That build
+includes the runtime DLL but lacks the installed layout needed for in-app updates.
+[Microsoft Store packages](STORE.md) omit the updater entirely and use Store servicing.
 
-Build and test with the project's pinned Qt and vcpkg dependencies, then install to a staging directory. From the repository root, run:
+## Direct Windows packages
+
+The [Windows workflow](../.github/workflows/windows.yml) builds x64 on
+`windows-2022` and ARM64 on `windows-11-arm`, using MSVC v143, Qt 6.8.3 and
+aqtinstall 3.3.0. The vcpkg baseline `84bab45d415d22042bd0b9081aea57f362da3f35`
+provides libtorrent 2.0.11. CMake and the packager verify pinned SHA-256
+digests for the native SDK and CLI from the
+[Velopack 1.2.161 release](https://github.com/velopack/velopack/releases/tag/1.2.161).
+Use PowerShell 7.4+ and a .NET 8 or newer runtime on the packaging machine.
+The native app has no .NET dependency.
+
+For local packaging, start with a fresh [Release build](BUILD.md) under
+`build-release`. Configure it with `-DBITFLY_VELOPACK=ON -DBITFLY_STORE=OFF`.
+Build and test it first. The following example assumes the workflow's x64
+MSVC dependencies and a fresh staging and output directory. Set
+`$msvcRedistDir` to the matching Visual Studio
+`VC\Redist\MSVC\<version>\x64\Microsoft.VC143.CRT` directory.
 
 ```powershell
-cmake --install build --config Release --prefix build/stage
+cmake --install build-release --config Release --prefix build-release/stage
 .\scripts\package.ps1 `
-  -Architecture x64 `
-  -StagePath build/stage `
-  -QtRoot .tools\Qt\6.8.3\msvc2022_64 `
-  -VcpkgRoot .tools\vcpkg `
-  -MsvcRedistDir '<Visual Studio>\VC\Redist\MSVC\<version>\x64\Microsoft.VC143.CRT' `
-  -OutputDir dist
+  -Architecture x64 -StagePath build-release/stage `
+  -QtRoot .tools\Qt\6.8.3\msvc2022_64 -VcpkgRoot .tools\vcpkg `
+  -MsvcRedistDir $msvcRedistDir -OutputDir dist/direct-x64 -RequireInstaller
 ```
 
-For a local build that uses a static MinGW libtorrent and external OpenSSL, pass the relevant dependency directories explicitly instead of `-VcpkgRoot`; for example `-RuntimeDir @('.tools\openssl\ucrt64\bin', '<matching MinGW bin directory>')`. The script copies DLLs from every supplied directory and checks their PE architecture. Use `-Architecture arm64` with the ARM64 kit and its matching dependency directories for a native ARM64 build. Install Inno Setup 6 to generate the installer. If it is absent, local packaging reports that installer generation was skipped; pass `-RequireInstaller` when the installer is a required output. CI always requires it.
+For native ARM64, select `-Architecture arm64` and matching ARM64 dependencies.
+With a local MinGW build and static libtorrent, put the matching Qt and MinGW
+`bin` directories on PATH, use the MinGW Qt root, and replace the vcpkg and
+MSVC parameters with `-RuntimeDir .tools\openssl\ucrt64\bin`. For offline
+builds pass `-DBITFLY_VELOPACK_ARCHIVE=<absolute-path-to-velopack_libc_1.2.161.zip>`
+to CMake and `-VpkArchive <path-to-vpk.1.2.161.nupkg>` to the packager. Both
+files must come from the pinned GitHub release. No global CLI install is required.
+Without the SDK, omit `-RequireInstaller` to produce just the portable ZIP and
+checksums. Use `-StageOnly` to stop after runtime deployment and architecture checks.
 
-The Qt deployment contains Qt's versioned SPDX records and the project third-party notices. Review those records and notices whenever Qt or vcpkg dependencies change. Qt's Windows deployment and licensing guides describe the DLL deployment model, module terms, and third-party components: [Qt 6.8 Windows deployment](https://doc.qt.io/qt-6.8/windows-deployment.html), [Qt 6.8 licensing](https://doc.qt.io/qt-6.8/licensing.html), and [Qt 6.8 third-party components](https://doc.qt.io/qt-6.8/licenses-used-in-qt.html).
+The package includes the dynamically linked Qt runtime, QML plugins, SPDX
+records, dependency notices and architecture-matched release CRT files on
+MSVC. Review [Qt deployment](https://doc.qt.io/qt-6.8/windows-deployment.html),
+[Qt licensing](https://doc.qt.io/qt-6.8/licensing.html) and the deployed licenses
+before publication. Refresh the [app-local MSVC runtime](https://learn.microsoft.com/cpp/windows/choosing-a-deployment-method)
+when releasing fixes. No Authenticode certificate is configured. Windows may warn
+about an unknown publisher. The SHA-256 manifest checks file integrity and
+does not establish an independent publisher identity.
 
-The packages are not code-signed because the project has no signing certificate configured. Windows may show the normal publisher warning until a release certificate is provisioned and signing is added. MSVC app-local CRT deployment is supported by Microsoft, but central deployment with the official redistributable is preferred because Windows Update can service it; app-local runtime files must be refreshed by the project in later releases. See [Microsoft's deployment-method guidance](https://learn.microsoft.com/cpp/windows/choosing-a-deployment-method) and [Visual C++ file redistribution guidance](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files).
+## GitHub updates and publication
 
-## Publishing
+The direct build produces the following assets for each `<arch>`, either `x64` or `arm64`.
 
-Pushing `main` validates and packages the source but does not publish a release.
-To ship changes, update CMake's project version and the Windows resource version,
-then push a new signed version tag. Do not reuse an older release's version or
-replace its binaries with a newer build.
+| Asset | Purpose |
+|---|---|
+| `BitFly.Desktop-win-<arch>-Setup.exe` | Per-user installation |
+| `BitFly-<version>-windows-<arch>.zip` | Manual portable install |
+| `releases.win-<arch>.json` | Velopack index for this tag and architecture |
+| `BitFly.Desktop-<version>-win-<arch>-full.nupkg` | Full update |
+| `BitFly.Desktop-<version>-win-<arch>-delta.nupkg` | Update from the previous stable Velopack release, when available |
+| `BitFly-<version>-windows-<arch>-SHA256SUMS.txt` | SHA-256 for the other files for this architecture |
 
-Create and push a signed version tag such as `v0.1.0`; do not move or delete a
-tag that has already been published. The release job runs only for `v*` tags,
-waits for both native builds and the source-quality job, checks out the tag,
-downloads that run's six architecture artifacts, verifies the expected count, and
-creates the GitHub Release. A hyphen in the tag name marks the release as a
-prerelease. Release notes are generated from the repository history; review the
-generated body before announcing a release. The job creates a new release and
-does not update or replace an existing one.
+The release process follows [Velopack's deployment model](https://docs.velopack.io/distributing/overview).
+The two independent channels are `win-x64` and `win-arm64`. For a stable tag,
+CI verifies the most recent stable feed and full package against the names,
+URLs, lengths and SHA-256 digests returned by GitHub, then checks the package
+against the feed and embedded metadata. The initial transition from `v1.0.4`
+is the only stable release allowed to skip the previous feed. A missing or
+invalid feed on a subsequent release fails the build.
 
-Do not upload locally rebuilt or unverified binaries to a release. The local
-MinGW x64 package described in STATUS.md is a development artifact and differs
-from the MSVC packages produced by CI; only CI artifacts belong on GitHub.
+To exercise deltas locally, add `-PreviousReleaseDir <directory>` to the
+packaging command and supply the previous tag's verified feed and full package.
+The packager applies each delta with `vpk delta patch` and requires the result
+to match the new full package's SHA-256. Each published feed includes only
+the packages attached to that tag. The previous full package and Velopack's
+local bookkeeping files stay out of the release.
+
+1. Update `CMakeLists.txt` and `packaging/BitFly.rc` together. Run both native
+   builds and tests. Push to `main` or open a pull request to validate the
+   direct packages without publishing.
+2. For publication, use a **new signed version tag** matching the app version.
+   A suffix such as `-preview.1` creates a prerelease with no delta. The stable
+   updater ignores prereleases. A manual `direct` run on a release tag also
+   enters publication. Select `store` only for the [separate MSIX workflow](STORE.md).
+3. CI waits for source checks and both architecture jobs, including the
+   extracted portable launch and render checks. The release job verifies both
+   builds used the same stable base, rechecks the exact assets and hashes, and
+   uses [gh release create](https://cli.github.com/manual/gh_release_create)
+   with the existing tag. It refuses an existing release or draft.
+4. Review the generated notes and published checksums. Never replace released
+   binaries, move a published tag or upload locally rebuilt files. Investigate
+   any partial draft before retrying.
 
 ## Preview 1 publication (2026-10-23)
 
