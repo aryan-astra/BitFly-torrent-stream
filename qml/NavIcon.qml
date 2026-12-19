@@ -10,6 +10,9 @@ Item {
     Accessible.ignored: true
     // Software-rendered Shape paths can escape an ancestor's scroll clip.
     layer.enabled: GraphicsInfo.api === GraphicsInfo.Software
+    // On scaled displays Qt 6.8 shifts the software layer up by the difference
+    // between its pixel and logical heights. Compensate in logical coordinates.
+    layer.sourceRect: Qt.rect(0, height / Screen.devicePixelRatio - height, width, height)
 
     Shape {
         anchors.centerIn: parent
