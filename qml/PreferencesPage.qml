@@ -7,6 +7,7 @@ import QtQuick.Layouts
 
 Item {
     id: root
+    readonly property alias panelItem: panel
     signal chooseFolder()
     signal choosePlayer()
 
@@ -127,6 +128,13 @@ Item {
         valueFromText: text => text === "Unlimited" ? 0 : parseInt(text)
     }
 
+    component StreamValue: SettingSpinBox {
+        implicitWidth: 190
+        implicitHeight: 40
+        font.pixelSize: 15
+        editable: true
+    }
+
     component ToggleRow: SettingRow {
         id: row
         property alias toggleName: toggle.objectName
@@ -197,34 +205,21 @@ Item {
                 anchors.bottomMargin: 20
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: parent.width - 40
-                spacing: 7
+                spacing: 2
                 visible: y > tabs.y + tabs.height
                 Text {
-                    text: "Cache used"
+                    text: "Storage used"
                     font.family: Theme.fontFamily
-                    font.weight: Font.DemiBold
                     font.pixelSize: 13
-                    color: Theme.ink
-                }
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: 5
-                    radius: 3
-                    color: Theme.line
-                    Rectangle {
-                        width: parent.width * Math.min(1, app.cacheBytes / Math.max(1, app.cacheLimitGiB * 1073741824))
-                        height: parent.height
-                        color: width >= parent.width ? Theme.warning : Theme.accent
-                        radius: parent.radius
-                        Behavior on width { NumberAnimation { duration: Theme.motion; easing.type: Easing.OutCubic } }
-                    }
+                    color: Theme.secondary
                 }
                 Text {
                     Layout.fillWidth: true
-                    text: Theme.humanSize(app.cacheBytes) + " of " + app.cacheLimitGiB + " GiB"
+                    text: Theme.humanSize(app.cacheBytes)
                     font.family: Theme.fontFamily
-                    font.pixelSize: 12
-                    color: Theme.secondary
+                    font.pixelSize: 17
+                    font.weight: Font.DemiBold
+                    color: Theme.ink
                     wrapMode: Text.Wrap
                 }
             }
@@ -243,40 +238,29 @@ Item {
                     title: "Playback & downloads"
                     SettingRow {
                         title: app.playerPath.length ? "Media player · " + app.playerName : "Media player"
-                        detail: app.playerPath.length ? app.playerPath : "Choose VLC, mpv or Media Player Classic."
+                        detail: "Choose any installed media player (.exe)." + (app.playerPath.length ? "\n" + app.playerPath : "")
+                        hint: "BitFly uses VLC by default. Other players need to support HTTP streams."
                         LinkButton {
+                            visible: !app.vlcPath.length
                             text: "Get VLC"
                             onClicked: Qt.openUrlExternally("https://www.videolan.org/vlc/")
                         }
                         QuietButton {
-                            text: app.playerPath.length ? "Change player…" : "Choose player…"
+                            objectName: "choosePlayerButton"
+                            text: "Choose player…"
                             onClicked: root.choosePlayer()
                         }
                     }
                     SettingRow {
                         title: "Download folder"
                         detail: app.cachePath
-                        hint: "New downloads go in a torrents subfolder here. Current streams keep their original folder."
+                        hint: "New downloads go in a torrents subfolder here. Current streams stay where they are."
                         IconButton {
                             iconName: "folder"
                             hint: "Open download folder"
                             onClicked: app.openStorageFolder()
                         }
                         QuietButton { text: "Change folder…"; onClicked: root.chooseFolder() }
-                    }
-                    SettingRow {
-                        title: "Cache limit"
-                        hint: "This limit covers all download folders. When full, BitFly pauses background streams and blocks new downloads until you free space."
-                        SettingSpinBox {
-                            Accessible.name: "Cache limit in GiB"
-                            from: 1
-                            to: 1024
-                            value: app.cacheLimitGiB
-                            editable: true
-                            onValueModified: app.cacheLimitGiB = value
-                            textFromValue: value => value + " GiB"
-                            valueFromText: text => parseInt(text)
-                        }
                     }
                 }
                 Divider {}
@@ -285,42 +269,32 @@ Item {
                     ToggleRow {
                         toggleName: "previewToggle"
                         title: "Video previews"
-                        hint: "VLC saves a frame while you stream. Turning this off keeps the frames you already have."
+                        detail: "Use VLC to save a still frame while you stream."
+                        hint: "Turning this off keeps the previews you already have."
                         checked: app.generatePreviews
                         onToggled: app.generatePreviews = checked
                     }
                     ToggleRow {
-                        toggleName: "onlinePostersToggle"
-                        title: "Online posters"
-                        detail: "FreeAPI.pro receives titles. Amazon supplies matching posters."
-                        hint: "The search leaves out file paths and torrent links. Saved posters stay available offline."
-                        checked: app.onlinePosters
-                        onToggled: app.onlinePosters = checked
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 14
-                        ToggleRow {
-                            Layout.preferredWidth: 1
-                            toggleName: "soundToggle"
-                            title: "Library & theme sounds"
-                            hint: "Play a sound when you scroll through the library or switch themes."
-                            checked: Theme.soundEnabled
-                            onToggled: Theme.soundEnabled = checked
-                        }
-                        Rectangle { implicitWidth: 1; implicitHeight: 24; color: Theme.line }
-                        ToggleRow {
-                            Layout.preferredWidth: 1
-                            toggleName: "reducedMotionToggle"
-                            title: "Reduce motion"
-                            checked: app.reducedMotion
-                            onToggled: app.reducedMotion = checked
-                        }
+                        toggleName: "reducedMotionToggle"
+                        title: "Reduce motion"
+                        detail: "Stop background animations and shorten transitions."
+                        checked: app.reducedMotion
+                        onToggled: app.reducedMotion = checked
                     }
                 }
             }
 
             Section {
+                id: network
+                property bool revealCloudflare: false
+                onContentHeightChanged: {
+                    if (!revealCloudflare) return
+                    revealCloudflare = false
+                    const viewport = contentItem as Flickable
+                    // Leave a little of the section's bottom padding below the fold.
+                    viewport.contentY = Math.max(0, contentHeight - availableHeight - 10)
+                }
+
                 Group {
                     title: "Connection limits"
                     RowLayout {
@@ -329,7 +303,7 @@ Item {
                         SettingRow {
                             Layout.preferredWidth: 1
                             title: "Download"
-                            hint: "Leave bandwidth for other apps. Set the limit to zero for unlimited downloads."
+                            hint: "Limit download speed to leave room for other apps. Set to 0 for unlimited speed."
                             SpeedLimit {
                                 Accessible.name: "Download limit in KiB per second"
                                 stepSize: 256
@@ -340,7 +314,7 @@ Item {
                         SettingRow {
                             Layout.preferredWidth: 1
                             title: "Upload"
-                            hint: "Limits uploads while downloading or seeding. Set the limit to zero for unlimited uploads."
+                            hint: "Limit upload speed while downloading or seeding. Set to 0 for unlimited speed."
                             SpeedLimit {
                                 Accessible.name: "Upload limit in KiB per second"
                                 stepSize: 16
@@ -351,7 +325,7 @@ Item {
                         SettingRow {
                             Layout.preferredWidth: 1
                             title: "Peers"
-                            hint: "Maximum number of peers across all streams. More connections use more memory."
+                            hint: "The most peers BitFly can use across all streams. More peers use more memory."
                             SettingSpinBox {
                                 Accessible.name: "Maximum peer connections"
                                 implicitWidth: 166
@@ -369,7 +343,7 @@ Item {
                 }
                 Divider {}
                 Group {
-                    title: "Peer connections"
+                    title: "Connections"
                     ToggleRow {
                         title: "Find peers with DHT"
                         hint: "Look for peers without a tracker. Private torrents keep their tracker rules."
@@ -378,7 +352,7 @@ Item {
                     }
                     ToggleRow {
                         title: "Find peers on this network"
-                        hint: "This announces torrent activity to other devices on your local network."
+                        hint: "Other devices on your local network can see which torrents you’re sharing."
                         checked: app.localDiscoveryEnabled
                         onToggled: app.localDiscoveryEnabled = checked
                     }
@@ -388,14 +362,26 @@ Item {
                         checked: app.portMappingEnabled
                         onToggled: app.portMappingEnabled = checked
                     }
-                }
-                Divider {}
-                Group {
-                    title: "Cloudflare One Client"
+                    Divider {
+                        Layout.leftMargin: 0
+                        Layout.rightMargin: 0
+                    }
+                    ToggleRow {
+                        toggleName: "cloudflareToggle"
+                        title: "Cloudflare One Client"
+                        detail: "Show Cloudflare controls in BitFly."
+                        hint: "BitFly checks the client’s status when you enable this. Your VPN connection stays as it is."
+                        checked: app.cloudflareEnabled
+                        onToggled: {
+                            network.revealCloudflare = checked
+                            app.cloudflareEnabled = checked
+                        }
+                    }
                     SettingRow {
+                        visible: app.cloudflareEnabled
                         title: "Device connection"
                         detail: app.cloudflareStatus
-                        hint: "Cloudflare runs separately and affects other apps too. Finish setup in the client before connecting."
+                        hint: "Finish setup in the Cloudflare app before connecting."
                         QuietButton {
                             objectName: "refreshCloudflare"
                             text: app.cloudflareBusy ? "Checking…" : "Refresh"
@@ -408,16 +394,16 @@ Item {
                         }
                     }
                     SettingRow {
-                        visible: app.cloudflareInstalled
+                        visible: app.cloudflareEnabled && app.cloudflareInstalled
                         title: "Connection"
                         detail: "Changes apply to the whole device."
                         QuietButton { text: "Connect"; enabled: !app.cloudflareBusy; onClicked: app.connectCloudflare() }
                         QuietButton { text: "Disconnect"; enabled: !app.cloudflareBusy; onClicked: app.disconnectCloudflare() }
                     }
                     SettingRow {
-                        visible: app.cloudflareInstalled
+                        visible: app.cloudflareEnabled && app.cloudflareInstalled
                         title: "Change mode"
-                        hint: "DNS only protects lookups. Traffic modes also route supported traffic through Cloudflare. Your organisation may restrict changes."
+                        hint: "DNS modes cover lookups. Traffic modes route supported traffic through Cloudflare. Your organisation may limit these choices."
                         PolishedCombo {
                             id: cloudflareMode
                             Accessible.name: "Cloudflare connection mode"
@@ -448,14 +434,14 @@ Item {
                     title: "Streaming"
                     SettingRow {
                         title: "Read-ahead buffer"
-                        hint: "Prioritise this much video ahead of playback. The cache limit still controls total storage."
-                        SettingSpinBox {
+                        detail: "How much video to download ahead of playback."
+                        hint: "A larger buffer can help when your connection slows down. Try increasing it if playback often pauses."
+                        StreamValue {
                             Accessible.name: "Read-ahead buffer in MiB"
                             from: 8
                             to: 8192
                             stepSize: 8
                             value: app.streamAheadMiB
-                            editable: true
                             onValueModified: app.streamAheadMiB = value
                             textFromValue: value => value + " MiB"
                             valueFromText: text => parseInt(text)
@@ -463,14 +449,14 @@ Item {
                     }
                     SettingRow {
                         title: "Seed after playback"
-                        hint: "Choose how long to share a stream if you select Seed when playback ends. Zero disables that option."
-                        SettingSpinBox {
+                        detail: "How long to share a file if you choose to seed it."
+                        hint: "Seeding uploads parts of the file to other people. Set to 0 to turn off the option."
+                        StreamValue {
                             Accessible.name: "Seed duration in minutes"
                             from: 0
                             to: 1440
                             stepSize: 5
                             value: app.seedMinutes
-                            editable: true
                             onValueModified: app.seedMinutes = value
                             textFromValue: value => value === 0 ? "Off" : value + " min"
                             valueFromText: text => text === "Off" ? 0 : parseInt(text)
@@ -494,6 +480,7 @@ Item {
                         visible: app.advanced && !app.sessions.length
                         text: "No active streams"
                         color: Theme.faint
+                        font.family: Theme.fontFamily
                         font.pixelSize: 13
                     }
                     Repeater {
@@ -526,11 +513,48 @@ Item {
                         anchors.centerIn: parent
                         width: Math.min(parent.width - 44, 408)
                         spacing: 6
-                        LaunchReveal {
+                        Item {
+                            id: flight
+                            objectName: "updatesFlight"
                             Layout.alignment: Qt.AlignHCenter
-                            Layout.preferredWidth: 58
+                            Layout.preferredWidth: 228
                             Layout.preferredHeight: 58
                             Layout.bottomMargin: 4
+                            readonly property bool running: visible && !Theme.reducedMotion
+                                && Window.visibility !== Window.Hidden && Window.visibility !== Window.Minimized
+                                && release.y + height > (updates.contentItem as Flickable).contentY
+                            property real phase
+                            NumberAnimation on phase {
+                                running: flight.running
+                                from: 0
+                                to: 1
+                                duration: 5800
+                                loops: Animation.Infinite
+                            }
+                            LaunchReveal {
+                                anchors.centerIn: parent
+                                width: 58
+                                height: 58
+                            }
+                            // Two short trails fan out from the mark, sharing a single clock.
+                            Repeater {
+                                model: 8
+                                delegate: Text {
+                                    required property int index
+                                    readonly property int side: index < 4 ? -1 : 1
+                                    readonly property real t: ((flight.running ? flight.phase : 0)
+                                        + index / 4 + (side < 0 ? 0.09 : 0.17)) % 1
+                                    x: (flight.width - width) / 2 + side * (34 + 74 * t)
+                                    y: (flight.height - height) / 2 + (index % 2 ? 14 : -21) * Math.sin(Math.PI * t)
+                                    opacity: 0.76 * Math.sin(Math.PI * t)
+                                    color: index % 2 ? Theme.dotEnd : Theme.dotStart
+                                    text: "01011010"[index]
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 12
+                                    font.weight: Font.DemiBold
+                                    Accessible.ignored: true
+                                }
+                            }
                         }
                         ReleaseText {
                             text: "BitFly"
