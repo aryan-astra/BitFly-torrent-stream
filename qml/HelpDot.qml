@@ -46,10 +46,11 @@ ToolButton {
         text: root.hint
         delay: root.activeFocus ? 0 : 350
         timeout: -1
-        margins: 12
-        horizontalPadding: 14
-        verticalPadding: 11
-        width: Math.min(312, message.implicitWidth + 28, root.Window.width - 24)
+        margins: 8
+        horizontalPadding: 10
+        verticalPadding: 7
+        width: Math.min(248, Math.ceil(message.implicitWidth) + horizontalPadding * 2,
+                        root.Window.width - margins * 2)
         x: (root.width - width) / 2
         y: -height - 4
         contentItem: Text {
@@ -58,14 +59,13 @@ ToolButton {
             textFormat: Text.PlainText
             color: Theme.dark ? Theme.ink : Theme.surface
             font.family: Theme.fontFamily
-            font.pixelSize: 14
-            lineHeight: 1.15
+            font.pixelSize: 13
             wrapMode: Text.Wrap
         }
         background: Rectangle {
             color: Theme.dark ? Theme.raisedHover : Theme.ink
             border.color: Qt.alpha(Theme.ink, 0.14)
-            radius: Theme.radius
+            radius: Theme.radiusSmall
         }
         enter: Transition {
             NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.fastMotion }
