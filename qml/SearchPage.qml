@@ -6,6 +6,7 @@ import QtQuick.Layouts
 Item {
     id: root
     required property var controller
+    property bool shortcutsEnabled: true
     readonly property bool store: controller.updateMode === "store"
     readonly property bool connected: controller.searchFeed.length > 0
     readonly property string term: query.text.trim()
@@ -118,7 +119,7 @@ Item {
 
     Shortcut {
         sequence: "Ctrl+F"
-        enabled: root.visible
+        enabled: root.visible && root.shortcutsEnabled
         onActivated: root.focusSearch()
     }
     Keys.onEscapePressed: {
@@ -213,7 +214,6 @@ Item {
                     iconName: "external"
                     Accessible.description: root.webHint
                     enabled: visible && root.canSearch
-                    opacity: enabled ? 1 : 0.75
                     Keys.onReturnPressed: event => { if (!event.isAutoRepeat) click() }
                     Keys.onEnterPressed: event => { if (!event.isAutoRepeat) click() }
                     onClicked: {

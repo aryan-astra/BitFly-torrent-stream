@@ -1,12 +1,12 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 
 Rectangle {
     id: root
     required property var session
     required property bool autoCapture
+    signal chooseRequested()
     signal playRequested(string id, int fileIndex)
     signal queueRequested(string id, int fileIndex)
     signal pauseRequested(string id, bool paused)
@@ -18,13 +18,8 @@ Rectangle {
     signal refreshRequested(string id)
 
     property var mediaFiles: []
-    property int selectedFileIndex: session.selected === undefined ? -1 : session.selected
-    readonly property int chosenIndex: {
-        for (let i = 0; i < mediaFiles.length; ++i)
-            if (mediaFiles[i].index === selectedFileIndex) return i
-        return mediaFiles.length ? 0 : -1
-    }
-    readonly property var selectedFile: chosenIndex < 0 ? null : mediaFiles[chosenIndex]
+    readonly property bool waiting: session.needsSelection === true
+    readonly property var selectedFile: mediaFiles.find(file => file.index === session.selected) ?? null
     readonly property string title: session.name || "Resolving torrent…"
     readonly property string status: session.state || "Resolving"
     readonly property bool isPaused: status.toLowerCase().includes("pause")
@@ -32,8 +27,7 @@ Rectangle {
     readonly property color statusColor: session.error || status.toLowerCase().includes("error")
         ? Theme.danger : isPaused ? Theme.secondary : progress >= 1 ? Theme.success : Theme.accent
 
-    // Rate and buffer ticks also refresh the session. Keep the popup model and
-    // its scroll position intact while the list of playable files is unchanged.
+    // Keep the selected media stable across transfer progress updates.
     onSessionChanged: {
         const next = (session.files || []).filter(file => file.playable)
         if (next.length !== mediaFiles.length || next.some((file, i) =>
@@ -106,6 +100,7 @@ Rectangle {
                 MediaLabel {
                     Layout.fillWidth: true
                     text: {
+                        if (root.waiting) return root.mediaFiles.length + " media files · No download started"
                         const peers = Number(root.session.peers || 0)
                         const rate = Number(root.session.rate || 0)
                         if (!peers && !rate && !root.isPaused && root.progress < 1) return "Waiting for peers"
@@ -117,7 +112,7 @@ Rectangle {
                     objectName: "previewStatus_" + root.session.id
                     Layout.fillWidth: true
                     visible: text.length > 0
-                    text: root.session.error || root.session.previewStatus || ""
+                    text: root.session.error || (root.waiting ? "" : root.session.previewStatus || "")
                     color: root.session.error ? Theme.danger : Theme.faint
                     font.pixelSize: 12
                 }
@@ -127,6 +122,7 @@ Rectangle {
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 5
+            visible: !root.waiting
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: 5
@@ -151,7 +147,10 @@ Rectangle {
                 }
                 MediaLabel {
                     Layout.fillWidth: true
-                    text: Theme.humanSize(root.session.downloaded) + " / " + Theme.humanSize(root.session.total, "—")
+                    // Torrent-wide byte counts include older episodes.
+                    readonly property real size: Number(root.session.selectedSize || 0)
+                    text: Theme.humanSize(size > 0 ? root.progress * size : root.session.downloaded)
+                          + " / " + Theme.humanSize(size || root.session.total, "—")
                 }
                 MediaLabel {
                     text: "Buffer " + Math.round(Number(root.session.buffer || 0) * 100) + "%"
@@ -160,46 +159,25 @@ Rectangle {
             }
         }
 
-        PolishedCombo {
-            id: fileChoice
-            objectName: "fileChoice_" + root.session.id
-            Accessible.name: "Media file in " + root.title
+        RowLayout {
             Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            model: root.mediaFiles
-            textRole: "name"
-            currentIndex: root.chosenIndex
-            placeholderText: "No playable media found"
-            elide: Text.ElideMiddle
-            onActivated: index => {
-                if (index >= 0 && index < root.mediaFiles.length)
-                    root.selectedFileIndex = root.mediaFiles[index].index
+            spacing: 10
+            visible: !root.waiting && root.mediaFiles.length > 0
+            MediaLabel {
+                objectName: "selectedFile_" + root.session.id
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: root.selectedFile ? root.selectedFile.name : "Preparing selection…"
+                color: Theme.ink
+                elide: Text.ElideMiddle
             }
-            enabled: root.mediaFiles.length > 0
-            font.pixelSize: 13
-            delegate: ItemDelegate {
-                id: fileDelegate
-                required property int index
-                required property var modelData
-                width: ListView.view.width
-                hoverEnabled: true
-                highlighted: fileChoice.highlightedIndex === index
-                contentItem: RowLayout {
-                    MediaLabel {
-                        Layout.fillWidth: true
-                        text: fileDelegate.modelData.name
-                        elide: Text.ElideMiddle
-                        color: Theme.ink
-                    }
-                    MediaLabel {
-                        text: Theme.humanSize(fileDelegate.modelData.size, "—")
-                        color: Theme.faint
-                    }
-                }
-                background: Rectangle {
-                    color: fileDelegate.highlighted || fileDelegate.hovered ? Theme.raisedHover : "transparent"
-                    radius: Theme.radiusSmall
-                }
+            QuietButton {
+                objectName: "changeFiles_" + root.session.id
+                visible: root.mediaFiles.length > 1
+                text: "Choose files"
+                iconName: "queue"
+                Accessible.description: "Play a file or arrange a queue from " + root.title
+                onClicked: root.chooseRequested()
             }
         }
 
@@ -207,6 +185,15 @@ Rectangle {
             Layout.fillWidth: true
             spacing: root.width > 340 ? 6 : 2
             QuietButton {
+                objectName: "chooseFiles_" + root.session.id
+                visible: root.waiting
+                text: "Choose files"
+                iconName: "queue"
+                highlighted: true
+                onClicked: root.chooseRequested()
+            }
+            QuietButton {
+                visible: !root.waiting
                 iconName: "play"
                 text: root.session.vlcRunning ? "Playing" : "Play"
                 highlighted: true
@@ -216,6 +203,7 @@ Rectangle {
                 onClicked: root.playRequested(root.session.id, root.selectedFile.index)
             }
             QuietButton {
+                visible: !root.waiting
                 text: root.isPaused ? "Resume" : "Pause"
                 flat: true
                 leftPadding: 8
@@ -224,6 +212,7 @@ Rectangle {
                 onClicked: root.pauseRequested(root.session.id, !root.isPaused)
             }
             IconButton {
+                visible: !root.waiting
                 iconName: "playlist-plus"
                 hint: "Add to queue"
                 enabled: !!root.selectedFile && !!root.session.id

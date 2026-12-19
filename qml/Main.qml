@@ -47,6 +47,33 @@ ApplicationWindow {
     property string pendingRemovalName: ""
     property string endedSessionId: ""
     property string pendingArtworkId: ""
+    property var waitingForChoice: []
+    readonly property FilePicker picker: filePicker.item as FilePicker
+    readonly property bool choosingFiles: picker?.visible ?? false
+    readonly property bool dialogBusy: removeDialog.visible || endedDialog.visible
+        || playerChooser.visible || torrentDialog.visible || artworkDialog.visible
+        || playerFile.visible || cacheDialog.visible
+
+    // Metadata for several magnets can arrive together. Never replace an open
+    // selection, or reopen it on the next transfer progress update.
+    function chooseFiles(id: string) {
+        if ((choosingFiles && picker.sessionId === id) || waitingForChoice.includes(id))
+            return
+        waitingForChoice.push(id)
+        showNextChoice()
+    }
+    function showNextChoice() {
+        if (choosingFiles || dialogBusy || themeReveal.busy) return
+        while (waitingForChoice.length) {
+            const id = waitingForChoice.shift()
+            const row = app.sessions.find(entry => entry.id === id)
+            if (!row) continue
+            filePicker.active = true
+            picker.present(row)
+            return
+        }
+    }
+    onDialogBusyChanged: if (!dialogBusy) Qt.callLater(showNextChoice)
 
     function displayName(item) {
         return item.name || item.title || item.fileName || item.id || "Torrent"
@@ -85,6 +112,8 @@ ApplicationWindow {
     }
     function syncAll() {
         window.syncRows(activeSessions, app.sessions)
+        if (choosingFiles && !app.sessions.some(entry => entry.id === picker.sessionId))
+            picker.close()
     }
 
     ListModel {
@@ -116,7 +145,7 @@ ApplicationWindow {
 
     Shortcut {
         sequence: "Ctrl+F"
-        enabled: window.page !== "Search" && !removeDialog.visible && !endedDialog.visible
+        enabled: window.page !== "Search" && !window.dialogBusy && !window.choosingFiles
         onActivated: {
             window.page = "Library"
             magnetDock.focusSearch()
@@ -125,7 +154,7 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: "Ctrl+L"
-        enabled: !removeDialog.visible && !endedDialog.visible
+        enabled: !window.dialogBusy && !window.choosingFiles
         onActivated: {
             window.page = "Home"
             magnetDock.activate()
@@ -135,6 +164,7 @@ ApplicationWindow {
     Connections {
         target: app
         function onChanged() { window.syncAll() }
+        function onFileSelectionRequested(id) { window.chooseFiles(id) }
     }
 
     Binding { target: Theme; property: "reducedMotion"; value: app.reducedMotion }
@@ -159,10 +189,10 @@ ApplicationWindow {
         target: Theme
         function onDarkChanged() { if (settingsStore.item) settingsStore.item.dark = Theme.dark }
     }
-    Shortcut { sequence: "Ctrl+1"; onActivated: window.page = "Library" }
-    Shortcut { sequence: "Ctrl+2"; onActivated: window.page = "Queue" }
-    Shortcut { sequence: "Ctrl+3"; onActivated: window.page = "Search" }
-    Shortcut { sequence: "Ctrl+4"; onActivated: window.page = "Settings" }
+    Shortcut { sequence: "Ctrl+1"; enabled: !window.choosingFiles; onActivated: window.page = "Library" }
+    Shortcut { sequence: "Ctrl+2"; enabled: !window.choosingFiles; onActivated: window.page = "Queue" }
+    Shortcut { sequence: "Ctrl+3"; enabled: !window.choosingFiles; onActivated: window.page = "Search" }
+    Shortcut { sequence: "Ctrl+4"; enabled: !window.choosingFiles; onActivated: window.page = "Settings" }
 
     ThemeReveal {
         id: themeReveal
@@ -170,6 +200,8 @@ ApplicationWindow {
         anchors.fill: parent
         z: 1000
         target: uiContent
+        logo: window.page === "Home" ? bitGate : headerLogo
+        onBusyChanged: if (!busy) Qt.callLater(window.showNextChoice)
         onSwitchRequested: Theme.dark = !Theme.dark
     }
     Rectangle {
@@ -206,7 +238,7 @@ ApplicationWindow {
                     anchors.leftMargin: 5
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 10
-                    LaunchReveal { width: 34; height: 34 }
+                    LaunchReveal { id: headerLogo; width: 34; height: 34 }
                     Label {
                         text: "BitFly"
                         font.pixelSize: 21
@@ -434,6 +466,7 @@ ApplicationWindow {
                                             width: (activeFlow.width - (activeFlow.columns - 1) * activeFlow.spacing) / activeFlow.columns
                                             session: payload
                                             autoCapture: app.generatePreviews
+                                            onChooseRequested: window.chooseFiles(rowId)
                                             onPlayRequested: (id, fileIndex) => app.play(id, fileIndex)
                                             onQueueRequested: (id, fileIndex) => app.enqueue(id, fileIndex)
                                             onPauseRequested: (id, paused) => app.pause(id, paused)
@@ -580,6 +613,7 @@ ApplicationWindow {
                 DeferredPage {
                     sourceComponent: SearchPage {
                         controller: app
+                        shortcutsEnabled: !window.choosingFiles && !window.dialogBusy
                         onStreamChosen: window.page = "Library"
                     }
                 }
@@ -635,6 +669,22 @@ ApplicationWindow {
         }
     }
 
+    Loader {
+        id: filePicker
+        active: false
+        sourceComponent: FilePicker {
+            onSubmitted: (id, indices, playNow) => {
+                if (!app.submitFiles(id, indices, playNow)) {
+                    showError(app.error || "Check your selection and try again.")
+                    return
+                }
+                close()
+                window.page = playNow ? "Library" : "Queue"
+                if (playNow) libraryScroll.positionViewAtBeginning()
+            }
+            onClosed: Qt.callLater(window.showNextChoice)
+        }
+    }
     FileDialog {
         id: torrentDialog
         title: "Open torrent file"
