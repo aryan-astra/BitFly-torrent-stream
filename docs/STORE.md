@@ -44,7 +44,8 @@ covers identity, signing, testing and listing requirements.
 ### Local reproduction
 
 Use PowerShell 7.2+ on Windows, [the matching release toolchain](BUILD.md)
-and Windows SDK MakeAppx. To select a specific SDK, supply `-MakeAppxPath` to
+with Qt 6.8.3 Shader Tools (`qtshadertools`), and Windows SDK MakeAppx.
+To select a specific SDK, supply `-MakeAppxPath` to
 both Store scripts. The following example assumes the workflow's x64 Qt and
 vcpkg dependencies are already installed, a Visual Studio 2022 developer
 shell, and a fresh build and stage. Set `$msvcRedistDir` to the matching

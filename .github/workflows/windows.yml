@@ -114,17 +114,22 @@ jobs:
           path: ${{ steps.vcpkg-archive.outputs.path }}
           key: vcpkg-84bab45d415d22042bd0b9081aea57f362da3f35-${{ matrix.arch }}-${{ hashFiles('scripts/vcpkg-triplets/*.cmake') }}-${{ steps.vcpkg-archive.outputs.version }}
 
-      - name: Install pinned Qt 6.8.3
+      - name: Install Qt 6.8.3 and verify the native shader compiler
         shell: pwsh
         run: |
           python -m pip install --disable-pip-version-check aqtinstall==3.3.0
-          if ('${{ matrix.arch }}' -eq 'x64') {
-            python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 --outputdir .tools/Qt
-          } else {
-            python -m aqt install-qt windows_arm64 desktop 6.8.3 win64_msvc2022_arm64 --autodesktop --outputdir .tools/Qt
-          }
+          if ($LASTEXITCODE -ne 0) { throw 'aqtinstall installation failed.' }
+          python -m aqt install-qt '${{ matrix.qt_host }}' desktop 6.8.3 '${{ matrix.qt_arch }}' `
+            --modules qtshadertools --autodesktop --outputdir .tools/Qt
           if ($LASTEXITCODE -ne 0) { throw 'Qt installation failed.' }
-          "QT_ROOT=$env:GITHUB_WORKSPACE/.tools/Qt/6.8.3/${{ matrix.qt_kit }}" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $qt = Join-Path $env:GITHUB_WORKSPACE '.tools/Qt/6.8.3/${{ matrix.qt_kit }}'
+          foreach ($component in 'Qt6ShaderTools', 'Qt6ShaderToolsTools') {
+            $config = Join-Path $qt "lib/cmake/$component/$($component)Config.cmake"
+            if (!(Test-Path -LiteralPath $config -PathType Leaf)) { throw "Missing Qt CMake package: $config" }
+          }
+          $version = & (Join-Path $qt 'bin/qsb.exe') --version 2>&1
+          if ($LASTEXITCODE -ne 0 -or "$version".Trim() -ne 'qsb 6.8.3') { throw "Unexpected shader compiler: $version" }
+          "QT_ROOT=$qt" >> $env:GITHUB_ENV
 
       - name: Bootstrap pinned vcpkg
         shell: pwsh

@@ -6,10 +6,21 @@ MinGW 13.1, CMake 3.24+, Ninja, Boost 1.86.0 headers and libtorrent 2.0.11.
 MSVC 2022 and vcpkg are used by the Windows CI matrix. Dependencies must match
 the target architecture. No JavaScript or Python runtime is used by the app.
 
+Install **Qt Shader Tools** for the same 6.8.3 kit. CMake uses the kit's
+`qsb.exe` to compile shaders into Qt resources. For an existing MinGW kit
+under `C:\Qt`, add the module with [aqtinstall 3.3.0](https://aqtinstall.readthedocs.io/en/v3.3.0/cli.html).
+Omit `--noarchives` when installing a fresh Qt kit.
+
+```powershell
+python -m aqt install-qt windows desktop 6.8.3 win64_mingw `
+  --noarchives --modules qtshadertools --outputdir C:\Qt
+```
+
 Local source-dependency build, after obtaining the official dependencies:
 
 ```powershell
 $env:PATH="C:\Qt\Tools\mingw1310_64\bin;C:\Qt\6.8.3\mingw_64\bin;$env:PATH"
+qsb --version  # Expected output is qsb 6.8.3
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
   -DCMAKE_PREFIX_PATH=C:/Qt/6.8.3/mingw_64 `
   -DBITFLY_LIBTORRENT_SOURCE=C:/deps/libtorrent `

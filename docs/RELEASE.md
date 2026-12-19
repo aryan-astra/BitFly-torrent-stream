@@ -29,6 +29,11 @@ digests for the native SDK and CLI from the
 Use PowerShell 7.4+ and a .NET 8 or newer runtime on the packaging machine.
 The native app has no .NET dependency.
 
+The direct and Store jobs both install `--modules qtshadertools`. The native
+MSVC kits supply their own `qsb.exe` on each runner. CI verifies both Shader
+Tools CMake packages and runs `qsb --version` before configuring BitFly.
+The compiled shaders ship inside the app. The compiler stays on the build machine.
+
 For local packaging, start with a fresh [Release build](BUILD.md) under
 `build-release`. Configure it with `-DBITFLY_VELOPACK=ON -DBITFLY_STORE=OFF`.
 Build and test it first. The following example assumes the workflow's x64
