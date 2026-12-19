@@ -20,6 +20,38 @@ class ControllerTests final : public QObject {
             {{"dhtEnabled", false}, {"localDiscoveryEnabled", false}, {"history", history}}));
     }
   private slots:
+    void reopensLinkOnlyEntryBeforeChoosingAFile() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        QFile player(directory.filePath("vlc.exe"));
+        QVERIFY(player.open(QIODevice::WriteOnly));
+        player.close();
+        QFile torrent(directory.filePath("fixture.torrent"));
+        QVERIFY(torrent.open(QIODevice::WriteOnly));
+        torrent.write(
+            "d4:infod6:lengthi255946e4:name11:preview.avi12:piece lengthi262144e6:pieces20:");
+        torrent.write(QByteArray(20, '\0'));
+        torrent.write("ee");
+        torrent.close();
+        seed(directory.path(), {QVariantMap{{"id", id}, {"input", torrent.fileName()}}});
+        {
+            SessionStore store(directory.filePath("sessions.sqlite"));
+            QVERIFY(store.put("playerPath", player.fileName()));
+            QVERIFY(store.put("generatePreviews", false));
+        }
+        ApplicationController controller(nullptr, directory.path());
+        QSignalSpy ready(&controller, &ApplicationController::workerReady);
+        QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 10000);
+        QVERIFY(!controller.savedStreams().first().toMap().value("available").toBool());
+        controller.relaunch(id);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.sessions().size(), 1, 10000);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.sessions().first().toMap().value("selected").toInt(),
+                                  0, 10000);
+        QCOMPARE(controller.sessions().first().toMap().value("state").toString(), "preparing");
+        QCOMPARE(controller.history().first().toMap().value("fileIndex").toInt(), 0);
+        QVERIFY(controller.error().isEmpty());
+    }
     void keepsQueuedFileWhenAnotherFileIsReconnecting() {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());

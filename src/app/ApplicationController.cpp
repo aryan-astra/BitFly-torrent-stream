@@ -60,6 +60,28 @@ static bool videoFile(const QString& name) {
     return extensions.contains(QFileInfo(name).suffix().toLower());
 }
 
+// Link-only entries can predate a file selection. The engine sorts episodes in natural order.
+static int firstMediaFile(const QVariantList& files, const QString& previousName) {
+    int best = -1, bestPriority = -1;
+    for (const auto& value : files) {
+        const auto file = value.toMap();
+        if (!file.value("playable").toBool())
+            continue;
+        const auto name = file.value("name").toString();
+        const int index = file.value("index").toInt();
+        if (!previousName.isEmpty() && name == previousName)
+            return index;
+        const int priority = !videoFile(name)                               ? 0
+                             : name.contains("sample", Qt::CaseInsensitive) ? 1
+                                                                            : 2;
+        if (priority > bestPriority) {
+            best = index;
+            bestPriority = priority;
+        }
+    }
+    return best;
+}
+
 static bool needsFrame(const QVariantMap& entry) {
     return entry.value("artworkMode") == "frame" && !entry.value("hasFrame").toBool();
 }
@@ -204,6 +226,20 @@ ApplicationController::ApplicationController(QObject* parent, QString directory)
                     auto row = item.toMap();
                     const auto id = row.value("id").toString();
                     const auto saved = historyEntry(id);
+                    if (m_requested.contains(id) && m_requested.value(id) < 0 &&
+                        !row.value("files").toList().isEmpty()) {
+                        const auto index = firstMediaFile(row.value("files").toList(),
+                                                          saved.value("fileName").toString());
+                        if (index < 0) {
+                            m_requested.remove(id);
+                            m_notice.clear();
+                            m_error = "This saved torrent has no playable files.";
+                        } else {
+                            m_requested[id] = index;
+                            QMetaObject::invokeMethod(
+                                m_context, [this, id, index] { m_engine->select(id, index); });
+                        }
+                    }
                     if (m_generatePreviews && needsFrame(saved) && validVlc(m_vlcPath) &&
                         row.value("selected", -1).toInt() < 0 && !m_requested.contains(id) &&
                         !row.value("state").toString().contains("pause", Qt::CaseInsensitive) &&
@@ -298,9 +334,11 @@ ApplicationController::ApplicationController(QObject* parent, QString directory)
                         const int index = pending->fileIndex;
                         m_pendingRelaunch.erase(pending);
                         m_requested.insert(id, index);
-                        QMetaObject::invokeMethod(
-                            m_context, [this, id, index] { m_engine->select(id, index); });
-                        setNotice("Reconnected the saved magnet. Buffering the selected file…");
+                        if (index >= 0)
+                            QMetaObject::invokeMethod(
+                                m_context, [this, id, index] { m_engine->select(id, index); });
+                        setNotice(index >= 0 ? "Reconnected. Buffering the selected file…"
+                                             : "Reconnected. Finding a playable file…");
                         emit changed();
                     });
             connect(m_engine, &TorrentEngine::streamReady, m_context,
@@ -909,10 +947,6 @@ bool ApplicationController::requestSavedPlayback(QString id, int requestedIndex)
         return false;
     }
     const int index = requestedIndex >= 0 ? requestedIndex : entry.value("fileIndex", -1).toInt();
-    if (index < 0) {
-        fail("This entry has no saved file selection. Open the torrent and choose a file.");
-        return false;
-    }
     m_forgotten.remove(id);
     const QString key = magnetKey(input);
     if (m_pendingRelaunch.contains(key)) {
@@ -921,8 +955,8 @@ bool ApplicationController::requestSavedPlayback(QString id, int requestedIndex)
         return false;
     }
     const QString requestToken = QUuid::createUuid().toString();
-    m_pendingRelaunch.insert(key, {index, requestToken});
-    setNotice("Reconnecting the saved magnet and buffering the selected file…");
+    m_pendingRelaunch.insert(key, {qMax(-1, index), requestToken});
+    setNotice("Reconnecting the saved stream…");
     emit changed();
     QMetaObject::invokeMethod(m_context, [this, id, input] { m_engine->reopen(id, input); });
     QTimer::singleShot(90000, this, [this, key, requestToken] {
