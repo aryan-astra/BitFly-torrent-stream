@@ -1,10 +1,9 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 
-// A frame can only be captured during a live session. A saved frame can
-// still be selected offline, including after automatic previews are disabled.
-QuietButton {
+IconButton {
     id: root
     required property var entry
     property bool live: false
@@ -17,46 +16,103 @@ QuietButton {
     readonly property bool useFrame: entry.artworkMode === "frame" && (hasFrame || (live && autoCapture))
     readonly property bool hasFrame: entry.hasFrame === true
     readonly property bool hasCustom: entry.hasCustomCover === true
-    readonly property bool canSelectFrame: live || hasFrame
+    readonly property bool hasPoster: entry.hasPoster === true || entry.thumbnailKind === "poster"
+
     objectName: "artwork_" + entry.id
-    text: (entry.thumbnailKind === "frame" ? "Frame" : "Cover") + "  ▾"
-    font.pixelSize: 12
-    implicitHeight: 28
-    leftPadding: 10
-    rightPadding: 10
-    Accessible.name: "Choose artwork for " + (entry.name || "torrent")
-    onClicked: options.popup(root, 0, height + 4)
+    iconName: "image"
+    hint: "Change artwork"
+    Accessible.name: hint + " for " + (entry.name || "torrent")
+    onClicked: options.popup(root, 0, height + 5)
+
+    component Option: MenuItem {
+        id: option
+        required property string symbol
+        property bool offered: true
+        implicitHeight: 36
+        visible: offered
+        height: offered ? implicitHeight : 0
+        leftPadding: 10
+        rightPadding: 10
+        indicator: null
+        contentItem: RowLayout {
+            spacing: 10
+            NavIcon {
+                name: option.checked ? "check" : option.symbol
+                color: option.checked ? Theme.accent : Theme.secondary
+                Layout.preferredWidth: 17
+                Layout.preferredHeight: 17
+            }
+            Label {
+                Layout.fillWidth: true
+                text: option.text
+                color: Theme.ink
+                font.family: Theme.fontFamily
+                font.pixelSize: 14
+            }
+        }
+        background: Rectangle {
+            radius: Theme.radiusSmall
+            color: option.highlighted ? Theme.raisedHover : "transparent"
+        }
+    }
 
     Menu {
         id: options
-        width: 246
+        width: 242
+        // Give the popup its final size before the list lays out its delegates.
+        height: 2 * padding + choose.height + poster.height + frame.height + refresh.height + remove.height
         margins: 8
         padding: 5
-        background: Rectangle { color: Theme.surface; radius: Theme.radius; border.color: Theme.line }
-        Action {
-            objectName: "useCover_" + root.entry.id
-            text: root.hasCustom ? "Use custom cover" : "Use generated cover"
-            checkable: true
-            checked: !root.useFrame
-            enabled: root.useFrame
-            onTriggered: root.selectMode("cover")
+        background: Rectangle {
+            color: Theme.surface
+            radius: Theme.radius
+            border.color: Theme.line
         }
-        Action {
-            objectName: "useFrame_" + root.entry.id
-            text: root.canSelectFrame ? "Use video frame" : "Reopen to capture a frame"
-            checkable: true
-            checked: root.useFrame && root.canSelectFrame
-            enabled: root.canSelectFrame && (!root.useFrame || !root.hasFrame)
-            onTriggered: root.selectMode("frame")
+        Option {
+            id: choose
+            symbol: "image"
+            text: "Choose local image…"
+            onTriggered: root.chooseFile()
         }
-        MenuSeparator {}
-        Action { text: "Choose cover image…"; onTriggered: root.chooseFile() }
-        Action { text: "Reset custom cover"; enabled: root.hasCustom; onTriggered: root.resetCover() }
-        MenuItem {
+        Option {
+            id: poster
+            symbol: "image"
+            offered: root.hasCustom || root.hasPoster || root.useFrame
+            action: Action {
+                objectName: "useCover_" + root.entry.id
+                text: root.hasCustom ? "Use custom image" : root.hasPoster ? "Use poster" : "Hide video frame"
+                checkable: root.hasCustom || root.hasPoster
+                checked: !root.useFrame
+                enabled: root.useFrame
+                onTriggered: root.selectMode("cover")
+            }
+        }
+        Option {
+            id: frame
+            symbol: "film"
+            offered: root.hasFrame || root.live
+            action: Action {
+                objectName: "useFrame_" + root.entry.id
+                text: root.hasFrame ? "Use video frame" : "Capture video frame"
+                checkable: root.hasFrame
+                checked: root.useFrame && root.hasFrame
+                enabled: root.hasFrame ? !root.useFrame : root.live
+                onTriggered: root.selectMode("frame")
+            }
+        }
+        Option {
+            id: refresh
+            offered: root.live && root.hasFrame
+            symbol: "retry"
             text: "Capture new frame"
-            visible: root.live
-            height: visible ? implicitHeight : 0
             onTriggered: root.capture()
+        }
+        Option {
+            id: remove
+            offered: root.hasCustom
+            symbol: "trash"
+            text: "Remove custom image"
+            onTriggered: root.resetCover()
         }
     }
 }
