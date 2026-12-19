@@ -1,33 +1,46 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Layouts
 
 Item {
     id: dock
     required property AmbientField sky
-    property bool expanded: true
+    required property bool library
+    readonly property string query: search.text.trim().toLowerCase()
+    readonly property bool expanded: !library
+    property real fraction: library ? 1 : 0
     property string error: ""
     signal submit(string value)
     signal browse()
-    width: expanded ? Math.min(494, parent.width - 48) : 54
-    height: 54
-    Behavior on width {
-        NumberAnimation { duration: Theme.reducedMotion ? 0 : 525; easing.type: Easing.InOutCubic }
+    signal criteriaChanged()
+    width: Math.min(556 - 86 * fraction, parent.width - 58)
+    height: 58 - 6 * fraction
+    Behavior on fraction {
+        enabled: !Theme.reducedMotion
+        NumberAnimation { duration: 540; easing.type: Easing.InOutCubic }
     }
     function activate() {
-        expanded = true
-        if (input.visible) input.forceActiveFocus()
-        else dock.forceActiveFocus()
+        input.forceActiveFocus()
         input.selectAll()
     }
-    function collapse() {
+    function focusSearch() {
+        search.forceActiveFocus()
+        search.selectAll()
+    }
+    function resetSearch() {
+        search.clear()
+        focusSearch()
+    }
+    function cancel() {
         validate.stop()
         error = ""
         input.focus = false
-        expanded = false
     }
-    onVisibleChanged: if (!visible) validate.stop()
+    onVisibleChanged: if (!visible) cancel()
+    onLibraryChanged: {
+        cancel()
+        search.focus = false
+    }
 
     function valid(value: string): bool {
         if (!value || value.length > 16384 || /[\r\n\t]/.test(value)) return false
@@ -53,7 +66,7 @@ Item {
             return
         }
         input.clear()
-        collapse()
+        cancel()
         submit(/^magnet:/i.test(value) ? value : "magnet:?xt=urn:btih:" + value)
     }
 
@@ -78,56 +91,51 @@ Item {
     GlassPill {
         anchors.fill: parent
         sky: dock.sky
-        frosting: dock.expanded ? 0.86 : 0.45
-        pressure: input.activeFocus || dockHover.hovered ? 1 : 0
+        frosting: 0.75
+        pressure: input.activeFocus || search.activeFocus || dockHover.hovered ? 1 : 0
         fallback: Theme.surface
         HoverHandler { id: dockHover; blocking: false }
         Rectangle {
             anchors.fill: parent
             radius: height / 2
             color: "transparent"
-            border.width: 1
             border.color: Theme.accent
-            opacity: input.activeFocus ? 0.78 : 0
+            opacity: input.activeFocus || search.activeFocus ? 0.66 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.fastMotion } }
         }
-        // Keep clicks on the space around the controls away from the shelf beneath.
-        MouseArea {
+        Item {
             anchors.fill: parent
-            onClicked: dock.activate()
-        }
-        RowLayout {
-            anchors.fill: parent
-            anchors.margins: 7
-            spacing: 4
-            visible: dock.width > 284
-            opacity: Math.max(0,Math.min(1,(dock.width - 284) / 194))
-            enabled: dock.expanded
+            opacity: Math.max(0, 1 - dock.fraction * 1.8)
+            enabled: !dock.library
+            visible: enabled || opacity > 0
+            transform: Translate { y: -10 * dock.fraction }
             NavIcon {
                 name: "magnet"
                 color: Theme.accent
-                Layout.leftMargin: 11
-                Layout.rightMargin: 6
-                Layout.preferredHeight: 21
-                Layout.preferredWidth: 21
+                anchors.left: parent.left
+                anchors.leftMargin: 21
+                anchors.verticalCenter: parent.verticalCenter
+                width: 21
+                height: width
             }
             TextField {
                 id: input
                 objectName: "magnetInput"
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                font.pixelSize: 15
+                anchors.fill: parent
+                anchors.leftMargin: 52
+                anchors.rightMargin: 65
+                font.pixelSize: 16
                 color: Theme.ink
                 placeholderText: "Paste a magnet link"
                 placeholderTextColor: Theme.faint
                 Accessible.name: "Magnet link or info hash"
+                selectByMouse: true
                 background: null
                 property string previous: ""
-                onVisibleChanged: if (visible && dock.expanded && dock.activeFocus) forceActiveFocus()
                 onTextEdited: {
                     dock.error = ""
                     validate.stop()
-                    // Submit a paste, never a link still being typed one character at a time.
+                    // Avoid submitting a partially typed magnet before its trackers are entered.
                     if (text.length - previous.length > 1 ||
                         (text.length > 1 && !previous.includes(text) && !text.includes(previous)))
                         validate.restart()
@@ -135,39 +143,79 @@ Item {
                 }
                 onTextChanged: if (!text.length) previous = ""
                 onAccepted: dock.accept()
-                Keys.onEscapePressed: dock.collapse()
+                Keys.onEscapePressed: { clear(); dock.cancel() }
+            }
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.right: file.left
+                anchors.rightMargin: 7
+                width: 1
+                height: 20
+                color: Theme.line
             }
             IconButton {
+                id: file
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.right: parent.right
+                anchors.rightMargin: 12
+                width: 36
+                height: width
                 iconName: "folder"
-                iconSize: 20
+                iconSize: 21
                 hint: "Open a torrent file"
                 objectName: "openTorrentFile"
-                onClicked: { validate.stop(); dock.browse() }
+                onClicked: { dock.cancel(); dock.browse() }
             }
-            IconButton { iconName: "close"; hint: "Collapse"; onClicked: dock.collapse() }
         }
-        AbstractButton {
-            id: expandButton
+        Item {
             anchors.fill: parent
-            visible: dock.width < 300
-            opacity: Math.max(0,Math.min(1,(300 - dock.width) / 230))
-            enabled: !dock.expanded
-            objectName: "expandMagnet"
-            Accessible.name: "Add a magnet link or torrent file"
-            hoverEnabled: true
-            ToolTip.visible: hovered || visualFocus
-            ToolTip.delay: 360
-            ToolTip.text: "Add a stream  ·  Ctrl+L"
-            background: Rectangle {
-                color: "transparent"
-                radius: height / 2
-                border.color: Theme.accent
-                border.width: expandButton.visualFocus ? 2 : 0
+            enabled: dock.library
+            opacity: Math.max(0, (dock.fraction - 0.42) / 0.58)
+            visible: enabled || opacity > 0
+            transform: Translate { y: 10 * (1 - dock.fraction) }
+            NavIcon {
+                anchors.left: parent.left
+                anchors.leftMargin: 19
+                anchors.verticalCenter: parent.verticalCenter
+                width: 20
+                height: width
+                name: "search"
+                color: Theme.accent
             }
-            contentItem: Item {
-                NavIcon { anchors.centerIn: parent; name: "add"; color: Theme.ink; width: 24; height: 24 }
+            TextField {
+                id: search
+                objectName: "libraryQuery"
+                anchors.fill: parent
+                anchors.leftMargin: 48
+                anchors.rightMargin: 68
+                font.pixelSize: 16
+                color: Theme.ink
+                placeholderTextColor: Theme.faint
+                placeholderText: "Find a title or file"
+                Accessible.name: "Find saved streams by title or filename"
+                selectByMouse: true
+                background: null
+                Keys.onEscapePressed: dock.resetSearch()
+                onTextEdited: dock.criteriaChanged()
             }
-            onClicked: dock.activate()
+            Label {
+                anchors.right: parent.right
+                anchors.rightMargin: 21
+                anchors.verticalCenter: parent.verticalCenter
+                visible: !search.activeFocus && !search.text.length
+                text: "Ctrl+F"
+                font.pixelSize: 13
+                color: Theme.faint
+            }
+            IconButton {
+                anchors.right: parent.right
+                anchors.rightMargin: 11
+                anchors.verticalCenter: parent.verticalCenter
+                visible: search.text.length > 0
+                iconName: "close"
+                hint: "Clear search"
+                onClicked: { dock.resetSearch(); dock.criteriaChanged() }
+            }
         }
     }
 }

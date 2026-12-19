@@ -18,6 +18,7 @@ ApplicationWindow {
     title: "BitFly" + (Qt.application.version.length ? " " + Qt.application.version : "") + "  ·  Stream torrents seamlessly"
     color: Theme.window
     font.family: Theme.fontFamily
+    font.pixelSize: 14
     palette.window: Theme.window
     palette.windowText: Theme.ink
     palette.text: Theme.ink
@@ -27,7 +28,7 @@ ApplicationWindow {
     palette.highlightedText: Theme.accentInk
     palette.base: Theme.surface
 
-    property string page: "Library"
+    property string page: "Home"
     property bool fanView: true
     onFanViewChanged: if (settingsStore.item) settingsStore.item.fanView = fanView
     property string pendingRemovalId: ""
@@ -105,16 +106,20 @@ ApplicationWindow {
 
     Shortcut {
         sequence: "Ctrl+F"
-        enabled: window.page === "Library" && window.savedRows.length > 0 && !removeDialog.visible && !endedDialog.visible
+        enabled: window.page !== "Search" && !removeDialog.visible && !endedDialog.visible
         onActivated: {
-            libraryScroll.tools?.focusSearch()
+            window.page = "Library"
+            magnetDock.focusSearch()
             libraryScroll.revealToolbar()
         }
     }
     Shortcut {
         sequence: "Ctrl+L"
-        enabled: window.page === "Library" && !removeDialog.visible && !endedDialog.visible
-        onActivated: magnetDock.activate()
+        enabled: !removeDialog.visible && !endedDialog.visible
+        onActivated: {
+            window.page = "Home"
+            magnetDock.activate()
+        }
     }
     Component.onCompleted: window.syncAll()
     Connections {
@@ -172,6 +177,7 @@ ApplicationWindow {
             objectName: "ambientField"
             anchors.fill: parent
             lightMode: window.lightEffects
+            featured: window.page === "Home"
             pointer: ambientPointer.point.position
             tracking: ambientPointer.enabled && ambientPointer.hovered
         }
@@ -206,23 +212,31 @@ ApplicationWindow {
                     fallback: Theme.raised
                     pressure: navHover.hovered ? 1 : 0
                     HoverHandler { id: navHover; blocking: false }
-                    readonly property real buttonWidth: Math.min(117, Math.floor((parent.width - 270) / 4))
-                    readonly property int selection: ["Library", "Queue", "Search", "Settings"].indexOf(window.page)
+                    readonly property real buttonWidth: Math.min(112, Math.floor((parent.width - 244) / 5))
+                    readonly property int selection: ["Home", "Library", "Queue", "Search", "Settings"].indexOf(window.page)
                     anchors.centerIn: parent
                     height: 48
-                    width: 4 * buttonWidth + 10
+                    width: 5 * buttonWidth + 10
                     Rectangle {
                         x: 5 + navigation.buttonWidth * navigation.selection
                         y: 5
                         height: 38
                         width: navigation.buttonWidth
                         radius: 19
-                        color: Theme.glass ? Qt.alpha(Theme.surface, 0.80) : Theme.surface
-                        border.color: Theme.glass ? Qt.alpha("white", Theme.dark ? 0.17 : 0.90) : Theme.line
+                        color: Theme.glass ? Qt.alpha(Theme.surface, 0.90) : Theme.surface
+                        border.color: Theme.glass ? Qt.alpha(Theme.ink, 0.07) : Theme.line
                         Behavior on x { NumberAnimation { duration: Theme.reducedMotion ? 0 : 440; easing.type: Easing.InOutCubic } }
                     }
                     Row {
                         anchors.centerIn: parent
+                        NavItem {
+                            objectName: "navHome"
+                            width: navigation.buttonWidth
+                            label: "Home"
+                            iconName: "home"
+                            selected: window.page === label
+                            onClicked: window.page = label
+                        }
                         NavItem {
                             objectName: "navLibrary"
                             width: navigation.buttonWidth
@@ -257,17 +271,12 @@ ApplicationWindow {
                         }
                     }
                 }
-                IconButton {
+                ModeSwitch {
                     id: themeButton
                     objectName: "themeButton"
                     anchors.right: parent.right
                     anchors.rightMargin: 5
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 40
-                    height: 40
-                    iconSize: 21
-                    iconName: Theme.dark ? "sun" : "moon"
-                    hint: Theme.dark ? "Use light theme" : "Use dark theme"
                     onClicked: themeReveal.start(themeButton)
                 }
             }
@@ -324,7 +333,8 @@ ApplicationWindow {
                         from: 8; to: 0; duration: Theme.motion; easing.type: Easing.OutCubic
                     }
                 }
-                currentIndex: window.page === "Queue" ? 1 : window.page === "Settings" ? 2 : window.page === "Search" ? 3 : 0
+                Layout.bottomMargin: magnetDock.visible ? 74 : 0
+                currentIndex: window.page === "Home" ? 4 : window.page === "Queue" ? 1 : window.page === "Settings" ? 2 : window.page === "Search" ? 3 : 0
                 Layout.fillWidth: true
                 Layout.fillHeight: true
 
@@ -340,7 +350,6 @@ ApplicationWindow {
                         }
                         objectName: "libraryRepeater"
                         anchors.fill: parent
-                        anchors.bottomMargin: magnetDock.height + 18
                         bottomMargin: 6
                         maximumFlickVelocity: 3400
                         flickDeceleration: 2350
@@ -430,32 +439,38 @@ ApplicationWindow {
                                 Layout.preferredHeight: Math.max(210, libraryScroll.height - 20)
                                 ColumnLayout {
                                     anchors.centerIn: parent
-                                    spacing: 9
-                                    LaunchReveal {
+                                    spacing: 12
+                                    NavIcon {
                                         Layout.alignment: Qt.AlignHCenter
-                                        Layout.preferredWidth: 68
-                                        Layout.preferredHeight: 68
-                                        Layout.bottomMargin: 11
+                                        Layout.preferredWidth: 33
+                                        Layout.preferredHeight: 33
+                                        name: "library"
+                                        color: Theme.secondary
                                     }
                                     Label {
                                         Layout.alignment: Qt.AlignHCenter
-                                        text: "Ready to stream"
+                                        text: "No saved streams yet"
                                         color: Theme.ink
-                                        font.pixelSize: 29
-                                        font.letterSpacing: -0.7
+                                        font.pixelSize: 23
                                         font.weight: Font.DemiBold
                                     }
-                                    Label {
+                                    QuietButton {
                                         Layout.alignment: Qt.AlignHCenter
-                                        text: "Paste a magnet link below or open a torrent file."
-                                        color: Theme.secondary
-                                        font.pixelSize: 15
+                                        text: "Add a stream"
+                                        iconName: "magnet"
+                                        onClicked: { window.page = "Home"; magnetDock.activate() }
                                     }
                                 }
                             }
 
                             LibraryToolbar {
                                 id: savedTools
+                                query: magnetDock.query
+                                postersEnabled: app.onlinePosters
+                                posterStatus: app.posterStatus
+                                posterBusy: app.posterBusy
+                                onFindPosters: app.findPosters()
+                                onClearQuery: magnetDock.resetSearch()
                                 visible: total > 0
                                 Layout.fillWidth: true
                                 total: window.savedRows.length
@@ -531,17 +546,6 @@ ApplicationWindow {
                             }
                         }
                     }
-                    MagnetDock {
-                        id: magnetDock
-                        sky: skyField
-                        objectName: "magnetDock"
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        anchors.bottom: parent.bottom
-                        anchors.bottomMargin: 8
-                        expanded: activeSessions.count === 0 && window.savedRows.length === 0
-                        onSubmit: value => app.openInput(value)
-                        onBrowse: torrentDialog.open()
-                    }
                 }
                 DeferredPage { sourceComponent: QueuePage {} }
                 DeferredPage {
@@ -556,7 +560,52 @@ ApplicationWindow {
                         onStreamChosen: window.page = "Library"
                     }
                 }
+                Item {
+                    objectName: "homePage"
+                    ColumnLayout {
+                        anchors.centerIn: parent
+                        spacing: 9
+                        LaunchReveal {
+                            Layout.alignment: Qt.AlignHCenter
+                            Layout.preferredWidth: 68
+                            Layout.preferredHeight: 68
+                            Layout.bottomMargin: 11
+                        }
+                        Label {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: "Ready to stream"
+                            color: Theme.ink
+                            font.pixelSize: 29
+                            font.letterSpacing: -0.7
+                            font.weight: Font.DemiBold
+                        }
+                        Label {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: "Paste a magnet link below or open a torrent file."
+                            color: Theme.secondary
+                            font.pixelSize: 15
+                        }
+                    }
+                }
             }
+        }
+
+        MagnetDock {
+            id: magnetDock
+            sky: skyField
+            objectName: "magnetDock"
+            visible: window.page === "Home" || window.page === "Library"
+            library: window.page === "Library"
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 24
+            onSubmit: value => {
+                app.openInput(value)
+                window.page = "Library"
+                libraryScroll.positionViewAtBeginning()
+            }
+            onCriteriaChanged: Qt.callLater(libraryScroll.revealToolbar)
+            onBrowse: torrentDialog.open()
         }
     }
 
@@ -565,7 +614,12 @@ ApplicationWindow {
         title: "Open torrent file"
         nameFilters: ["Torrent files (*.torrent)"]
         fileMode: FileDialog.OpenFile
-        onAccepted: { magnetDock.collapse(); app.openTorrent(selectedFile) }
+        onAccepted: {
+            magnetDock.cancel()
+            app.openTorrent(selectedFile)
+            window.page = "Library"
+            libraryScroll.positionViewAtBeginning()
+        }
     }
     FileDialog {
         id: artworkDialog

@@ -171,7 +171,7 @@ Item {
             }
             HelpDot {
                 hint: root.store ? "Use a Jackett or Prowlarr feed to see results here. Ctrl+F focuses search."
-                                 : "Choose Search on EXT to open browser results. Paste a magnet link in Library. Connect a separate indexer in Options for results inside BitFly."
+                                 : "Choose Search on EXT to open browser results. Paste a magnet link on Home (Ctrl+L). Connect a separate indexer in Options for results inside BitFly."
             }
             QuietButton {
                 id: options

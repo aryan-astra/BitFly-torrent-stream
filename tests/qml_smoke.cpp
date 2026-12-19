@@ -40,6 +40,8 @@ class MockApp final : public QObject {
     Q_PROPERTY(bool searchBusy MEMBER m_searchBusy NOTIFY changed)
     Q_PROPERTY(QString searchMessage MEMBER m_searchMessage NOTIFY changed)
     Q_PROPERTY(QString updateMode MEMBER m_updateMode NOTIFY changed)
+    Q_PROPERTY(bool posterBusy MEMBER m_posterBusy NOTIFY changed)
+    Q_PROPERTY(QString posterStatus MEMBER m_posterStatus NOTIFY changed)
     Q_PROPERTY(bool onlinePosters MEMBER m_onlinePosters NOTIFY changed)
     Q_PROPERTY(bool updateBusy MEMBER m_updateBusy NOTIFY changed)
     Q_PROPERTY(double updateProgress MEMBER m_updateProgress NOTIFY changed)
@@ -178,6 +180,11 @@ class MockApp final : public QObject {
     }
 
     QStringList opened;
+    Q_INVOKABLE void findPosters() {
+        m_onlinePosters = true;
+        m_posterStatus = "Checking saved streams";
+        emit changed();
+    }
     Q_INVOKABLE void openInput(const QString& value) {
         opened.append(value);
     }
@@ -323,6 +330,8 @@ class MockApp final : public QObject {
     bool m_reducedMotion = false, m_generatePreviews = true, m_dhtEnabled = true,
          m_localDiscoveryEnabled = true, m_portMappingEnabled = false;
     QString m_updateMode = "portable";
+    QString m_posterStatus;
+    bool m_posterBusy = false;
     bool m_onlinePosters = false;
     bool m_searchKeySaved = false, m_searchBusy = false, m_updateBusy = false,
          m_updateReady = false, m_cloudflareInstalled = false, m_cloudflareBusy = false;
@@ -341,7 +350,7 @@ class MockApp final : public QObject {
 int main(int argc, char** argv) {
     QString scale = "1";
     QString scenario = "dense";
-    QString page = "Library";
+    QString page;
     QString output;
     bool dark = false;
     int width = 900;
@@ -363,6 +372,8 @@ int main(int argc, char** argv) {
         else if (arg.startsWith("--height="))
             height = arg.mid(9).toInt();
     }
+    if (page.isEmpty())
+        page = scenario == "empty" ? "Home" : "Library";
     qputenv("QT_QPA_PLATFORM", "offscreen");
     qputenv("QT_SCALE_FACTOR", scale.toLocal8Bit());
     qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
@@ -405,7 +416,9 @@ int main(int argc, char** argv) {
         window->setProperty("fanView", false);
     window->setWidth(width);
     window->setHeight(height);
-    window->setProperty("page", page);
+    if (window->property("page").toString() != "Home")
+        return 64;
+    window->setProperty("page", scenario == "empty" ? "Home" : page);
     window->show();
     QTest::qWait(350);
     const auto click = [](QObject* button) {
@@ -434,9 +447,27 @@ int main(int argc, char** argv) {
             controller.opened.size() != 2 ||
             controller.opened.last() != "magnet:?xt=urn:btih:" + hash)
             return 53;
-        if (!click(window->findChild<QObject*>("expandMagnet")))
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+        auto* query = window->findChild<QQuickItem*>("libraryQuery");
+        if (!query || !query->hasActiveFocus() || !query->setProperty("text", hash) ||
+            !QMetaObject::invokeMethod(query, "textEdited"))
+            return 65;
+        if (!QTest::qWaitFor([&] { return dock->property("fraction").toReal() == 1; }, 1200) ||
+            !click(window->findChild<QObject*>("navHome")))
             return 54;
-        QTest::qWait(300);
+        if (!QTest::qWaitFor(
+                [&] {
+                    const auto progress = dock->property("fraction").toReal();
+                    return progress > 0 && progress < 1;
+                },
+                700))
+            return 67;
+        if (!QTest::qWaitFor([&] { return dock->property("fraction").toReal() == 0; }, 1300))
+            return 68;
+        if (controller.opened.size() != 2 || query->property("text").toString() != hash ||
+            !input->property("text").toString().isEmpty())
+            return 66;
+        query->setProperty("text", "");
     }
     if (dark) {
         auto* reveal = window->findChild<QObject*>("themeReveal");
@@ -548,8 +579,9 @@ int main(int argc, char** argv) {
             return 33;
     }
     for (const auto& [name, target] :
-         {qMakePair("navLibrary", "Library"), qMakePair("navQueue", "Queue"),
-          qMakePair("navSearch", "Search"), qMakePair("navSettings", "Settings")}) {
+         {qMakePair("navHome", "Home"), qMakePair("navLibrary", "Library"),
+          qMakePair("navQueue", "Queue"), qMakePair("navSearch", "Search"),
+          qMakePair("navSettings", "Settings")}) {
         QObject* button = window->findChild<QObject*>(QString::fromLatin1(name));
         if (!button || !QMetaObject::invokeMethod(button, "click"))
             return 6;
@@ -659,6 +691,9 @@ int main(int argc, char** argv) {
     }
     if (scenario == "shelf") {
         window->setProperty("page", "Library");
+        if (!click(window->findChild<QObject*>("findPosters")) ||
+            !controller.property("onlinePosters").toBool())
+            return 63;
         QTest::qWait(350);
         auto* fan = window->findChild<QQuickItem*>("driftShelf");
         auto* change = window->findChild<QObject*>("switchShelf");

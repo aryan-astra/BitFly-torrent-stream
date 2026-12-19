@@ -111,8 +111,10 @@ int runInterface(QGuiApplication& application, const QStringList& args, const QS
     // Wait for both signals so a software retry never dispatches an input twice.
     bool workerReady = false, frameReady = false;
     const auto openInput = [&] {
-        if (workerReady && frameReady && args.size() == 2 && !args[1].startsWith("--"))
+        if (workerReady && frameReady && args.size() == 2 && !args[1].startsWith("--")) {
+            window->setProperty("page", QStringLiteral("Library"));
             controller.openInput(args[1]);
+        }
     };
     QObject::connect(
         &controller, &bitfly::ApplicationController::workerReady, window,
