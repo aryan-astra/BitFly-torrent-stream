@@ -4,9 +4,10 @@ import QtQuick
 Item {
     id: root
     required property Item target
-    property bool muted: !Theme.soundEnabled
-    property bool lightMode: !Theme.glass
     readonly property bool busy: sweep.running
+    readonly property int durationMs: 1850
+    readonly property int flipMs: 160
+    readonly property int bitCount: surface.columns * surface.rows
     signal switchRequested()
 
     enabled: false
@@ -15,12 +16,12 @@ Item {
     property point origin
     property int request: 0
     property real progress: 0
+    property real started: 0
     property bool pending: false
     property bool surfaceReady: false
     // qmllint disable unqualified
     property var sound: typeof themeChime !== "undefined" ? themeChime : null
     // qmllint enable unqualified
-    onMutedChanged: if (muted && sound) sound.stop()
 
     function reveal() {
         pending = false
@@ -28,17 +29,18 @@ Item {
         switchRequested()
     }
 
-    function finish() {
+    function finish(interrupted = true) {
         ++request
         sweep.stop()
+        if (interrupted && sound) sound.stop()
         before.source = ""
         if (pending) reveal()
     }
 
     function start(button: Item) {
         if (busy) finish()
-        if (!muted && sound) sound.play(!Theme.dark)
-        if (Theme.reducedMotion || !target || !target.visible || !width || !height) {
+        if (Theme.reducedMotion || !target || !target.visible || bitCount < 6) {
+            if (sound) sound.playBits(!Theme.dark, 6, 120)
             switchRequested()
             return
         }
@@ -65,10 +67,15 @@ Item {
     FrameAnimation {
         id: sweep
         onTriggered: {
-            // Count capture time as part of the cue. A missing frame still gets the wave.
             if (root.pending && elapsedTime >= 0.24) root.reveal()
-            root.progress = Math.min(1, elapsedTime / 1.83)
-            if (root.progress >= 1) root.finish()
+            if (!root.surfaceReady) {
+                if (elapsedTime >= 1.5) root.finish()
+                return
+            }
+            const ms = (elapsedTime - root.started) * 1000
+            root.progress = Math.min(1, ms / root.durationMs)
+            if (ms >= root.durationMs + root.flipMs) root.finish(false)
+            else (surface.item as Canvas).requestPaint()
         }
     }
     Image {
@@ -79,111 +86,171 @@ Item {
         onStatusChanged: if (root.pending && status === Image.Ready) root.reveal()
     }
 
-    // Bound the grab and the temporary canvas to about 9 MB each at high DPI.
+    // Budget about 9 MB per image. Round each cell to physical pixels so
+    // fractional display scaling cannot leave seams between adjacent rows.
     Loader {
         id: surface
-        readonly property real ratio: Math.min(1,
-            Math.sqrt(2250000 / (root.width * root.height)) / Screen.devicePixelRatio)
-        width: Math.round(root.width * ratio)
-        height: Math.round(root.height * ratio)
+        readonly property real dpi: Screen.devicePixelRatio
+        readonly property int cellWidth: Math.round(7 * dpi)
+        readonly property int cellHeight: Math.round(9 * dpi)
+        onDpiChanged: if (root.busy) root.finish()
+        readonly property real ratio: Math.min(1, Math.sqrt(2250000 / (root.width * root.height)) / dpi)
+        readonly property int columns: Math.floor(root.width * ratio / 7)
+        readonly property int rows: Math.floor(root.height * ratio / 9)
+        width: columns * cellWidth / dpi
+        height: rows * cellHeight / dpi
         transform: Scale {
             xScale: surface.width ? root.width / surface.width : 1
             yScale: surface.height ? root.height / surface.height : 1
         }
         active: root.busy && !root.pending
         sourceComponent: Canvas {
+            id: field
             renderStrategy: Canvas.Immediate
-            readonly property real time: root.progress
-            onTimeChanged: requestPaint()
-            onPainted: root.surfaceReady = true
-            // Rasterize two 4 × 6 digits once. Each lit pixel has rose, gold and green stripes.
+            smooth: false
+            property var ranks
+            readonly property int stripLength: 48
+            readonly property int split: Math.round(root.origin.x * surface.columns / root.width)
+            readonly property var edges: new Uint32Array(delays.length * surface.rows * 2)
+            readonly property var delays: [0, 44, 67, 90, 113, root.flipMs]
+            readonly property var paintedCounts: new Uint32Array(delays.length)
+            readonly property real rate: Math.log(root.bitCount / 6) / root.durationMs
+
+            // Counting sort into one-pixel rings. A rank belongs to exactly one
+            // cell, including where the growing circle clips the window edges.
+            function radialRanks() {
+                const px = root.origin.x * surface.columns * 7 / root.width
+                const py = root.origin.y * surface.rows * 9 / root.height
+                const columns = surface.columns
+                const n = root.bitCount
+                const ring = new Uint32Array(n)
+                const ends = new Uint32Array(Math.ceil(Math.hypot(columns * 7, surface.rows * 9)) + 1)
+                const cells = new Uint32Array(n)
+                for (let i = 0; i < n; ++i) {
+                    const dx = (i % columns + 0.5) * 7 - px
+                    const dy = (Math.floor(i / columns) + 0.5) * 9 - py
+                    const radius = Math.floor(Math.sqrt(dx * dx + dy * dy))
+                    ring[i] = radius
+                    ++ends[radius]
+                }
+                for (let i = 1; i < ends.length; ++i) ends[i] += ends[i - 1]
+                // Resolve ties from the edges inward so every row remains contiguous.
+                const middle = split
+                for (let i = 0; i < n; ++i) {
+                    const x = i % columns
+                    const cell = x < middle ? i : i - x + columns - 1 - (x - middle)
+                    cells[cell] = --ends[ring[cell]]
+                }
+                return cells
+            }
+
+            // Stamp horizontal runs from a reusable strip of five flip frames.
+            Image {
+                id: atlas
+                visible: false
+                onStatusChanged: if (status === Image.Ready) field.requestPaint()
+            }
             Canvas {
-                id: glyphs
                 opacity: 0
-                width: 64
-                height: 40
+                width: Math.ceil(field.stripLength * surface.cellWidth / surface.dpi) + 1
+                height: Math.ceil(5 * surface.cellHeight / surface.dpi) + 1
                 renderStrategy: Canvas.Immediate
+                property bool captured: false
+                // Reading a Canvas during its paint callback can re-enter paint.
+                function capture() { atlas.source = toDataURL() }
+                onPainted: {
+                    if (captured) return
+                    captured = true
+                    Qt.callLater(capture)
+                }
                 onPaint: {
                     const c = getContext("2d")
-                    const digits = ["0110 1001 1001 1001 1001 0110",
-                                    "0010 0110 0010 0010 0010 0111"]
+                    c.scale(surface.cellWidth / (7 * surface.dpi), surface.cellHeight / (9 * surface.dpi))
+                    const digits = ["01110 10001 10001 10001 10001 10001 01110",
+                                    "00100 01100 00100 00100 00100 00100 11111"]
                     const colors = ["#ff5260", "#ffdb74", "#7bed65"]
-                    for (let i = 0; i < digits.length; ++i) {
-                        const glyph = digits[i].split(" ").join("")
-                        for (let j = 0; j < glyph.length; ++j) {
-                            if (glyph[j] !== "1") continue
-                            for (let k = 0; k < 3; ++k) {
-                                c.fillStyle = colors[k]
-                                c.fillRect(i * 32 + 4 + j % 4 * 6 + k * 2, 2 + Math.floor(j / 4) * 6, 2, 5)
+                    c.fillStyle = "#23221a"
+                    c.fillRect(0, 0, field.stripLength * 7, 5 * 9)
+                    for (let i = 0; i < field.stripLength; ++i) {
+                        const face = ((i * 34166849 + i * i * 22182) >>> 16) % 6
+                        c.fillStyle = colors[face % 3]
+                        for (let phase = 0; phase < 5; ++phase) {
+                            const digit = digits[(face % 2) ^ (phase > 2 ? 1 : 0)]
+                            for (let y = 0; y < 7; ++y) {
+                                for (let x = 0; x < 5; ++x) {
+                                    if (digit[y * 6 + x] !== "1") continue
+                                    const offset = Math.round((x - 2) * Math.abs(phase - 2) / 2)
+                                    c.fillRect(i * 7 + 3 + offset, phase * 9 + 1 + y, 1, 1)
+                                }
                             }
                         }
                     }
                 }
             }
+
+            function drawRun(c, row, x, end, phase) {
+                const w = surface.cellWidth
+                const h = surface.cellHeight
+                if (phase === 5) {
+                    c.clearRect(x * w, row * h, (end - x) * w, h)
+                    return
+                }
+                const offset = ((row * 823579 + row * row * 27503) >>> 13) % stripLength
+                while (x < end) {
+                    const first = (x + offset) % stripLength
+                    const count = Math.min(end - x, stripLength - first)
+                    c.drawImage(atlas, first * w, phase * h, count * w, h, x * w, row * h, count * w, h)
+                    x += count
+                }
+            }
+
             onPaint: {
+                if (atlas.status !== Image.Ready || !root.busy) return
                 const c = getContext("2d")
-                const px = root.origin.x * width / root.width
-                const py = root.origin.y * height / root.height
-                const far = Math.hypot(Math.max(px, width - px), Math.max(py, height - py))
-                const span = Math.max(84, far * 0.135)
-                const eased = time * time * (3 - 2 * time)
-                const travel = time * 0.78 + eased * 0.22
-                const radius = (far + span * 1.15) * travel - span * 0.15
-                const outer = radius + span
-                c.globalAlpha = 1
-                if (before.status === Image.Ready) {
-                    c.drawImage(before, 0, 0, before.sourceSize.width, before.sourceSize.height)
-                    if (radius > 0) {
-                        c.globalCompositeOperation = "qt-clear"
-                        c.beginPath()
-                        c.arc(px, py, radius, 0, Math.PI * 2)
-                        c.fill()
-                        c.globalCompositeOperation = "source-over"
-                    }
-                } else {
-                    c.clearRect(0, 0, width, height)
+                if (!ranks) {
+                    ranks = radialRanks()
+                    if (before.status === Image.Ready)
+                        c.drawImage(before, 0, 0, before.sourceSize.width, before.sourceSize.height)
+                    root.started = sweep.elapsedTime
+                    root.surfaceReady = true
+                    if (root.sound) root.sound.playBits(Theme.dark, root.bitCount, root.durationMs)
                 }
 
-                const feather = Math.min(1, time * 14, (1 - time) * 18)
-                const rim = c.createRadialGradient(px, py, 0, px, py, outer)
-                const edge = Math.max(0, radius / outer)
-                rim.addColorStop(Math.max(0, (radius - span) / outer), "rgba(26,25,18,0)")
-                rim.addColorStop(Math.max(0, (radius - span * 0.5) / outer), "rgba(31,29,22,0.68)")
-                rim.addColorStop(edge, "#23221a")
-                rim.addColorStop((radius + span * 0.48) / outer, "rgba(37,35,26,0.8)")
-                rim.addColorStop(1, "rgba(47,42,33,0)")
-                c.globalAlpha = feather
-                c.fillStyle = rim
-                c.fillRect(0, 0, width, height)
-
-                const step = Math.max(root.lightMode ? 34 : 30, Math.round(far / (root.lightMode ? 30 : 34)))
-                // Canvas uses physical pixels for image extents, scene units for position.
-                const dpi = Screen.devicePixelRatio
-                for (let row = 0; row * step < height; ++row) {
-                    const y = (row + 0.5) * step
-                    const dy = py - y
-                    if (Math.abs(dy) >= outer) continue
-                    const reach = Math.sqrt(outer * outer - dy * dy)
-                    const first = Math.max(0, Math.floor((px - reach) / step) - 1)
-                    const last = Math.min(width, px + reach)
-                    for (let col = first; col * step < last; ++col) {
-                        const x = (col + (row % 2 ? 0.75 : 0.25)) * step
-                        const dx = px - x
-                        const distance = Math.sqrt(dx * dx + dy * dy)
-                        const phase = (distance - radius) / span
-                        if (Math.abs(phase) >= 1) continue
-                        const offset = ((col * 23 + row * 11) % 7 - 3) * 0.055
-                        const turn = Math.max(-1, Math.min(1, (phase + offset) * 2.35))
-                        const face = Math.sin(turn * Math.PI * 0.5)
-                        const bit = (row * 11 + col * 7 + row * row + col * col) % 13 < 6
-                        const digit = (face < 0) !== bit ? 1 : 0
-                        const w = Math.max(1.8, step * 0.73 * Math.abs(face))
-                        const h = step * 0.9
-                        c.globalAlpha = feather * Math.pow(1 - phase * phase, 1.45)
-                        c.drawImage(glyphs, digit * 32 * dpi, 0, 32 * dpi, 40 * dpi,
-                                    x - w / 2, y - h / 2, w * dpi, h * dpi)
+                // Inverse of ThemeChime's onset time for bit i. Retain the
+                // canvas between frames and stamp only changed cells.
+                const ms = (sweep.elapsedTime - root.started) * 1000
+                const cells = ranks
+                const front = edges
+                const rows = surface.rows
+                const middle = split
+                const counts = paintedCounts
+                const columns = surface.columns
+                const dpi = surface.dpi
+                c.save()
+                c.scale(1 / dpi, 1 / dpi)
+                for (let phase = 0; phase < delays.length; ++phase) {
+                    const age = ms - delays[phase]
+                    if (age < 0) break
+                    const count = age >= root.durationMs ? cells.length : Math.floor(6 * Math.exp(rate * age))
+                    const previous = counts[phase]
+                    if (count === previous) continue
+                    for (let row = 0; row < rows; ++row) {
+                        const index = (phase * rows + row) * 2
+                        const base = row * columns
+                        const left = previous ? front[index] : middle
+                        const right = previous ? front[index + 1] : middle
+                        let x = left
+                        while (x > 0 && cells[base + x - 1] < count) --x
+                        if (x < left) drawRun(c, row, x, left, phase)
+                        front[index] = x
+                        x = right
+                        while (x < columns && cells[base + x] < count) ++x
+                        if (x > right) drawRun(c, row, right, x, phase)
+                        front[index + 1] = x
                     }
+                    counts[phase] = count
                 }
+                c.restore()
             }
         }
     }
