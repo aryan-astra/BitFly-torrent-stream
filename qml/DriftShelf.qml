@@ -340,8 +340,9 @@ Control {
         QuietButton {
             id: play
             objectName: "driftPlay"
-            text: root.available ? "Play" : "Download"
-            iconName: root.available ? "play" : "download"
+            text: "Play"
+            iconName: "play"
+            Accessible.name: "Play " + root.titleOf(root.currentEntry)
             implicitHeight: root.compact ? 34 : 40
             implicitWidth: 120
             leftPadding: (width - contentItem.implicitWidth) / 2
@@ -425,7 +426,7 @@ Control {
                 IconButton {
                     iconName: "folder"
                     enabled: root.available
-                    hint: "Open download folder"
+                    hint: "Open containing folder"
                     onClicked: { details.close(); root.revealRequested(root.itemId) }
                 }
                 Item { Layout.fillWidth: true }

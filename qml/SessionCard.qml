@@ -214,9 +214,11 @@ Rectangle {
                 enabled: !!root.selectedFile && !!root.session.id && !root.session.vlcRunning
                 onClicked: root.playRequested(root.session.id, root.selectedFile.index)
             }
-            IconButton {
-                iconName: root.isPaused ? "download" : "pause"
-                hint: root.isPaused ? "Resume download" : "Pause download"
+            QuietButton {
+                text: root.isPaused ? "Resume" : "Pause"
+                flat: true
+                leftPadding: 8
+                rightPadding: 8
                 enabled: !!root.session.id && !root.session.vlcRunning
                 onClicked: root.pauseRequested(root.session.id, !root.isPaused)
             }
@@ -238,7 +240,7 @@ Rectangle {
             }
             IconButton {
                 iconName: "folder"
-                hint: "Open download folder"
+                hint: "Open containing folder"
                 onClicked: root.revealRequested(root.session.id)
             }
             IconButton {

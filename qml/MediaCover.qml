@@ -3,7 +3,6 @@ import QtQuick
 Item {
     id: root
     property url source
-    property bool dimmed: false
     property bool animateReveal: false
 
     readonly property bool ready: artwork.status === Image.Ready
@@ -51,7 +50,7 @@ Item {
         visible: root.ready
         scale: root.animateReveal
             ? 1 - (1 - reveal) * Math.max(0, 1 - 72 / Math.max(1, width)) : 1
-        opacity: root.ready ? (root.dimmed ? 0.9 : 1) : 0
+        opacity: root.ready ? 1 : 0
         Behavior on reveal {
             enabled: root.animateReveal
             NumberAnimation { duration: Theme.coverMotion; easing.type: Easing.OutCubic }
