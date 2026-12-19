@@ -7,7 +7,6 @@ import QtQuick.Layouts
 
 Item {
     id: root
-    readonly property alias panelItem: panel
     signal chooseFolder()
     signal choosePlayer()
 
@@ -72,8 +71,8 @@ Item {
         font.family: Theme.fontFamily
         font.pixelSize: 14
         color: Theme.secondary
-        horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.Wrap
+        Accessible.role: Accessible.StaticText
     }
 
     component Section: ScrollView {
@@ -503,143 +502,122 @@ Item {
                 readonly property bool direct: app.updateMode === "velopack"
                 readonly property bool portable: app.updateMode === "portable"
                 readonly property bool hasRelease: direct && app.availableVersion.length > 0
-                readonly property string channel: direct ? "Stable channel" : portable ? "Portable ZIP" : "Microsoft Store"
 
-                Item {
+                RowLayout {
                     Layout.fillWidth: true
-                    implicitHeight: Math.max(updates.availableHeight, release.implicitHeight + 44)
-                    ColumnLayout {
-                        id: release
-                        anchors.centerIn: parent
-                        width: Math.min(parent.width - 44, 408)
-                        spacing: 6
-                        Item {
-                            id: flight
-                            objectName: "updatesFlight"
-                            Layout.alignment: Qt.AlignHCenter
-                            Layout.preferredWidth: 228
-                            Layout.preferredHeight: 58
-                            Layout.bottomMargin: 4
-                            readonly property bool running: visible && !Theme.reducedMotion
-                                && Window.visibility !== Window.Hidden && Window.visibility !== Window.Minimized
-                                && release.y + height > (updates.contentItem as Flickable).contentY
-                            property real phase
-                            NumberAnimation on phase {
-                                running: flight.running
-                                from: 0
-                                to: 1
-                                duration: 5800
-                                loops: Animation.Infinite
-                            }
-                            LaunchReveal {
-                                anchors.centerIn: parent
-                                width: 58
-                                height: 58
-                            }
-                            // Two short trails fan out from the mark, sharing a single clock.
-                            Repeater {
-                                model: 8
-                                delegate: Text {
-                                    required property int index
-                                    readonly property int side: index < 4 ? -1 : 1
-                                    readonly property real t: ((flight.running ? flight.phase : 0)
-                                        + index / 4 + (side < 0 ? 0.09 : 0.17)) % 1
-                                    x: (flight.width - width) / 2 + side * (34 + 74 * t)
-                                    y: (flight.height - height) / 2 + (index % 2 ? 14 : -21) * Math.sin(Math.PI * t)
-                                    opacity: 0.76 * Math.sin(Math.PI * t)
-                                    color: index % 2 ? Theme.dotEnd : Theme.dotStart
-                                    text: "01011010"[index]
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 12
-                                    font.weight: Font.DemiBold
-                                    Accessible.ignored: true
-                                }
-                            }
-                        }
-                        ReleaseText {
-                            text: "BitFly"
-                            font.pixelSize: 24
-                            font.weight: Font.Bold
-                            font.letterSpacing: -0.6
-                            color: Theme.ink
-                        }
-                        ReleaseText {
-                            text: (Qt.application.version ? "Version " + Qt.application.version + "  ·  " : "") + updates.channel
-                            font.weight: Font.DemiBold
-                        }
-                        Divider {
-                            Layout.topMargin: 16
-                            Layout.bottomMargin: 16
-                        }
-                        ReleaseText {
-                            text: updates.direct ? app.updateMessage || "Ready to check for updates"
-                                : updates.portable ? "Update manually" : "Store-managed updates"
-                            font.pixelSize: 17
-                            font.weight: Font.DemiBold
-                            color: Theme.ink
-                        }
-                        ReleaseText {
-                            text: updates.portable ? "Download the latest ZIP and close BitFly. Replace the app folder with the extracted files."
-                                : !updates.direct ? "Open Microsoft Store to check for a newer version."
-                                : updates.hasRelease ? "Installing stops playback and restarts BitFly."
-                                : "BitFly checks at launch. You choose when to download and install."
-                        }
+                    Layout.margins: 20
+                    Layout.topMargin: 16
+                    spacing: 12
+                    ReleaseText {
+                        objectName: "installedVersion"
+                        text: "Version " + Qt.application.version
+                        font.pixelSize: 17
+                        font.weight: Font.DemiBold
+                        color: Theme.ink
+                        Accessible.name: "Installed version " + Qt.application.version
+                    }
+                    ReleaseText {
+                        Layout.fillWidth: false
+                        visible: updates.direct || updates.portable
+                        text: updates.direct ? "Stable channel" : "Portable ZIP"
+                        font.pixelSize: 13
+                        color: Theme.faint
+                    }
+                }
+                Divider {}
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.margins: 20
+                    spacing: 6
+                    ReleaseText {
+                        id: status
+                        objectName: "updateStatus"
+                        text: updates.direct ? app.updateMessage || "Ready to check for updates"
+                            : updates.portable ? "Update manually" : "Microsoft Store manages updates."
+                        font.pixelSize: 16
+                        font.weight: Font.DemiBold
+                        color: Theme.ink
+                        onTextChanged: if (status.visible) Accessible.announce(status.text)
+                    }
+                    ReleaseText {
+                        id: instructions
+                        text: updates.portable ? "Download and extract the latest ZIP.\nClose BitFly, then replace the app folder with the extracted files."
+                            : !updates.direct ? "Open the Store to check for a newer version."
+                            : updates.hasRelease ? "Installing stops playback and restarts BitFly."
+                            : "BitFly checks at launch. You choose when to download and install."
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 6
+                        visible: updates.direct && app.updateBusy && (updates.hasRelease || !Theme.reducedMotion)
+                        spacing: 12
                         ProgressBar {
-                            Layout.topMargin: 8
+                            objectName: "updateProgress"
                             Layout.fillWidth: true
-                            visible: updates.hasRelease && app.updateBusy
+                            indeterminate: !updates.hasRelease
                             value: app.updateProgress
                             palette.dark: Theme.accent
                             palette.midlight: Theme.line
-                            Accessible.name: "Update download progress"
-                        }
-                        RowLayout {
-                            Layout.topMargin: 12
-                            Layout.alignment: Qt.AlignHCenter
-                            visible: updates.direct || updates.portable
-                            spacing: 8
-                            QuietButton {
-                                objectName: "openReleases"
-                                visible: updates.portable
-                                text: "View latest release"
-                                iconName: "external"
-                                highlighted: true
-                                onClicked: Qt.openUrlExternally(app.releaseUrl)
-                            }
-                            QuietButton {
-                                objectName: "checkForUpdates"
-                                visible: updates.direct
-                                text: updates.hasRelease ? "Check again" : "Check for updates"
-                                iconName: "retry"
-                                enabled: !app.updateBusy
-                                highlighted: !updates.hasRelease
-                                onClicked: app.checkUpdates()
-                            }
-                            QuietButton {
-                                objectName: "downloadUpdate"
-                                visible: updates.hasRelease && !app.updateReady
-                                text: app.updateBusy ? "Downloading " + Math.round(app.updateProgress * 100) + "%" : "Download update"
-                                iconName: "download"
-                                enabled: !app.updateBusy
-                                highlighted: true
-                                onClicked: app.downloadUpdate()
-                            }
-                            QuietButton {
-                                objectName: "installUpdate"
-                                visible: updates.direct && app.updateReady
-                                text: "Install and restart"
-                                enabled: !app.updateBusy
-                                highlighted: true
-                                onClicked: app.installUpdate()
-                            }
+                            Accessible.name: indeterminate ? "Checking for updates" : "Update download progress"
                         }
                         ReleaseText {
-                            Layout.topMargin: 9
-                            visible: updates.direct || updates.portable
-                            text: "Direct downloads are unsigned. Windows may flag them."
+                            Layout.fillWidth: false
+                            visible: updates.hasRelease
+                            text: Math.round(app.updateProgress * 100) + "%"
                             font.pixelSize: 13
-                            color: Theme.faint
+                            Accessible.ignored: true
                         }
+                    }
+                    GridLayout {
+                        Layout.topMargin: 12
+                        Layout.alignment: Qt.AlignLeft
+                        visible: updates.direct || updates.portable
+                        columns: updates.availableWidth < 360 ? 1 : 2
+                        columnSpacing: 8
+                        rowSpacing: 8
+                        QuietButton {
+                            objectName: "openReleases"
+                            visible: updates.portable
+                            text: "View latest release"
+                            Accessible.description: "Open the latest BitFly release on GitHub"
+                            iconName: "external"
+                            highlighted: true
+                            onClicked: Qt.openUrlExternally(app.releaseUrl)
+                        }
+                        QuietButton {
+                            objectName: "downloadUpdate"
+                            visible: updates.hasRelease && !app.updateReady
+                            text: "Download update"
+                            iconName: "download"
+                            enabled: !app.updateBusy
+                            highlighted: true
+                            onClicked: app.downloadUpdate()
+                        }
+                        QuietButton {
+                            objectName: "installUpdate"
+                            visible: updates.direct && app.updateReady
+                            text: "Install and restart"
+                            Accessible.description: instructions.text
+                            enabled: !app.updateBusy
+                            highlighted: true
+                            onClicked: app.installUpdate()
+                        }
+                        QuietButton {
+                            objectName: "checkForUpdates"
+                            visible: updates.direct
+                            text: updates.hasRelease ? "Check again" : "Check for updates"
+                            iconName: "retry"
+                            enabled: !app.updateBusy
+                            highlighted: !updates.hasRelease
+                            onClicked: app.checkUpdates()
+                        }
+                    }
+                    ReleaseText {
+                        Layout.topMargin: 8
+                        visible: updates.direct || updates.portable
+                        text: "Windows may flag direct downloads because they’re unsigned."
+                        font.pixelSize: 13
+                        color: Theme.faint
                     }
                 }
             }
