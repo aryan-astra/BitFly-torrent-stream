@@ -38,8 +38,9 @@ Sources: [Jackett API](https://github.com/Jackett/Jackett/wiki/Jackett-API),
 ## Online posters
 
 The development build automatically looks for missing posters when it loads
-saved videos at startup and as new videos appear. It can send a title before
-playback starts. There is no opt-in prompt or off switch. Switching the Library
+saved videos at startup and as new videos appear. BitFly skips entries with
+a local cover or cached poster. It can send a title before playback starts.
+There is no opt-in prompt or off switch. Switching the Library
 to names or frames changes only the display. Version 1.0.4 predates this service.
 
 `PosterService` sends a cleaned title to [FreeAPI.pro](https://freeapi.pro/movies)
@@ -49,7 +50,8 @@ paths, magnets and identifiers. A title can still contain private information.
 See the [privacy notice](../website/privacy.html).
 
 BitFly checks the normalized title, year when known and series hints locally.
-It accepts only HTTPS JPEGs under `m.media-amazon.com/images/M/`, ignores
+For a match it requests the image from Amazon. BitFly accepts only HTTPS
+JPEGs under `m.media-amazon.com/images/M/`, ignores
 playback links and rejects redirects. Requests time out after 15 seconds.
 BitFly can retry a temporary failure once, waiting a minute if rate limited.
 Metadata is limited to 256 KiB and images to 8 MiB. A worker scales portrait
