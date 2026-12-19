@@ -49,6 +49,8 @@ class ThemeChime final : public QObject {
 
     Q_INVOKABLE void stop() {
 #ifdef Q_OS_WIN
+        if (!request)
+            return;
         ++request;
         worker.start([] { PlaySoundW(nullptr, nullptr, 0); });
 #endif
@@ -60,7 +62,7 @@ class ThemeChime final : public QObject {
     QByteArray waves[2];
 
     static QByteArray synthesize(bool dark) {
-        constexpr quint32 rate = 24000, frames = rate * 6 / 5, bytes = frames * 4;
+        constexpr quint32 rate = 24000, frames = rate * 1580 / 1000, bytes = frames * 4;
         QByteArray wave;
         wave.reserve(44 + bytes);
         QDataStream stream(&wave, QIODevice::WriteOnly);
@@ -73,10 +75,10 @@ class ThemeChime final : public QObject {
         stream.writeRawData("data", 4);
         stream << bytes;
 
-        // Short, inharmonic glass taps accelerate and travel from right to left.
+        // Follow the 1.58 s sweep, leaving 200 ms for the last glass tap to decay.
         constexpr double pitches[] = {659.25, 987.77, 830.61, 1318.51, 987.77, 1661.22};
-        constexpr double taps[] = {0,     0.165, 0.304, 0.425, 0.532, 0.628,
-                                   0.715, 0.794, 0.866, 0.932, 0.993};
+        constexpr double taps[] = {0,     0.172, 0.322, 0.459, 0.586, 0.71,
+                                   0.833, 0.959, 1.089, 1.228, 1.38};
         for (quint32 i = 0; i < frames; ++i) {
             double left = 0, right = 0;
             for (int j = 0; j < std::ssize(taps); ++j) {
@@ -88,7 +90,8 @@ class ThemeChime final : public QObject {
                 const double glass =
                     std::sin(phase) + 0.34 * std::sin(phase * 2.71) + 0.13 * std::sin(phase * 4.16);
                 const double gain = j % 2 ? 950 : 2050;
-                const double tap = gain * glass * (1 - std::exp(-1400 * t)) * std::exp(-36 * t);
+                const double attack = 1 - std::exp(-1100 * t);
+                const double tap = gain * glass * attack * std::exp(-30 * t) * (1 - t / 0.2);
                 left += tap * (0.6 + 0.04 * j);
                 right += tap * (1.0 - 0.04 * j);
             }
