@@ -1,16 +1,16 @@
-# Artwork exploration and final direction
+# Archived artwork exploration
 
-Generated with the built-in image generation tool on 2026-10-26.
-These comparison sheets are excluded from runtime packaging. The user rejected
-the proposed replacement logos and retained the original flat B monogram.
-Only interface navigation icons remain 3D. The chosen background combines
-soft cloudscape and paper clouds, with a subsequent request for stronger
-blue midtones and visible cloud contours. Runtime asset: qml/assets/sky-clouds.png.
+These comparison sheets and prompts document the 2026-10-26 design study.
+They stay outside runtime packages. The [current interface](../DESIGN.md)
+draws the B mark, navigation icons and interactive background in Qt Quick.
+The illustrated sidebar and cloud wallpaper have been retired.
 
-Logo: A folded butterfly, B flight arrow, C cloud play, D ribbon loops.
-Background: A morning sky, B cloudscape, C paper clouds, D peach horizon.
+The original release kept the flat B monogram after two rounds of logo
+exploration. Its background combined cloudscape B and paper clouds C with
+stronger blue midtones.
 
-The flat-logo follow-up sheet was also rejected. Original B branding is final.
+See the [logo sheet](logo-options.png), [flat logo follow-up](flat-logo-options.png)
+and [background sheet](background-options.png).
 
 ## Cloud blend prompt
 
