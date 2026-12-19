@@ -40,11 +40,9 @@ class ThemeChime final : public QObject {
 #endif
     }
 
-    Q_INVOKABLE void playBits(bool dark, int count, int durationMs) {
-        if (count <= 0)
-            return;
+    Q_INVOKABLE void playReveal(bool dark, int durationMs) {
         std::lock_guard lock(mutex);
-        pending.wave = {dark, std::min(count, 65536), std::clamp(durationMs, 120, 5000)};
+        pending.wave = {dark, std::clamp(durationMs, 120, 5000) * (rate / 1000)};
         schedule();
     }
 
@@ -68,8 +66,7 @@ class ThemeChime final : public QObject {
     using Samples = std::array<qint16, 2 * block>;
     struct Wave {
         bool dark = false;
-        int count = 0;
-        int durationMs = 0;
+        int frames = 0;
     };
     struct Request {
         Wave wave;
@@ -77,14 +74,13 @@ class ThemeChime final : public QObject {
         bool stopWave = false;
     };
 
-    // Render each short, resonant impact once. The two gallery keys have a
-    // deeper body and a longer decay than the tiny clicks on the bit plane.
-    static auto tap(double hz, bool gallery) {
-        std::vector<float> samples(gallery ? tickFrames : rate * 8 / 1000);
+    // Render each short, resonant gallery key once.
+    static auto tap(double hz) {
+        std::vector<float> samples(tickFrames);
         for (size_t i = 0; i < samples.size(); ++i) {
             const double t = double(i) / rate;
             const double phase = 2 * std::numbers::pi * hz * t;
-            const double decay = t * (gallery ? 58 : 570);
+            const double decay = t * 58;
             const double edge = 0.65 * std::sin(2.73 * phase) * std::exp(-3 * decay);
             const double body = std::sin(phase) + 0.36 * std::sin(0.52 * phase);
             const double fade = std::min({1.0, t * 4500, (samples.size() - i - 1) / 72.0});
@@ -100,12 +96,8 @@ class ThemeChime final : public QObject {
         std::array<Frame, block + tickFrames> mix{};
         int remaining = 0;
         Wave wave;
-        int index = 0, elapsed = 0;
-        double scale = 0;
-        unsigned random = 42;
+        int elapsed = 0;
 
-        // Keep the fractional delay. At the dense end of a large reveal,
-        // several distinct bit flips can happen within one sample interval.
         void add(const std::vector<float>& sound, double offset, float level, float pan) {
             const int begin = int(offset);
             const float fraction = float(offset - begin);
@@ -119,46 +111,39 @@ class ThemeChime final : public QObject {
             remaining = std::max(remaining, begin + int(sound.size()));
         }
 
-        void bits() {
-            static const std::array clicks{tap(1190, false), tap(1440, false), tap(1720, false),
-                                           tap(2060, false), tap(2380, false), tap(2790, false)};
-            // Invert ThemeReveal's 6 * pow(count / 6, progress). Stagger the
-            // six seeds across 10 ms so each has its own attack.
-            while (index < wave.count) {
-                const double time =
-                    index < 6 ? index * std::min(rate * 0.002, scale * std::log(7.0 / 6) / 6)
-                              : scale * std::log((index + 1) / 6.0);
-                const double offset = time - elapsed;
-                if (offset >= block)
-                    break;
-                // Vary pitch, position and polarity to keep overlapping clicks
-                // independent. Compensate for the local number of active tails.
-                random = random * 1664525u + 1013904223u;
-                const int tone = (random >> 16) % 4 + (wave.dark ? 0 : 2);
-                const float pan = float((random >> 8) & 255) * 0.003f - 0.38f;
-                const double overlap =
-                    index < 6 ? 2 : std::max(1.0, (index + 1) * rate * 0.008 / scale);
-                const float gain = float(0.245 / std::sqrt(overlap));
-                add(clicks[tone], offset, random >> 31 ? gain : -gain, pan);
-                ++index;
+        // A quiet, continuous pitch glide with a soft attack and release.
+        // Fade a reversal over the next 10 ms to avoid a click at the cut.
+        void reveal(bool interrupted) {
+            const double start = wave.dark ? 330 : 392;
+            const double end = wave.dark ? 220 : 523;
+            for (int i = 0; i < block && elapsed < wave.frames; ++i, ++elapsed) {
+                const double t = double(elapsed) / wave.frames;
+                const double phase =
+                    2 * std::numbers::pi * elapsed / rate * (start + (end - start) * t / 2);
+                const double envelope = std::sin(std::numbers::pi * t);
+                const double fade = interrupted ? 1 - double(i + 1) / block : 1;
+                const float tone = float(0.053 * fade * envelope * envelope *
+                                         (std::sin(phase) + 0.28 * std::sin(1.5 * phase)));
+                mix[i].left += tone;
+                mix[i].right += tone;
             }
-            elapsed += block;
+            if (interrupted)
+                elapsed = wave.frames;
         }
 
         bool render(const Request& request, Samples& pcm) {
-            if (request.stopWave)
-                index = wave.count;
-            if (request.wave.count) {
+            if (request.wave.frames) {
+                if (elapsed < wave.frames)
+                    reveal(true);
                 wave = request.wave;
-                elapsed = index = 0;
-                scale = wave.durationMs * (rate / 1000.0) / std::log(std::max(7, wave.count) / 6.0);
+                elapsed = 0;
             }
-            if (index == wave.count && !remaining && request.steps.empty())
+            if (elapsed == wave.frames && !remaining && request.steps.empty())
                 return false;
-            if (index < wave.count)
-                bits();
+            if (elapsed < wave.frames)
+                reveal(request.stopWave && !request.wave.frames);
             if (!request.steps.empty()) {
-                static const std::array keys{tap(720, true), tap(950, true)};
+                static const std::array keys{tap(720), tap(950)};
                 const auto spacing = double(block) / request.steps.size();
                 const float level = float(0.46 / std::sqrt(request.steps.size()));
                 for (size_t i = 0; i < request.steps.size(); ++i) {
@@ -207,7 +192,7 @@ class ThemeChime final : public QObject {
             if (result != MMSYSERR_NOERROR) {
                 pending = {};
                 qWarning("BitFly audio output failed (WinMM %u)", unsigned(result));
-            } else if (pending.wave.count || !pending.steps.empty()) {
+            } else if (pending.wave.frames || !pending.steps.empty()) {
                 // A request can arrive while the previous stream closes.
                 schedule();
             }
