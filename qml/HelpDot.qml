@@ -12,9 +12,10 @@ ToolButton {
     Accessible.name: "Help"
     Accessible.description: root.hint
     onClicked: if (!tip.visible) tip.open()
-    Keys.onEscapePressed: event => {
-        event.accepted = tip.visible
-        if (tip.visible) tip.close()
+    Shortcut {
+        sequence: "Esc"
+        enabled: tip.visible
+        onActivated: tip.close()
     }
 
     background: Item {
@@ -40,7 +41,7 @@ ToolButton {
     ToolTip {
         id: tip
         objectName: "helpTooltip"
-        visible: root.visible && (root.hovered || root.activeFocus)
+        visible: root.visible && (root.hovered || root.visualFocus)
         text: root.hint
         delay: root.activeFocus ? 0 : 350
         timeout: -1
