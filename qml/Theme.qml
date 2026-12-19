@@ -30,8 +30,6 @@ QtObject {
     readonly property color danger: accent
     readonly property color dangerWash: dark ? "#373737" : "#e5e5e5"
     readonly property color success: ink
-    readonly property color dotStart: ink
-    readonly property color dotEnd: faint
     readonly property color panel: glass ? Qt.alpha(surface, dark ? 0.9 : 0.86) : surface
     readonly property color edge: line
     readonly property int radius: 12

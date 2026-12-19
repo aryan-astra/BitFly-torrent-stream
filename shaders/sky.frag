@@ -5,8 +5,6 @@ layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
     vec4 baseColor;
-    vec4 startColor;
-    vec4 endColor;
     vec2 extent;
     vec2 gaze;
     float emphasis;
@@ -22,83 +20,101 @@ float randomCell(vec2 cell) {
     return fract((h.x+h.y)*h.z);
 }
 
-// An outlined zero or a one with a short terminal. The footprint stays
-// upright and constant even as the spacing between the paths narrows.
-float digit(vec2 q, float bit) {
-    vec2 edge = abs(q) - vec2(.75,2.25);
-    float oval = abs(length(max(edge,0.)) + min(max(edge.x,edge.y),0.) - 1.1);
-    float stem = max(abs(q.x-.3),abs(q.y)-3.);
-    float lead = max(abs(q.x+q.y+2.6)*.7,max(abs(q.x+.45)-.72,abs(q.y+2.1)-.95));
-    float foot = max(abs(q.x)-1.4,abs(q.y-3.));
-    float shape = mix(oval,min(stem,min(lead,foot)),bit);
-    return 1.-smoothstep(.17,.97,shape);
+// A narrow, rounded 0 and a flagged 1. Both share a seven-pixel cap height.
+float digit(vec2 p, float bit) {
+    float oval = abs(length(vec2(p.x,p.y*.64))-1.98);
+    float stem = max(abs(p.x-.32),abs(p.y)-3.);
+    float flag = max(abs(p.x+p.y+2.72)*.707,max(abs(p.x+.47)-.8,abs(p.y+2.22)-.77));
+    float foot = max(abs(p.x)-1.48,abs(p.y-3.));
+    return 1.-smoothstep(.12,1.,mix(oval,min(stem,min(flag,foot)),bit));
+}
+
+// Different speeds per line, with stable character identity as it travels.
+// Trace one nearest strand per pixel regardless of the size of the window.
+float inputField(float x, float y, float s, float t) {
+    float rows = clamp(floor(extent.y/36.),12.,30.);
+    float spread = smoothstep(.06,1.15,s);
+    float pitch = mix(1.2,.425*extent.y/rows,spread);
+    float centre = (.5*extent.y-axisY)*s*s
+                 - extent.y*.031*sin(6.*s+t*.26)*s;
+    float q = (y-centre)/pitch;
+    float lane = floor(q+.5);
+    float v = abs(lane)/rows;
+    float a = randomCell(vec2(lane,21.));
+    float distance = y-centre-lane*pitch;
+    float track = (x - t*(17.+19.*a))/14.+a*97.;
+    float n = randomCell(vec2(floor(track),lane));
+    float intensity = .56+.44*cos(track*.23+lane*1.74);
+    float visible = (1.-smoothstep(.74,1.08,v))*(.65+.35*a);
+    float show = smoothstep(8.,12.,pitch);
+    // Sample the baseline at the centre of the glyph, keeping it upright
+    // even where the path slopes steeply towards the centre.
+    float face = 0.;
+    if (show > 0. && visible > 0.) {
+        float dx = (fract(track)-.5)*14.;
+        float sx = s+dx*2./extent.x;
+        float py = mix(1.2,.425*extent.y/rows,smoothstep(.06,1.15,sx));
+        float lineY = (.5*extent.y-axisY)*sx*sx
+                    - extent.y*.031*sin(6.*sx+t*.26)*sx + lane*py;
+        face = digit(vec2(dx,y-lineY),step(.5,n));
+    }
+    float packet = (.19+.63*n)*(.58+.42*intensity);
+    // The digits dissipate into the fine lines, leaving space around the mark.
+    float line = 1.-smoothstep(.0,1.,abs(distance));
+    float stroke = (.12+.28*intensity)*line*(1.-smoothstep(3.,12.,pitch));
+    return visible*(face*show*packet+stroke);
+}
+
+// A twist in a bundle of fine, translucent fibres. Sampling one curve for
+// each face of the twist avoids a loop over every strand.
+float film(float y, float a, float b, float count, float travel) {
+    float width = max(abs(b-a),1.);
+    float v = abs(y-.5*(a+b))/width;
+    float across = (y-a)/(b>=a ? width : -width);
+    float edge = abs(y-a);
+    float pitch = width/count;
+    float f = abs(fract(across*count+.5)-.5)*pitch;
+    float fade = 1.-smoothstep(.47,.51,v);
+    float ridge = exp(-edge*.42);
+    float line = (1.-smoothstep(.0,1.1,f))*smoothstep(1.5,4.,pitch);
+    float pulse = .65+.35*sin(travel+across*6.);
+    float veil = exp(-max(0.,across)*3.);
+    return fade*(.075+.16*veil+line*(.15+.38*veil))*pulse
+         + ridge*.52 + .073*exp(-edge*.06);
 }
 
 void main() {
     vec2 uv = qt_TexCoord0;
     vec2 p = uv*extent-vec2(extent.x*.5,axisY);
-    float side = abs(uv.x-.5)*2.;
-    float t = clockTime;
-    vec2 fromMouse = (uv-gaze)*extent;
-    float mouse = proximity*exp(-dot(fromMouse,fromMouse)/40000.);
-    float deflection = smoothstep(25.,180.,abs(p.x));
-    float dy = deflection*(fromMouse.y*.25*mouse+proximity*(gaze.y-.5)*20.);
-    float y = p.y - dy;
-    vec3 tone = mix(startColor.rgb,endColor.rgb,uv.x);
     vec3 base = baseColor.rgb;
-    float halo = exp(-abs(y)*.006) * (.043+.079*emphasis) * side;
-    base = mix(base,tone,halo+.023*mouse);
-    if (emphasis <= .001 || abs(y)>extent.y*.47) {
+    if (emphasis <= .001) {
         fragColor = vec4(base,1.)*qt_Opacity;
         return;
     }
-
-    vec3 col = base;
-    float scale = clamp(extent.y/720.,.74,1.38);
+    float s = abs(uv.x-.5)*2.;
+    float t = clockTime;
+    vec2 delta = (uv-gaze)*extent;
+    float focus = proximity*exp(-dot(delta,delta)/32000.);
+    float y = p.y-smoothstep(28.,180.,abs(p.x))*
+        (delta.y*.29*focus+proximity*(gaze.y-.5)*18.);
+    float h = extent.y;
+    float value;
     if (p.x < 0.) {
-        // Fifteen curved paths meet at the original mark. The nearest lane
-        // is determined analytically, so there is no per-pixel lane loop.
-        float focus = smoothstep(.0,1.1,side);
-        float gap = (3.6 + 22.*focus)*scale;
-        float sway = side*scale*(23.*sin(side*5.7+t*.46)+9.*cos(side*9.-t*.53));
-        float row = floor((y-sway)/gap+.5);
-        float offset = y-sway-row*gap;
-        float speed = 28.+randomCell(vec2(row,3.))*34.;
-        float track = (p.x-t*speed)/12.+row*.71;
-        float n = randomCell(vec2(floor(track),row));
-        vec2 q = vec2((fract(track)-.5)*12.,offset);
-        float amount = (1.-smoothstep(4.8,8.1,abs(row)))*smoothstep(3.,9.,gap);
-        float band = 1.-smoothstep(.01,1.4,abs(offset));
-        float bit = digit(q,step(.52,n));
-        float wave = .5+.5*cos(track*.35-row*1.37);
-        vec3 warm = mix(startColor.rgb,endColor.rgb,.5+.46*sin(row*2.14));
-        vec3 white = mix(vec3(1.),vec3(.99,1.,.93),night);
-        vec3 ink = mix(warm,white,night*(.28+.66*wave));
-        float path = (.095+.19*wave)*band+.14*exp(-abs(offset)*.55);
-        float weight = (1.-smoothstep(5.3,7.6,abs(row)));
-        col = mix(col,warm,weight*path*(1.-.72*amount));
-        col = mix(col,ink,amount*bit*(.40+.35*n+.24*wave));
-        col = mix(col,white,.32*weight*band*(1.-amount));
+        value = inputField(p.x,y,s,t);
     } else {
-        // A single luminous core with fine, moving filaments in its edges.
-        float bend = side*scale*(13.*sin(side*5.4-t*.65)+10.*sin(side*2.+t*.51));
-        float radius = (7.5+5.0*side+1.45*sin(side*7.-t*1.1))*scale;
-        float distanceToAxis = (y-bend)/radius;
-        float d = abs(distanceToAxis);
-        float filament = .5+.5*sin(d*19.+side*18.-t*3.5+2.*sin(side*9.-t));
-        float pulse = .5+.5*cos(24.*side-t*4.+distanceToAxis*3.);
-        vec3 gold = mix(vec3(.83,.49,.08),vec3(1.,.72,.27),night);
-        vec3 leaf = mix(vec3(.32,.56,.12),vec3(.69,.93,.53),night);
-        vec3 edge = mix(gold,leaf,smoothstep(-1.2,1.2,distanceToAxis+.55*sin(side*7.-t*.43)));
-        float haze = exp(-d*.5)*(.46+.15*night);
-        col = mix(col,edge,haze);
-        float streak = exp(-abs(d-1.)*3.)*(.35+.24*filament+.17*pulse);
-        col = mix(col,edge,streak);
-        float core = 1.-smoothstep(.48+.11*filament,1.05,d);
-        col = mix(col,vec3(1.,1.,.985),core);
-        col += vec3(.18,.14,.08)*exp(-abs(d-1.15)*7.)*filament;
+        float k = s*h;
+        float bend = .022*sin(t*.34+s*3.);
+        float a = k*(.140*sin(5.25*s-.42)+bend);
+        float b = k*(.149*sin(5.25*s+2.2)+bend);
+        float c = k*(.188*sin(4.7*s+3.44)-bend*.68);
+        value = .79*film(y,a,b,25.,s*7.-t*.55)
+              + .64*film(y,b,c,21.,s*8.-t*.48)
+              + .45*film(y,c,a,32.,s*5.-t*.73);
+        value *= .97-.3*s;
     }
-    float centre = exp(-length(p)*.018);
-    col = mix(col,vec3(1.,.9,.57),centre*.35);
-    fragColor = vec4(mix(base,col,emphasis),1.)*qt_Opacity;
+    float top = smoothstep(54.,116.,uv.y*h);
+    float bottom = smoothstep(22.,100.,(1.-uv.y)*h);
+    float density = clamp(value*(.91+.37*focus)*top*bottom,0.,.95);
+    vec3 ink = vec3(night);
+    fragColor = vec4(mix(base,ink,density*emphasis),1.)*qt_Opacity;
 }

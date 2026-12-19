@@ -20,104 +20,80 @@ Item {
     Behavior on strength { NumberAnimation { duration: Theme.motion; easing.type: Easing.InOutCubic } }
     Accessible.ignored: true
 
-    // The software path draws only a narrow strip, and never allocates an
-    // item per digit. Inactive and reduced-motion windows keep a still frame.
+    // Bake the CPU fallback once and only redraw it for a change of theme,
+    // geometry or pointer position. There is no software idle animation loop.
     Loader {
-        anchors.verticalCenter: parent.top
-        anchors.verticalCenterOffset: field.beamY
-        width: parent.width
-        height: Math.min(524, parent.height * .68)
+        anchors.fill: parent
         opacity: field.strength
         active: field.strength > 0 && (field.lightMode || (!!sky.item && (sky.item as ShaderEffect).status === ShaderEffect.Error))
         sourceComponent: Canvas {
             id: stream
-            readonly property bool night: Theme.dark
-            readonly property real bend: (field.vertical - .5) * 50 * field.influence
-            property real time: 0
-            property double previousFrame: 0
-            onNightChanged: requestPaint()
-            onBendChanged: if (!field.animating) requestPaint()
+            readonly property color ink: Theme.ink
+            readonly property real bend: (field.vertical - .5) * 30 * field.influence
+            readonly property real axis: field.beamY
+            onInkChanged: requestPaint()
+            onAxisChanged: requestPaint()
             onWidthChanged: requestPaint()
             onHeightChanged: requestPaint()
+            onBendChanged: if (!refresh.running) refresh.start()
             Timer {
-                interval: 55
-                running: field.animating
-                repeat: true
-                onRunningChanged: stream.previousFrame = Date.now()
-                onTriggered: {
-                    const now = Date.now()
-                    stream.time += Math.max(0, Math.min(.11, (now - stream.previousFrame) / 1000))
-                    stream.previousFrame = now
-                    stream.requestPaint()
-                }
+                id: refresh
+                interval: 45
+                onTriggered: stream.requestPaint()
             }
             onPaint: {
                 const c = getContext("2d")
                 const mid = width / 2
-                const axis = height / 2
-                const flow = time
-                const scale = Math.min(1.25, field.height / 720)
+                const rows = Math.min(30, Math.max(12, Math.floor(height / 36)))
+                const step = Math.max(14, mid / 60)
                 c.clearRect(0, 0, width, height)
-                const spacing = Math.max(13, mid / 64)
-                const wires = c.createLinearGradient(mid * .48, axis, mid, axis)
-                wires.addColorStop(0, "transparent")
-                wires.addColorStop(1, Theme.dotStart)
-                c.strokeStyle = wires
-                c.lineWidth = .8
                 c.font = "10px Consolas"
-                for (let lane = -7; lane <= 7; ++lane) {
-                    const speed = 32 + (lane + 7) * 11 % 31
-                    const phase = flow * speed
-                    const spread = Math.abs(lane) / 8
-                    // Let each thread take over from the digits as they converge.
-                    c.globalAlpha = .66 - .38 * spread
+                c.strokeStyle = ink
+                c.fillStyle = ink
+                c.lineWidth = .8
+                for (let lane = -rows; lane <= rows; ++lane) {
+                    const seed = Math.abs(Math.sin(lane * 23.7 + 1.4))
+                    const edge = 1 - Math.pow(Math.abs(lane / (rows + 1)), 3)
                     c.beginPath()
-                    for (let sample = 0; sample <= 16; ++sample) {
-                        const side = .52 * sample / 16
-                        const step = side / 1.1
-                        const gap = (3.6 + 22 * step * step * (3 - 2 * step)) * scale
-                        const shift = side * (23 * Math.sin(side * 5.7 + flow * .46) + stream.bend)
-                        const y = axis + shift + lane * gap
-                        if (!sample)
-                            c.moveTo(mid, y)
-                        else
-                            c.lineTo(mid * (1 - side), y)
+                    c.moveTo(mid, axis + lane * 1.2)
+                    for (let i = 0; i < 61; ++i) {
+                        const x = (i + seed) * step
+                        if (x >= mid) break
+                        const s = x / mid
+                        const t = Math.max(0, (s - .06) / 1.09)
+                        const pitch = 1.2 + (.425 * height / rows - 1.2) * t * t * (3 - 2 * t)
+                        const y = axis + lane * pitch + (.5 * height - axis) * s * s
+                                  - height * .031 * Math.sin(6 * s) * s + s * bend
+                        if (pitch < 9) c.lineTo(mid - x, y)
+                        const fade = Math.min(1, (pitch - 8) / 4, (y - 60) / 55, (height - 25 - y) / 75)
+                        if (fade <= 0) continue
+                        const n = Math.sin(97 * i + 42 * lane)
+                        c.globalAlpha = fade * edge * (.41 + .15 * n) * (.61 + .39 * seed)
+                        c.fillText(n < 0 ? "0" : "1", mid - x - 3, y + 3)
                     }
-                    c.stroke()
-                    for (let x = phase % spacing; x < mid - 26; x += spacing) {
-                        const side = 1 - x / mid
-                        const step = Math.min(1, side / 1.1)
-                        const gap = (3.6 + 22 * step * step * (3 - 2 * step)) * scale
-                        const shift = side * (23 * Math.sin(side * 5.7 + flow * .46) + stream.bend)
-                        const y = axis + shift + lane * gap
-                        if (gap <= 5 || y < 0 || y > height)
-                            continue
-                        const fade = Math.min(1, (gap - 5) / 4, y / 40, (height - y) / 40)
-                        const index = Math.round((x - phase) / spacing)
-                        const energy = .5 + .5 * Math.sin(index * .45 + lane * 1.6)
-                        c.globalAlpha = (.45 + .49 * energy) * (1 - .86 * spread * spread) * fade
-                        c.fillStyle = stream.night && energy > .54 ? "#fffdf3"
-                            : lane % 2 === 0 ? Theme.dotStart : Theme.dotEnd
-                        c.fillText(Math.sin(index * 92 + lane * 5) > 0 ? "1" : "0", x, y + 3)
-                    }
-                }
-                c.beginPath()
-                c.moveTo(mid, axis)
-                c.bezierCurveTo(mid * 1.36, axis, mid * 1.74, axis + stream.bend + 23 * Math.sin(flow*.57),
-                                width + 12, axis + stream.bend)
-                const tint = c.createLinearGradient(mid, axis, width, axis)
-                tint.addColorStop(0, Theme.dotStart)
-                tint.addColorStop(1, Theme.dotEnd)
-                c.strokeStyle = tint
-                for (let thickness = 100; thickness >= 16; thickness -= 6) {
-                    c.globalAlpha = .008 + .17 * Math.exp(-(thickness - 16) * .055)
-                    c.lineWidth = thickness * scale
+                    c.globalAlpha = (.06 + .18 * seed) * edge
                     c.stroke()
                 }
-                c.globalAlpha = .98
-                c.lineWidth = 12 * scale
-                c.strokeStyle = "#fffefa"
-                c.stroke()
+                // Subdivide the same three edges as the GPU ribbon. A small
+                // number of fine strokes keeps the fold visible at low DPI.
+                for (let face = 0; face < 3; ++face) {
+                    for (let j = 0; j < 24; ++j) {
+                        const v = j / 24
+                        c.beginPath()
+                        c.moveTo(mid, axis)
+                        for (let i = 1; i <= 56; ++i) {
+                            const s = i / 56
+                            const a = .14 * Math.sin(5.25 * s - .42)
+                            const b = .149 * Math.sin(5.25 * s + 2.2)
+                            const d = .188 * Math.sin(4.7 * s + 3.44)
+                            const start = face === 0 ? a : face === 1 ? b : d
+                            const end = face === 0 ? b : face === 1 ? d : a
+                            c.lineTo(mid * (1 + s), axis + s * (height * (start + (end - start) * v) + bend))
+                        }
+                        c.globalAlpha = (.055 + .31 * Math.exp(-v * 5)) * (1 - .19 * face)
+                        c.stroke()
+                    }
+                }
             }
         }
     }
@@ -128,8 +104,6 @@ Item {
         sourceComponent: ShaderEffect {
             id: signalField
             property color baseColor: Theme.window
-            property color startColor: Theme.dotStart
-            property color endColor: Theme.dotEnd
             property point extent: Qt.point(width, height)
             property point gaze: Qt.point(field.horizontal, field.vertical)
             property real emphasis: field.strength
