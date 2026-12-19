@@ -26,7 +26,7 @@ void main() {
     float drop = max(length(cap-vec2(0.,3.))-radius,0.);
     float shadow = (.099+.09*night)*exp(-drop*.27)
                  * (1.-smoothstep(8.,11.,-distanceToEdge));
-    vec4 color = vec4(vec3(.050,.067,.043)*shadow,shadow);
+    vec4 color = vec4(vec3(0.)*shadow,shadow);
     if (coverage > 0.) {
         vec2 uv = region.xy + (px / extent + .5) * region.zw;
         vec2 d = region.zw / extent * (3.5 + 4.0 * frosting);

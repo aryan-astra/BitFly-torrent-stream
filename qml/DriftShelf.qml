@@ -156,8 +156,8 @@ Control {
                         const ctx = getContext("2d")
                         ctx.shadowBlur = 5
                         ctx.shadowOffsetY = 2
-                        ctx.shadowColor = "#131610"
-                        ctx.fillStyle = "#131610"
+                        ctx.shadowColor = "#101010"
+                        ctx.fillStyle = "#101010"
                         ctx.beginPath()
                         ctx.roundedRect(9, 9, 62, height - 18, 4, 4)
                         ctx.fill()
@@ -176,7 +176,7 @@ Control {
                 Rectangle {
                     anchors.fill: parent
                     radius: cover.currentCornerRadius
-                    color: Qt.rgba(0.04, 0.05, 0.03, Math.min(0.22, card.depth * 0.095))
+                    color: Qt.rgba(0.04, 0.04, 0.04, Math.min(0.22, card.depth * 0.095))
                     border.color: root.visualFocus && card.emphasis > 0.95 ? Theme.accent : "#20ffffff"
                     border.width: root.visualFocus && card.emphasis > 0.95 ? 2 : 1
                 }
