@@ -25,23 +25,31 @@ class PosterService final : public QObject {
     void enqueue(const QString& id, const PosterQuery& query);
     void cancel(const QString& id);
     void clear();
+    void resetResults();
+    bool busy() const;
+    QString status() const;
 
   signals:
     void ready(QString id, QByteArray jpeg);
+    void statusChanged();
 
   private:
     struct Job {
         PosterQuery query;
         QSet<QString> ids;
+        bool retried = false;
+        QUrl retryImage;
     };
     void next();
     void fetch(const QUrl& url, bool image);
-    void finish(const QByteArray& jpeg = {});
+    void finish(const QByteArray& jpeg = {}, bool error = false);
     void abort();
     QNetworkAccessManager& m_network;
     QNetworkReply* m_reply = nullptr;
     QList<Job> m_pending;
     Job m_active;
+    QSet<QString> m_checked;
+    int m_matched = 0, m_missing = 0, m_failed = 0;
     QTimer m_delay;
     QThreadPool m_decoder;
     bool m_decoding = false;

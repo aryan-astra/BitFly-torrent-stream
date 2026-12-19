@@ -21,8 +21,9 @@ const QByteArray catalog = "{\"success\":true,\"results\":["
 
 class Reply final : public QNetworkReply {
   public:
-    Reply(QByteArray bytes, QObject* parent) : QNetworkReply(parent), m_data(std::move(bytes)) {
-        setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 200);
+    Reply(QByteArray bytes, int status, QObject* parent)
+        : QNetworkReply(parent), m_data(std::move(bytes)) {
+        setAttribute(QNetworkRequest::HttpStatusCodeAttribute, status);
         open(ReadOnly);
         QTimer::singleShot(0, this, [this] {
             if (!isFinished())
@@ -58,9 +59,11 @@ class Network final : public QNetworkAccessManager {
   public:
     QList<QNetworkRequest> requests;
     QList<QByteArray> responses;
+    QList<int> statuses;
     QNetworkReply* createRequest(Operation, const QNetworkRequest& request, QIODevice*) override {
         requests.append(request);
-        return new Reply(responses.isEmpty() ? QByteArray{} : responses.takeFirst(), this);
+        return new Reply(responses.isEmpty() ? QByteArray{} : responses.takeFirst(),
+                         statuses.isEmpty() ? 200 : statuses.takeFirst(), this);
     }
 };
 } // namespace
@@ -83,6 +86,14 @@ class PosterTests final : public QObject {
         QCOMPARE(posterQuery("Wall-E.2008.mp4").title, "Wall E");
         QCOMPARE(posterQuery("Dune [Source] WEBRip").title, "Dune");
         QVERIFY(posterQuery("The Wire Season 1").series);
+        QCOMPARE(posterQuery("www.example.org - Panchayat S02 Hindi 1080p").title, "Panchayat");
+        QCOMPARE(posterQuery("[Group] Dhurandhar Hindi (2025) [Source.com]").title, "Dhurandhar");
+        QCOMPARE(posterQuery("Dune.2021.1080p.[site.com].mkv").title, "Dune");
+        QCOMPARE(posterQuery("The Family Man COMPLETE Season 2 Hindi WEB-DL").title,
+                 "The Family Man");
+        QCOMPARE(posterQuery("The English Patient (1996) BluRay").title, "The English Patient");
+        QCOMPARE(posterQuery("KGF Chapter 1 - Kannada WEBRip").title, "KGF Chapter 1");
+        QCOMPARE(posterQuery("Hindi Medium 2017").title, "Hindi Medium");
     }
     void skipsNonTitlesAndIdentifiers() {
         for (const auto* name :
@@ -98,6 +109,15 @@ class PosterTests final : public QObject {
         QCOMPARE(matchPoster(posterQuery("Dune S01E01"), catalog).fileName(), "series.jpg");
         QVERIFY(matchPoster(posterQuery("Dune 2024"), catalog).isEmpty());
         QVERIFY(matchPoster(posterQuery("Dune S01E01"), "{}").isEmpty());
+        QCOMPARE(matchPoster(posterQuery("Dune S02 2001"), catalog).fileName(), "series.jpg");
+        const auto subtitled =
+            QByteArray(catalog).replace("\"Dune\"", "\"Demon Slayer: Kimetsu no Yaiba\"");
+        QCOMPARE(matchPoster(posterQuery("Demon Slayer S01"), subtitled).fileName(), "series.jpg");
+        const auto punctuated = QByteArray(catalog).replace("\"Dune\"", "\"K.G.F: Chapter 1\"");
+        QCOMPARE(matchPoster(posterQuery("KGF Chapter 1 1984"), punctuated).fileName(), "old.jpg");
+        const auto large =
+            QByteArray(catalog).replace("old.jpg\"", "old._V1_.jpg\",\"posterWidth\":2000");
+        QCOMPARE(matchPoster(posterQuery("Dune 1984"), large).fileName(), "old._V1_UX720_.jpg");
     }
     void refusesUntrustedImageLocations() {
         for (const auto* url : {"http://m.media-amazon.com/images/M/A.jpg",
@@ -125,7 +145,11 @@ class PosterTests final : public QObject {
         posters.enqueue("second", query);
         posters.enqueue("removed", query);
         posters.cancel("removed");
+        QVERIFY(posters.busy());
+        QVERIFY(posters.status().contains("1 of 1"));
         QTRY_COMPARE(ready.size(), 2);
+        QVERIFY(!posters.busy());
+        QCOMPARE(posters.status(), "1 matched");
         QCOMPARE(network.requests.size(), 2);
         QCOMPARE(network.requests.first().url(), QUrl("https://freeapi.pro/api/msearch?q=Dune"));
         QCOMPARE(network.requests.last().url().fileName(), "old.jpg");
@@ -136,6 +160,33 @@ class PosterTests final : public QObject {
             QVERIFY(args.first() != "removed");
             QCOMPARE(QImage::fromData(args.last().toByteArray()).size(), QSize(720, 1080));
         }
+    }
+    void retriesTransientErrorsOnceAndAllowsManualRescan() {
+        Network network;
+        network.statuses = {503, 503, 404};
+        PosterService posters(network);
+        const auto query = posterQuery("Dune 1984");
+        posters.enqueue("test", query);
+        QTRY_VERIFY_WITH_TIMEOUT(!posters.busy(), 5000);
+        QCOMPARE(network.requests.size(), 2);
+        QVERIFY(posters.status().contains("unavailable"));
+        posters.enqueue("test", query);
+        QVERIFY(!posters.busy());
+        posters.resetResults();
+        posters.enqueue("test", query);
+        QTRY_VERIFY(!posters.busy());
+        QCOMPARE(network.requests.size(), 3);
+        QCOMPARE(posters.status(), "1 not found");
+    }
+    void neverDropsLongLibraries() {
+        Network network;
+        PosterService posters(network);
+        for (int i = 0; i < 520; ++i)
+            posters.enqueue(QString::number(i), posterQuery("Film " + QString::number(i)));
+        QCOMPARE(network.requests.size(), 1);
+        QVERIFY(posters.status().contains("1 of 520"));
+        posters.clear();
+        QVERIFY(!posters.busy());
     }
     void disablingStopsPendingAndActiveWork() {
         Network network;
