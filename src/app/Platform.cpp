@@ -1,10 +1,12 @@
 #include "Platform.h"
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QSettings>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
+#include <shobjidl.h>
 #include <wincrypt.h>
 #endif
 namespace bitfly {
@@ -16,22 +18,145 @@ bool prefersReducedMotion() {
 #endif
     return false;
 }
+static bool localPlayerPath(const QString& path) {
+    if (!path.endsWith(".exe", Qt::CaseInsensitive) || path.contains(QChar::Null))
+        return false;
+#ifdef Q_OS_WIN
+    // Reject UNC/device paths, alternate streams and mapped shares before probing the file.
+    static const QRegularExpression drivePath(R"(^[A-Za-z]:/[^:"<>|?*]+$)");
+    if (!drivePath.match(path).hasMatch())
+        return false;
+    const auto drive = GetDriveTypeW(QDir::toNativeSeparators(path.left(3)).toStdWString().c_str());
+    if (drive != DRIVE_FIXED && drive != DRIVE_REMOVABLE && drive != DRIVE_RAMDISK &&
+        drive != DRIVE_CDROM)
+        return false;
+#else
+    if (!QDir::isAbsolutePath(path) || path.startsWith("//"))
+        return false;
+#endif
+    static const QStringList nonPlayers = {"bitfly.exe",
+                                           "cmd.exe",
+                                           "powershell.exe",
+                                           "powershell_ise.exe",
+                                           "pwsh.exe",
+                                           "wscript.exe",
+                                           "cscript.exe",
+                                           "mshta.exe",
+                                           "rundll32.exe",
+                                           "regsvr32.exe",
+                                           "msiexec.exe",
+                                           "explorer.exe",
+                                           "wsl.exe",
+                                           "bash.exe",
+                                           "sh.exe",
+                                           "wt.exe",
+                                           "windowsterminal.exe",
+                                           "python.exe",
+                                           "pythonw.exe",
+                                           "node.exe"};
+    return !nonPlayers.contains(QFileInfo(path).fileName(), Qt::CaseInsensitive);
+}
 bool validPlayer(const QString& path) {
-    const QFileInfo file(path);
-    const QStringList supported = {"vlc.exe",      "mpv.exe",    "mpc-hc.exe",
-                                   "mpc-hc64.exe", "mpc-be.exe", "mpc-be64.exe"};
-    return file.isAbsolute() && file.isFile() &&
-           supported.contains(file.fileName(), Qt::CaseInsensitive);
+    const QString normalized = QDir::fromNativeSeparators(path);
+    if (!localPlayerPath(normalized))
+        return false;
+    const QFileInfo file(normalized);
+    if (!file.isFile())
+        return false;
+    const QString target = file.canonicalFilePath();
+    if ((target != normalized && !localPlayerPath(target)) ||
+        target.compare(QCoreApplication::applicationFilePath(), Qt::CaseInsensitive) == 0)
+        return false;
+#ifdef Q_OS_WIN
+    // Some desktop players use the console subsystem, so accept both kinds of Windows EXE.
+    DWORD type = 0;
+    const auto native = QDir::toNativeSeparators(target).toStdWString();
+    return GetBinaryTypeW(native.c_str(), &type) &&
+           (type == SCS_32BIT_BINARY || type == SCS_64BIT_BINARY);
+#else
+    return file.isExecutable();
+#endif
+}
+#ifdef Q_OS_WIN
+static QStringList registeredVideoPlayers() {
+    QStringList paths;
+    const HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    IEnumAssocHandlers* handlers = nullptr;
+    if (SUCCEEDED(SHAssocEnumHandlers(L".mp4", ASSOC_FILTER_RECOMMENDED, &handlers))) {
+        IAssocHandler* handler = nullptr;
+        ULONG fetched = 0;
+        while (handlers->Next(1, &handler, &fetched) == S_OK) {
+            PWSTR path = nullptr;
+            if (SUCCEEDED(handler->GetName(&path))) {
+                paths << QString::fromWCharArray(path);
+                CoTaskMemFree(path);
+            }
+            handler->Release();
+        }
+        handlers->Release();
+    }
+    if (SUCCEEDED(initialized))
+        CoUninitialize();
+    return paths;
+}
+#endif
+QStringList installedPlayerPaths(const QString& vlcPath) {
+    QStringList candidates{vlcPath};
+#ifdef Q_OS_WIN
+    candidates << registeredVideoPlayers();
+    // Supplement Windows' recommendations for players that don't register file associations.
+    const QStringList locations = {"VideoLAN/VLC/vlc.exe",
+                                   "mpv/mpv.exe",
+                                   "mpv.net/mpvnet.exe",
+                                   "MPC-HC/mpc-hc64.exe",
+                                   "MPC-HC/mpc-hc.exe",
+                                   "MPC-BE x64/mpc-be64.exe",
+                                   "MPC-BE/mpc-be.exe",
+                                   "DAUM/PotPlayer/PotPlayerMini64.exe",
+                                   "DAUM/PotPlayer/PotPlayerMini.exe",
+                                   "Windows Media Player/wmplayer.exe"};
+    QStringList roots = {qEnvironmentVariable("ProgramFiles"),
+                         qEnvironmentVariable("ProgramFiles(x86)"),
+                         qEnvironmentVariable("ProgramW6432")};
+    const auto local = qEnvironmentVariable("LOCALAPPDATA");
+    if (!local.isEmpty())
+        roots << local + "/Programs";
+    roots.removeDuplicates();
+    for (const auto& root : roots) {
+        if (root.isEmpty())
+            continue;
+        for (const auto& location : locations)
+            candidates << root + "/" + location;
+    }
+#endif
+    QStringList players;
+    QStringList names;
+    for (const auto& candidate : candidates) {
+        const auto path = QDir::fromNativeSeparators(candidate);
+        // Prefer the selected or registered installation over a duplicate 32/64-bit build.
+        const auto name = QFileInfo(path).fileName();
+        if (!names.contains(name, Qt::CaseInsensitive) && validPlayer(path)) {
+            players << path;
+            names << name;
+        }
+    }
+    return players;
 }
 QStringList playerArguments(const QString& path, const QUrl& url, int resumeSeconds) {
+    if (!url.isValid() || url.scheme() != "http" || url.host() != "127.0.0.1" ||
+        !url.userInfo().isEmpty())
+        return {};
+    const auto stream = url.toString(QUrl::FullyEncoded);
     const auto name = QFileInfo(path).fileName().toLower();
     if (name == "vlc.exe")
         return {"--no-one-instance", "--play-and-exit",
-                "--start-time=" + QString::number(qMax(0, resumeSeconds)),
-                url.toString(QUrl::FullyEncoded)};
+                "--start-time=" + QString::number(qMax(0, resumeSeconds)), stream};
     if (name == "mpv.exe")
-        return {"--force-window=yes", "--keep-open=no", "--", url.toString(QUrl::FullyEncoded)};
-    return {"/new", "/close", url.toString(QUrl::FullyEncoded)};
+        return {"--force-window=yes", "--keep-open=no", "--", stream};
+    if (name == "mpc-hc.exe" || name == "mpc-hc64.exe" || name == "mpc-be.exe" ||
+        name == "mpc-be64.exe")
+        return {"/new", "/close", stream};
+    return {stream};
 }
 QByteArray protectSecret(const QString& secret) {
     if (secret.isEmpty())
@@ -66,9 +191,8 @@ QString unprotectSecret(const QByteArray& secret) {
 #endif
 }
 bool validVlc(const QString& path) {
-    QFileInfo f(path);
-    return f.isAbsolute() && f.isFile() &&
-           f.fileName().compare("vlc.exe", Qt::CaseInsensitive) == 0;
+    return QFileInfo(path).fileName().compare("vlc.exe", Qt::CaseInsensitive) == 0 &&
+           validPlayer(path);
 }
 QString findVlc(const QString& preferred) {
     if (validVlc(preferred))
