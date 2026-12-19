@@ -34,7 +34,7 @@ SpinBox {
         border.width: root.activeFocus ? 2 : 0
     }
 
-    component StepButton: Rectangle {
+    component StepButton: Item {
         id: button
         required property bool increase
         readonly property bool hovered: increase ? root.up.hovered : root.down.hovered
@@ -43,9 +43,13 @@ SpinBox {
         y: 2
         width: 28
         height: root.height - 4
-        radius: Math.max(4, Theme.radiusSmall - 2)
-        color: pressed ? Theme.accentWash : hovered && enabled ? Theme.raisedHover : "transparent"
-        Behavior on color { ColorAnimation { duration: Theme.fastMotion } }
+        Rectangle {
+            anchors.fill: parent
+            radius: Math.max(4, Theme.radiusSmall - 2)
+            color: button.pressed ? Theme.accentWash : Theme.raisedHover
+            opacity: button.pressed || (button.hovered && button.enabled) ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: Theme.fastMotion } }
+        }
         NavIcon {
             anchors.centerIn: parent
             name: button.increase ? "add" : "minus"

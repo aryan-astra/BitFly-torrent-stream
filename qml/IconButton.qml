@@ -42,10 +42,9 @@ ToolButton {
 
     background: Rectangle {
         radius: height / 2
-        color: root.checked ? Theme.accentWash
-             : root.hovered || root.down || root.visualFocus
-               ? (root.destructive ? Theme.dangerWash : Theme.raisedHover) : "transparent"
-        Behavior on color { ColorAnimation { duration: Theme.fastMotion } }
+        color: root.checked ? Theme.accentWash : root.destructive ? Theme.dangerWash : Theme.raisedHover
+        opacity: root.checked || root.hovered || root.down || root.visualFocus ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: Theme.fastMotion } }
         border.width: root.visualFocus ? 2 : 0
         border.color: Theme.accent
     }

@@ -49,11 +49,17 @@ ComboBox {
     }
     background: Rectangle {
         radius: root.compact ? height / 2 : Theme.radiusSmall
-        color: root.down ? Theme.accentWash : root.hovered ? Theme.raisedHover
-             : root.compact ? "transparent" : Theme.raised
+        color: root.compact ? "transparent" : Theme.raised
         border.width: root.visualFocus ? 2 : 0
         border.color: Theme.accent
-        Behavior on color { ColorAnimation { duration: Theme.fastMotion } }
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: parent.border.width
+            radius: parent.radius - parent.border.width
+            color: root.down ? Theme.accentWash : Theme.raisedHover
+            opacity: root.down || root.hovered ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: Theme.fastMotion } }
+        }
     }
 
     delegate: ItemDelegate {

@@ -51,12 +51,18 @@ Button {
     background: Rectangle {
         radius: height / 2
         color: root.destructive ? Theme.dangerWash
-             : root.highlighted ? (root.hovered ? Theme.accentHover : Theme.accent)
-             : root.hovered || root.down ? Theme.raisedHover : root.flat ? "transparent" : Theme.raised
+             : root.highlighted ? Theme.accent : root.flat ? "transparent" : Theme.raised
         border.width: root.visualFocus ? 2 : 0
         border.color: root.highlighted ? Theme.ink : Theme.accent
-        Behavior on color { ColorAnimation { duration: Theme.fastMotion } }
 
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: parent.border.width
+            radius: height / 2
+            color: root.highlighted ? Theme.accentHover : Theme.raisedHover
+            opacity: !root.destructive && (root.hovered || root.down) ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: Theme.fastMotion } }
+        }
         Rectangle {
             anchors.fill: parent
             radius: parent.radius
