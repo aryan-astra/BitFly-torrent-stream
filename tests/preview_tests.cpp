@@ -209,11 +209,11 @@ class PreviewTests final : public QObject {
         const auto coverPath = ownedThumbnailPath(data.path(), id);
         const QImage captured(framePath);
         QVERIFY(PreviewCapture::usefulFrame(captured));
-        QVERIFY(!QImage(coverPath).isNull());
+        QVERIFY(!QFile::exists(coverPath));
         QSignalSpy extraStarts(capture, &PreviewCapture::started);
         controller.setArtworkMode(id, "cover");
-        QCOMPARE(controller.sessions().first().toMap().value("thumbnailKind").toString(),
-                 "generated");
+        QCOMPARE(controller.sessions().first().toMap().value("thumbnailKind").toString(), "none");
+        QVERIFY(controller.sessions().first().toMap().value("thumbnail").toString().isEmpty());
         QVERIFY(controller.sessions().first().toMap().value("hasFrame").toBool());
         controller.setArtworkMode(id, "frame");
         QCOMPARE(controller.sessions().first().toMap().value("thumbnailKind").toString(), "frame");

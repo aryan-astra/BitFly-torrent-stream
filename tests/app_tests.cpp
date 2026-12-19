@@ -183,30 +183,21 @@ class AppTests final : public QObject {
         QSqlDatabase::removeDatabase(connection);
     }
 
-    void coverArtIsDeterministicAndPersists() {
-        const QImage first = bitfly::renderCoverArt(QStringLiteral("The Long Way Home (2026)"),
-                                                    QStringLiteral("id-1"));
-        const QImage second = bitfly::renderCoverArt(QStringLiteral("The Long Way Home (2026)"),
-                                                     QStringLiteral("id-1"));
-        const QImage different =
-            bitfly::renderCoverArt(QStringLiteral("Another Library Entry"), QStringLiteral("id-2"));
-        QCOMPARE(first.size(), QSize(512, 512));
-        QCOMPARE(first, second);
-        QVERIFY(first != different);
-        QVERIFY(first.pixelColor(8, 8) != first.pixelColor(500, 500));
-
+    void storesArtworkSeparatelyUnderOwnedPaths() {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
-        const QString path = directory.filePath("nested/cover.png");
-        QString error;
-        QVERIFY2(bitfly::writeCoverArt(path, QStringLiteral("The Long Way Home"),
-                                       QStringLiteral("id-1"), &error),
-                 qPrintable(error));
-        QVERIFY(QFileInfo::exists(path));
-        QVERIFY(QFileInfo(path).size() > 1024);
-        QImage loaded(path);
-        QVERIFY(!loaded.isNull());
-        QCOMPARE(loaded.size(), QSize(512, 512));
+        const auto cover = ownedThumbnailPath(directory.path(), "../outside");
+        const auto frame = ownedFramePath(directory.path(), "../outside");
+        const auto poster = ownedPosterPath(directory.path(), "../outside");
+        for (const auto& path : {cover, frame, poster})
+            QCOMPARE(QFileInfo(path).absolutePath(), directory.filePath("thumbnails"));
+        QVERIFY(cover != frame && frame != poster && cover != poster);
+        QImage image(32, 64, QImage::Format_RGB32);
+        image.fill(Qt::cyan);
+        QVERIFY(writeArtworkImage(cover, image));
+        QCOMPARE(QImage(cover), image);
+        QVERIFY(!writePoster(poster, {}));
+        QVERIFY(!QFileInfo::exists(poster));
     }
 };
 

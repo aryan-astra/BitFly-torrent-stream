@@ -1,6 +1,8 @@
 #include "app/ApplicationController.h"
 #include "app/Platform.h"
+#include "app/PosterService.h"
 #include "app/ThumbnailArt.h"
+#include <QBuffer>
 #include <QDir>
 #include <QFile>
 #include <QImage>
@@ -72,9 +74,8 @@ class ControllerTests final : public QObject {
             QCOMPARE(controller.savedStreams().size(), history.size());
             for (const auto& value : controller.savedStreams()) {
                 const auto row = value.toMap();
-                QVERIFY(QUrl(row.value("thumbnail").toString())
-                            .toLocalFile()
-                            .startsWith(directory.path() + "/thumbnails/"));
+                QVERIFY(row.value("thumbnail").toString().isEmpty());
+                QCOMPARE(row.value("thumbnailKind").toString(), "none");
                 QVERIFY(row.contains("available"));
                 QVERIFY(!row.value("available").toBool());
             }
@@ -164,6 +165,65 @@ class ControllerTests final : public QObject {
         QVERIFY(store.get("searchKeyProtected").toString().isEmpty());
         QVERIFY(!store.get("searchUseEnvironment", true).toBool());
     }
+    void replacesLegacyGeneratedArtWithAnOptInPoster() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        // No video metadata, so the fixture cannot trigger a live network request.
+        seed(directory.path(), {QVariantMap{{"id", id},
+                                            {"name", "Fixture"},
+                                            {"hasVideo", false},
+                                            {"artworkMode", "frame"},
+                                            {"thumbnailKind", "generated"}}});
+        const auto cover = ownedThumbnailPath(directory.path(), id);
+        const auto poster = ownedPosterPath(directory.path(), id);
+        QImage image(300, 450, QImage::Format_RGB32);
+        image.fill(Qt::blue);
+        QVERIFY(writeArtworkImage(cover, image));
+        QBuffer jpeg;
+        QVERIFY(jpeg.open(QIODevice::WriteOnly));
+        QVERIFY(image.save(&jpeg, "JPEG"));
+        {
+            ApplicationController controller(nullptr, directory.path());
+            QSignalSpy ready(&controller, &ApplicationController::workerReady);
+            QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 10000);
+            auto saved = [&] { return controller.savedStreams().first().toMap(); };
+            QVERIFY(!controller.property("onlinePosters").toBool());
+            QVERIFY(!QFile::exists(cover));
+            QCOMPARE(saved().value("thumbnailKind").toString(), "none");
+            auto* service = controller.findChild<PosterService*>();
+            QVERIFY(service);
+            service->ready(id, jpeg.data());
+            QVERIFY(!QFile::exists(poster));
+            QVERIFY(controller.setProperty("onlinePosters", true));
+            service->ready(id, jpeg.data());
+            QCOMPARE(saved().value("thumbnailKind").toString(), "poster");
+            QCOMPARE(QUrl(saved().value("thumbnail").toString()).toLocalFile(), poster);
+            QCOMPARE(QImage(poster).size(), image.size());
+            image.fill(Qt::red);
+            const auto custom = directory.filePath("local.png");
+            QVERIFY(image.save(custom));
+            controller.setLibraryArtwork(id, QUrl::fromLocalFile(custom));
+            service->ready(id, "late reply");
+            QCOMPARE(saved().value("thumbnailKind").toString(), "custom");
+            QVERIFY(saved().value("hasPoster").toBool());
+            controller.resetLibraryArtwork(id);
+            QCOMPARE(saved().value("thumbnailKind").toString(), "poster");
+            QCOMPARE(QImage(poster).size(), image.size());
+        }
+        {
+            ApplicationController controller(nullptr, directory.path());
+            QSignalSpy ready(&controller, &ApplicationController::workerReady);
+            QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 10000);
+            QVERIFY(controller.property("onlinePosters").toBool());
+            controller.setOnlinePosters(false);
+            QCOMPARE(controller.savedStreams().first().toMap().value("thumbnailKind").toString(),
+                     "poster");
+            controller.removeLibraryEntry(id);
+            QTRY_VERIFY_WITH_TIMEOUT(controller.savedStreams().isEmpty(), 5000);
+            QVERIFY(!QFile::exists(poster));
+        }
+    }
     void switchesArtworkOfflineAndPurgesOnlyOwnedFiles() {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
@@ -208,6 +268,9 @@ class ControllerTests final : public QObject {
             QVERIFY(saved().value("hasFrame").toBool());
             QVERIFY(!QFile::exists(legacy));
             QCOMPARE(QImage(frame), still);
+            controller.setOnlinePosters(true);
+            QCOMPARE(saved().value("thumbnailKind").toString(), "frame");
+            controller.setOnlinePosters(false);
             controller.setLibraryArtwork(id, QUrl::fromLocalFile(input));
             QCOMPARE(saved().value("artworkMode").toString(), "cover");
             QCOMPARE(saved().value("thumbnailKind").toString(), "custom");
@@ -233,9 +296,9 @@ class ControllerTests final : public QObject {
             QCOMPARE(saved().value("thumbnailKind").toString(), "custom");
             controller.clearError();
             controller.resetLibraryArtwork(id);
-            QCOMPARE(saved().value("thumbnailKind").toString(), "generated");
+            QCOMPARE(saved().value("thumbnailKind").toString(), "none");
             QVERIFY(!saved().value("hasCustomCover").toBool());
-            QCOMPARE(QImage(cover).size(), QSize(384, 384));
+            QVERIFY(!QFile::exists(cover));
             QCOMPARE(QImage(frame), still);
             QVERIFY(saved().value("available").toBool());
             controller.enqueue(id, 0);
@@ -244,7 +307,7 @@ class ControllerTests final : public QObject {
             QVERIFY(!QFileInfo::exists(root));
             QCOMPARE(controller.queue().size(), 1);
             QCOMPARE(QImage(frame), still);
-            QVERIFY(QFileInfo::exists(cover));
+            QVERIFY(!QFileInfo::exists(cover));
             controller.removeLibraryEntry(id);
             QTRY_VERIFY_WITH_TIMEOUT(controller.savedStreams().isEmpty(), 5000);
             QVERIFY(controller.queue().isEmpty());

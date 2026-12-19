@@ -1,6 +1,7 @@
 #include "ApplicationController.h"
 #include "NetworkAssistant.h"
 #include "Platform.h"
+#include "PosterService.h"
 #include "PreviewCapture.h"
 #include "SearchService.h"
 #include "ThumbnailArt.h"
@@ -64,8 +65,8 @@ static bool needsFrame(const QVariantMap& entry) {
 }
 
 static void copyArtwork(QVariantMap& row, const QVariantMap& entry) {
-    for (const auto* key :
-         {"thumbnail", "thumbnailKind", "artworkMode", "hasFrame", "hasCustomCover"})
+    for (const auto* key : {"thumbnail", "thumbnailRatio", "thumbnailKind", "artworkMode",
+                            "hasFrame", "hasCustomCover", "hasPoster"})
         row[key] = entry.value(key);
 }
 
@@ -100,6 +101,7 @@ ApplicationController::ApplicationController(QObject* parent, QString directory)
         m_playerPath = m_vlcPath;
     m_reducedMotion = m_store.get("reducedMotion", prefersReducedMotion()).toBool();
     m_generatePreviews = m_store.get("generatePreviews", true).toBool();
+    m_onlinePosters = m_store.get("onlinePosters", false).toBool();
     m_downloadLimitKiB = qBound(0, m_store.get("downloadLimitKiB", 0).toInt(), 102400);
     m_dhtEnabled = m_store.get("dhtEnabled", true).toBool();
     m_localDiscoveryEnabled = m_store.get("localDiscoveryEnabled", true).toBool();
@@ -122,6 +124,16 @@ ApplicationController::ApplicationController(QObject* parent, QString directory)
         m_releaseUrl = QUrl("https://github.com/aryan-astra/BitFly-torrent-stream/releases/latest");
     m_networkAssistant = new NetworkAssistant(this);
     connect(m_networkAssistant, &NetworkAssistant::changed, this, &ApplicationController::changed);
+    m_posters = new PosterService(m_network, this);
+    connect(m_posters, &PosterService::ready, this,
+            [this](const QString& id, const QByteArray& jpeg) {
+                const auto entry = historyEntry(id);
+                if (!m_onlinePosters || m_stopping || m_removals.contains(id) ||
+                    entry.value("artworkMode") != "cover" || entry.value("hasCustomCover").toBool())
+                    return;
+                if (writePoster(ownedPosterPath(m_dataRoot, id), jpeg))
+                    artworkReady(id, "poster");
+            });
     m_previews = new PreviewCapture(this);
     connect(m_previews, &PreviewCapture::ready, this,
             [this](QString id) { artworkReady(id, "frame"); });
@@ -269,8 +281,10 @@ ApplicationController::ApplicationController(QObject* parent, QString directory)
                         if (m_history[i].toMap().value("id").toString() == id)
                             m_history.removeAt(i);
                     cancelPreview(id);
+                    m_posters->cancel(id);
                     QFile::remove(ownedThumbnailPath(m_dataRoot, id));
                     QFile::remove(ownedFramePath(m_dataRoot, id));
+                    QFile::remove(ownedPosterPath(m_dataRoot, id));
                     persist();
                     setNotice("Removed the entry, its artwork, and retained cached files.");
                     emit changed();
@@ -325,6 +339,7 @@ ApplicationController::~ApplicationController() {
     m_stopping = true;
     disconnect(m_updates, nullptr, this, nullptr);
     m_search->cancel();
+    m_posters->clear();
     delete m_previews;
     m_previews = nullptr;
     persist();
@@ -372,6 +387,7 @@ void ApplicationController::persist() {
         {"playerPath", m_playerPath},
         {"reducedMotion", m_reducedMotion},
         {"generatePreviews", m_generatePreviews},
+        {"onlinePosters", m_onlinePosters},
         {"downloadLimitKiB", m_downloadLimitKiB},
         {"dhtEnabled", m_dhtEnabled},
         {"localDiscoveryEnabled", m_localDiscoveryEnabled},
@@ -446,10 +462,25 @@ QVariantMap ApplicationController::updatedEntry(const QVariantMap& row) {
         entry["id"] = id;
         entry["opened"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
     }
-    const auto title = displayTitle(row);
-    const bool needsArtwork =
-        !entry.contains("artworkMode") ||
-        (entry.value("thumbnailKind") == "generated" && entry.value("name").toString() != title);
+    const auto title = row.value("name").toString().trimmed().isEmpty() && entry.contains("name")
+                           ? entry.value("name").toString()
+                           : displayTitle(row);
+    bool needsArtwork = !entry.contains("artworkMode");
+    if (entry.contains("name") && entry.value("name") != title) {
+        needsArtwork = true;
+        m_posters->cancel(id);
+        if (entry.value("hasPoster").toBool())
+            QFile::remove(ownedPosterPath(m_dataRoot, id));
+    }
+    if (!entry.contains("hasVideo")) {
+        const auto files = row.value("files").toList();
+        if (!files.isEmpty()) {
+            entry["hasVideo"] = std::any_of(files.cbegin(), files.cend(), [](const QVariant& file) {
+                return videoFile(file.toMap().value("name").toString());
+            });
+            needsArtwork = true;
+        }
+    }
     entry["name"] = title;
     if (!row.value("magnet").toString().isEmpty())
         entry["magnet"] = row.value("magnet");
@@ -512,9 +543,7 @@ void ApplicationController::ensureThumbnail(QVariantMap& entry) {
     const QString id = entry.value("id").toString();
     if (id.isEmpty())
         return;
-    const QString title = entry.value("name").toString().trimmed().isEmpty()
-                              ? QStringLiteral("BitFly Library")
-                              : entry.value("name").toString().trimmed();
+    const QString poster = ownedPosterPath(m_dataRoot, id);
     const QString cover = ownedThumbnailPath(m_dataRoot, id);
     const QString frame = ownedFramePath(m_dataRoot, id);
     const bool legacyEntry = !entry.contains("artworkMode");
@@ -531,26 +560,41 @@ void ApplicationController::ensureThumbnail(QVariantMap& entry) {
         entry["thumbnail"] = QUrl::fromLocalFile(cover).toString();
         return;
     }
-    if (legacyEntry)
-        entry["artworkMode"] = oldKind == "custom" ? "cover" : "frame";
     const bool custom =
         entry.value("hasCustomCover", oldKind == "custom").toBool() && QFileInfo(cover).isFile();
+    if (!custom && (oldKind == "generated" || entry.contains("thumbTitle")))
+        QFile::remove(cover);
+    entry.remove("thumbTitle");
     const bool hasFrame = QFileInfo(frame).isFile();
+    const bool hasPoster = QFileInfo(poster).isFile() && QImageReader(poster).size().isValid();
+    if (legacyEntry)
+        entry["artworkMode"] = custom || hasPoster ? "cover" : "frame";
+    if (m_onlinePosters && !custom && !hasFrame && !entry.value("frameRequested").toBool())
+        entry["artworkMode"] = "cover";
     const bool showFrame = entry.value("artworkMode") == "frame" && hasFrame;
+    entry["hasPoster"] = hasPoster;
     entry["hasCustomCover"] = custom;
     entry["hasFrame"] = hasFrame;
-    entry["thumbnailKind"] = showFrame ? "frame" : custom ? "custom" : "generated";
-    if (!showFrame && !custom &&
-        (entry.value("thumbTitle").toString() != title || !QFileInfo::exists(cover))) {
-        if (writeCoverArt(cover, title, id, nullptr, 384))
-            entry["thumbTitle"] = title;
+    entry["thumbnailKind"] = showFrame   ? "frame"
+                             : custom    ? "custom"
+                             : hasPoster ? "poster"
+                                         : "none";
+    if (m_onlinePosters && !m_stopping && !custom && !hasPoster &&
+        entry.value("artworkMode") == "cover") {
+        const auto name = entry.value("name").toString();
+        const auto query = posterQuery(name);
+        // Older saved entries predate the video flag. Require evidence of a movie or series.
+        const bool likelyVideo = videoFile(name) || videoFile(entry.value("fileName").toString()) ||
+                                 query.series || query.year != 0;
+        if (entry.value("hasVideo", likelyVideo).toBool())
+            m_posters->enqueue(id, query);
     }
-    const QFileInfo image(showFrame ? frame : cover);
-    if (!image.isFile()) {
+    if (!showFrame && !custom && !hasPoster) {
         entry.remove("thumbnail");
         entry.remove("thumbnailRatio");
         return;
     }
+    const QFileInfo image(showFrame ? frame : custom ? cover : poster);
     auto url = QUrl::fromLocalFile(image.filePath());
     url.setQuery("v=" + QString::number(image.lastModified().toMSecsSinceEpoch()));
     entry["thumbnail"] = url.toString();
@@ -915,6 +959,8 @@ void ApplicationController::purgeSaved(const QString& id, Removal action) {
     ++m_seedGeneration[id];
     m_removals.insert(id, action);
     cancelPreview(id);
+    if (action == Removal::Forget)
+        m_posters->cancel(id);
     QMetaObject::invokeMethod(m_context, [this, id] { m_engine->purge(id); });
     setNotice(action == Removal::FilesOnly ? "Deleting downloaded files…"
                                            : "Removing the saved entry and its retained files…");
@@ -1074,6 +1120,30 @@ void ApplicationController::setGeneratePreviews(bool value) {
     persist();
     emit changed();
 }
+void ApplicationController::setOnlinePosters(bool value) {
+    if (value == m_onlinePosters)
+        return;
+    m_onlinePosters = value;
+    if (!value) {
+        m_posters->clear();
+    } else {
+        for (auto& item : m_history) {
+            auto entry = item.toMap();
+            const bool waitingForFrame = needsFrame(entry);
+            ensureThumbnail(entry);
+            if (waitingForFrame && !needsFrame(entry))
+                cancelPreview(entry.value("id").toString());
+            item = entry;
+        }
+        for (auto& item : m_sessions) {
+            auto row = item.toMap();
+            updateSessionArtwork(row, historyEntry(row.value("id").toString()));
+            item = row;
+        }
+    }
+    persist();
+    emit changed();
+}
 void ApplicationController::setStreamAheadMiB(int value) {
     m_streamAheadMiB = qBound(8, value, 8192);
     const auto bytes = qint64(m_streamAheadMiB) * 1024 * 1024;
@@ -1138,16 +1208,20 @@ void ApplicationController::artworkReady(QString id, QString kind) {
         auto row = value.toMap();
         if (row.value("id").toString() != id)
             continue;
-        row["artworkMode"] = kind == "frame" ? "frame" : "cover";
-        if (kind == "custom" || kind == "generated")
-            row["hasCustomCover"] = kind == "custom";
-        if (kind == "generated")
-            row.remove("thumbTitle");
-        ensureThumbnail(row);
-        if (kind == "generated" && !row.contains("thumbTitle")) {
-            fail("Could not restore the original cover.");
-            return;
+        if (kind == "reset") {
+            const auto path = ownedThumbnailPath(m_dataRoot, id);
+            if (QFile::exists(path) && !QFile::remove(path)) {
+                fail("Could not remove the custom cover.");
+                return;
+            }
         }
+        if (kind == "frame" || kind == "custom")
+            m_posters->cancel(id);
+        row["artworkMode"] = kind == "frame" ? "frame" : "cover";
+        row["frameRequested"] = kind == "frame";
+        if (kind == "custom" || kind == "reset")
+            row["hasCustomCover"] = kind == "custom";
+        ensureThumbnail(row);
         value = row;
         for (auto& item : m_sessions) {
             auto active = item.toMap();
@@ -1195,7 +1269,8 @@ void ApplicationController::setArtworkMode(QString id, QString mode) {
     requestPreview(id);
 }
 void ApplicationController::resetLibraryArtwork(QString id) {
-    artworkReady(id, "generated");
+    if (historyEntry(id).value("hasCustomCover").toBool())
+        artworkReady(id, "reset");
 }
 void ApplicationController::refreshPreview(QString id) {
     if (!m_generatePreviews || !validVlc(m_vlcPath)) {

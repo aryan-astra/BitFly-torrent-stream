@@ -14,6 +14,7 @@ namespace bitfly {
 class TorrentEngine;
 class HttpServer;
 class PreviewCapture;
+class PosterService;
 class SearchService;
 class UpdateService;
 class NetworkAssistant;
@@ -30,6 +31,7 @@ class ApplicationController : public QObject {
     Q_PROPERTY(bool reducedMotion MEMBER m_reducedMotion WRITE setReducedMotion NOTIFY changed)
     Q_PROPERTY(
         bool generatePreviews MEMBER m_generatePreviews WRITE setGeneratePreviews NOTIFY changed)
+    Q_PROPERTY(bool onlinePosters MEMBER m_onlinePosters WRITE setOnlinePosters NOTIFY changed)
     Q_PROPERTY(
         int downloadLimitKiB MEMBER m_downloadLimitKiB WRITE setDownloadLimitKiB NOTIFY changed)
     Q_PROPERTY(bool dhtEnabled MEMBER m_dhtEnabled WRITE setDhtEnabled NOTIFY changed)
@@ -125,6 +127,7 @@ class ApplicationController : public QObject {
     void setAdvanced(bool value);
     void setReducedMotion(bool value);
     void setGeneratePreviews(bool value);
+    void setOnlinePosters(bool value);
     void setDownloadLimitKiB(int value);
     void setDhtEnabled(bool value);
     void setLocalDiscoveryEnabled(bool value);
@@ -212,6 +215,7 @@ class ApplicationController : public QObject {
     QString m_dataRoot;
     SessionStore m_store;
     PreviewCapture* m_previews = nullptr;
+    PosterService* m_posters = nullptr;
     SearchService* m_search = nullptr;
     UpdateService* m_updates = nullptr;
     NetworkAssistant* m_networkAssistant = nullptr;
@@ -230,7 +234,7 @@ class ApplicationController : public QObject {
     int m_cacheLimitGiB = 20, m_seedMinutes = 0;
     int m_connectionLimit = 200, m_uploadLimitKiB = 64, m_downloadLimitKiB = 0,
         m_streamAheadMiB = 64;
-    bool m_reducedMotion = false, m_generatePreviews = true;
+    bool m_reducedMotion = false, m_generatePreviews = true, m_onlinePosters = false;
     bool m_dhtEnabled = true, m_localDiscoveryEnabled = true, m_portMappingEnabled = false;
     bool m_advanced = false, m_stopping = false;
     QHash<QString, int> m_requested;
