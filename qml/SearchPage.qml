@@ -9,26 +9,108 @@ Item {
     readonly property bool store: controller.updateMode === "store"
     readonly property bool connected: controller.searchFeed.length > 0
     readonly property string term: query.text.trim()
-    readonly property bool canSearch: !controller.searchBusy && term.length > 0 && term.length <= 300
+    readonly property string needle: term.length <= 300 ? term.toLowerCase() : ""
+    readonly property bool canSearch: !controller.searchBusy && needle.length > 0
+    property string submittedTerm: ""
+    readonly property bool currentSearch: connected && term.length > 0 && term === submittedTerm
     readonly property string webHint: "EXT.to opens in your browser and may display your search publicly."
+    readonly property string localStatus: results.localCount === 0 ? "No local matches"
+        : results.localCount === 1 ? "1 local match" : results.localCount + " local matches"
     readonly property string status: term.length > 300 ? "Use 300 characters or fewer."
         : browserFailed && !store ? "Couldn’t open your browser. Check your default browser settings."
-        : controller.searchMessage
+        : configuring ? connectionError
+        : !needle ? ""
+        : localStatus + (currentSearch && controller.searchMessage ? "   ·   Indexers · " + controller.searchMessage : "")
+    property string connectionError: ""
     property bool configuring: false
     property bool browserFailed: false
     signal streamChosen()
 
-    function focusSearch() {
-        if (query.visible) {
-            query.forceActiveFocus()
-            query.selectAll()
-        } else {
-            options.forceActiveFocus()
+    function matches(name, file) {
+        return (name || "").toLowerCase().includes(needle) || (file || "").toLowerCase().includes(needle)
+    }
+
+    // Keep the original queue position and torrent file index when filtering.
+    property var liveMatches: []
+    function refreshLiveMatches() {
+        if (!visible || !needle) return
+        const rows = []
+        const seen = new Set()
+        const queue = controller.queue
+        for (let i = 0; i < queue.length; ++i) {
+            const entry = queue[i]
+            const title = entry.name || entry.title || entry.fileName
+            const file = entry.fileName || entry.media || title
+            const selection = entry.id + ":" + entry.fileIndex
+            if (!entry.id || entry.fileIndex === undefined || entry.fileIndex < 0
+                    || seen.has(selection) || !matches(title, file))
+                continue
+            seen.add(selection)
+            rows.push({ id: entry.id, fileIndex: entry.fileIndex, queueIndex: i,
+                        title, file, source: "Queue · " + (i + 1) })
         }
+        for (const session of controller.sessions) {
+            for (const file of session.files || []) {
+                const selection = session.id + ":" + file.index
+                if (!session.id || !file.playable || file.index === undefined || file.index < 0
+                        || seen.has(selection) || !matches(session.name, file.name))
+                    continue
+                seen.add(selection)
+                rows.push({ id: session.id, fileIndex: file.index, title: file.name,
+                            file: session.name, source: "Active" })
+            }
+        }
+        // Transfer progress changes frequently. Only re-filter the library when matches change.
+        if (rows.length !== liveMatches.length || rows.some((row, i) =>
+                row.id !== liveMatches[i].id || row.fileIndex !== liveMatches[i].fileIndex
+                || row.queueIndex !== liveMatches[i].queueIndex || row.title !== liveMatches[i].title
+                || row.file !== liveMatches[i].file))
+            liveMatches = rows
+    }
+    onNeedleChanged: refreshLiveMatches()
+    onVisibleChanged: refreshLiveMatches()
+    Connections {
+        target: root.controller
+        enabled: root.visible && root.needle.length > 0
+        function onChanged() { root.refreshLiveMatches() }
+    }
+
+    readonly property var localMatches: {
+        if (!needle) return []
+        const rows = liveMatches.slice()
+        const queuedFiles = new Set()
+        for (const row of liveMatches)
+            if (row.queueIndex !== undefined) queuedFiles.add(row.id + ":" + row.file)
+        for (const entry of controller.savedStreams) {
+            const file = entry.fileName || entry.media
+            const title = entry.name || entry.title || file
+            if (entry.id && matches(title, file) && !queuedFiles.has(entry.id + ":" + file))
+                rows.push({ id: entry.id, title, file, source: "Library" })
+        }
+        return rows
+    }
+
+    function playMatch(row) {
+        if (row.queueIndex !== undefined) {
+            const queued = controller.queue[row.queueIndex]
+            if (!queued || queued.id !== row.id || queued.fileIndex !== row.fileIndex) return
+            controller.playQueued(row.queueIndex)
+        } else if (row.fileIndex !== undefined) {
+            controller.play(row.id, row.fileIndex)
+        } else {
+            controller.relaunch(row.id)
+        }
+        streamChosen()
+    }
+
+    function focusSearch() {
+        query.forceActiveFocus()
+        query.selectAll()
     }
 
     function toggleOptions() {
         browserFailed = false
+        connectionError = ""
         configuring = !configuring
         if (configuring) feed.forceActiveFocus()
         else focusSearch()
@@ -66,12 +148,11 @@ Item {
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
         width: Math.min(root.width - 60, root.connected ? root.width : 740)
-        y: root.connected ? 8 : Math.max(8, (root.height - implicitHeight) * 0.38)
-        height: root.connected ? root.height - 28 : implicitHeight
+        y: 8
+        height: root.height - 28
         spacing: 12
 
         Rectangle {
-            visible: root.connected || !root.store
             Layout.fillWidth: true
             implicitHeight: 58
             radius: Theme.radiusLarge
@@ -92,15 +173,19 @@ Item {
                     objectName: "torrentSearchInput"
                     Layout.fillWidth: true
                     Layout.minimumWidth: 95
-                    placeholderText: root.connected ? "Search by title…" : "Search EXT.to by title…"
+                    placeholderText: "Search library, active files and queue…"
                     focus: true
                     font.pixelSize: 16
                     leftPadding: 3
                     rightPadding: 3
                     background: null
-                    Accessible.name: "Torrent search query"
-                    Accessible.description: root.connected ? "Press Enter to search your indexers." : root.webHint
-                    onTextChanged: root.browserFailed = false
+                    Accessible.name: "Search by title or filename"
+                    Accessible.description: root.connected ? "Press Enter to search your indexers."
+                                            : root.store ? placeholderText : root.webHint
+                    onTextChanged: {
+                        root.browserFailed = false
+                        results.positionViewAtBeginning()
+                    }
                     onAccepted: {
                         if (search.enabled) search.click()
                         else if (webSearch.enabled) webSearch.forceActiveFocus(Qt.TabFocusReason)
@@ -141,10 +226,12 @@ Item {
                     objectName: "torrentSearchButton"
                     visible: root.connected && !root.controller.searchBusy
                     highlighted: true
-                    text: root.store ? "Search" : "Search indexers"
+                    text: "Search indexers"
                     enabled: visible && root.canSearch
                     onClicked: {
                         root.browserFailed = false
+                        root.submittedTerm = root.term
+                        results.positionViewAtBeginning()
                         root.controller.search(root.term)
                     }
                 }
@@ -162,16 +249,14 @@ Item {
             Label {
                 Layout.fillWidth: true
                 textFormat: Text.PlainText
-                text: !root.store ? root.webHint
-                      : root.connected ? (root.configuring ? "Your indexers" : root.status || "Search your connected indexers")
-                      : "Connect an indexer to search inside BitFly."
+                text: !root.store ? root.webHint : root.connected ? "Press Enter to search your indexers."
+                      : "Search your library, active files and queue as you type."
                 color: Theme.secondary
                 font.pixelSize: 13
                 wrapMode: Text.Wrap
             }
             HelpDot {
-                hint: root.store ? "Use a Jackett or Prowlarr feed to see results here. Ctrl+F focuses search."
-                                 : "Choose Search on EXT to open browser results. Paste a magnet link on Home (Ctrl+L). Connect a separate indexer in Options for results inside BitFly."
+                hint: "Typing searches BitFly locally. Connect Jackett or Prowlarr to search your indexers with Enter."
             }
             QuietButton {
                 id: options
@@ -196,7 +281,7 @@ Item {
                 anchors.margins: 16
                 spacing: 9
                 Label {
-                    text: "Search inside BitFly"
+                    text: "Connect an indexer"
                     color: Theme.ink
                     font.pixelSize: 16
                     font.weight: Font.DemiBold
@@ -264,6 +349,7 @@ Item {
                         Accessible.description: "Remove the saved feed, its API key and current search results"
                         onClicked: {
                             query.clear()
+                            root.submittedTerm = ""
                             root.controller.forgetSearch()
                             root.toggleOptions()
                         }
@@ -277,7 +363,10 @@ Item {
                         onClicked: {
                             const saved = root.controller.configureSearch(feed.text.trim(), key.text)
                             key.clear()
-                            if (saved) root.toggleOptions()
+                            if (saved) {
+                                root.submittedTerm = ""
+                                root.toggleOptions()
+                            } else root.connectionError = root.controller.searchMessage
                         }
                     }
                 }
@@ -285,7 +374,7 @@ Item {
         }
         Label {
             Layout.fillWidth: true
-            visible: text.length > 0 && (!root.store || root.configuring || !root.connected)
+            visible: text.length > 0
             textFormat: Text.PlainText
             text: root.status
             color: Theme.secondary
@@ -297,13 +386,15 @@ Item {
         ListView {
             id: results
             WheelGlide { view: results }
-            visible: root.connected
             objectName: "torrentSearchResults"
+            readonly property int localCount: root.localMatches.length
+            readonly property var online: root.currentSearch ? root.controller.searchResults : []
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
             spacing: 6
-            model: root.controller.searchResults
+            // Keep delegates and scroll position stable across controller refreshes.
+            model: online.length + localCount
             reuseItems: true
             populate: Transition {
                 NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.motion }
@@ -312,9 +403,11 @@ Item {
             delegate: Rectangle {
                 id: result
                 required property int index
-                required property var modelData
+                readonly property int localIndex: index - results.online.length
+                readonly property bool local: localIndex >= 0
+                readonly property var entry: (local ? root.localMatches[localIndex] : results.online[index]) || ({})
                 width: results.width - (results.contentHeight > results.height ? 14 : 0)
-                implicitHeight: 80
+                implicitHeight: local ? 68 : 80
                 radius: Theme.radius
                 color: Theme.panel
                 border.color: resultHover.hovered ? Theme.accent : Theme.edge
@@ -331,31 +424,52 @@ Item {
                         Label {
                             Layout.fillWidth: true
                             textFormat: Text.PlainText
-                            text: result.modelData.title || "Untitled result"
+                            text: result.entry.title || "Untitled result"
                             color: Theme.ink
                             font.pixelSize: 14
                             font.weight: Font.DemiBold
                             wrapMode: Text.Wrap
-                            maximumLineCount: 2
+                            maximumLineCount: result.local ? 1 : 2
                             elide: Text.ElideRight
                         }
                         Label {
                             Layout.fillWidth: true
                             textFormat: Text.PlainText
-                            text: Theme.humanSize(result.modelData.size, "Size unknown") + " · " + (result.modelData.seeders || 0)
-                                  + (result.modelData.seeders === 1 ? " seeder" : " seeders")
-                                  + (result.modelData.provider ? " · " + result.modelData.provider : "")
+                            text: result.local ? result.entry.source + (result.entry.file && result.entry.file !== result.entry.title
+                                  ? " · " + result.entry.file : "")
+                                : "Indexer · " + Theme.humanSize(result.entry.size, "Size unknown") + " · " + (result.entry.seeders || 0)
+                                  + (result.entry.seeders === 1 ? " seeder" : " seeders")
+                                  + (result.entry.provider ? " · " + result.entry.provider : "")
                             color: Theme.secondary
                             font.pixelSize: 12
                             elide: Text.ElideRight
                         }
                     }
                     QuietButton {
-                        text: "Add stream"
-                        iconName: "add"
-                        Accessible.name: "Add stream " + result.modelData.title
-                        enabled: !root.controller.searchBusy
-                        onClicked: { root.controller.openSearchResult(result.index); root.streamChosen() }
+                        readonly property bool queued: result.local && result.entry.queueIndex !== undefined
+                        property var pressedEntry: null
+                        objectName: result.local ? "localSearchPlay_" + result.localIndex : "indexerAdd_" + result.index
+                        text: queued ? "Play queued" : result.local ? "Play" : "Add stream"
+                        iconName: result.local ? "play" : "add"
+                        Accessible.name: text + " " + result.entry.title
+                        Accessible.description: queued ? "Playing this file removes it from the queue." : ""
+                        enabled: result.local || !root.controller.searchBusy
+                        onPressed: pressedEntry = result.entry
+                        onCanceled: pressedEntry = null
+                        onClicked: {
+                            const row = pressedEntry || result.entry
+                            pressedEntry = null
+                            if (result.local) {
+                                if (row.id && row.id === result.entry.id && row.fileIndex === result.entry.fileIndex
+                                        && row.queueIndex === result.entry.queueIndex)
+                                    root.playMatch(row)
+                            } else if (root.currentSearch && !row.id && row.title === result.entry.title
+                                       && row.magnet === result.entry.magnet
+                                       && String(row.downloadUrl) === String(result.entry.downloadUrl)) {
+                                root.controller.openSearchResult(result.index)
+                                root.streamChosen()
+                            }
+                        }
                     }
                 }
             }
