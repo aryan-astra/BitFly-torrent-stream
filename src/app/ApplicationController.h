@@ -43,7 +43,6 @@ class ApplicationController : public QObject {
                    NOTIFY changed)
     Q_PROPERTY(QString cachePath READ cachePath NOTIFY changed)
     Q_PROPERTY(qint64 cacheBytes READ cacheBytes NOTIFY changed)
-    Q_PROPERTY(int cacheLimitGiB READ cacheLimitGiB WRITE setCacheLimitGiB NOTIFY changed)
     Q_PROPERTY(int seedMinutes READ seedMinutes WRITE setSeedMinutes NOTIFY changed)
     Q_PROPERTY(int connectionLimit READ connectionLimit WRITE setConnectionLimit NOTIFY changed)
     Q_PROPERTY(int uploadLimitKiB READ uploadLimitKiB WRITE setUploadLimitKiB NOTIFY changed)
@@ -61,6 +60,8 @@ class ApplicationController : public QObject {
     Q_PROPERTY(double updateProgress READ updateProgress NOTIFY changed)
     Q_PROPERTY(bool updateReady READ updateReady NOTIFY changed)
     Q_PROPERTY(QString availableVersion READ availableVersion NOTIFY changed)
+    Q_PROPERTY(
+        bool cloudflareEnabled MEMBER m_cloudflareEnabled WRITE setCloudflareEnabled NOTIFY changed)
     Q_PROPERTY(bool cloudflareInstalled READ cloudflareInstalled NOTIFY changed)
     Q_PROPERTY(bool cloudflareBusy READ cloudflareBusy NOTIFY changed)
     Q_PROPERTY(QString cloudflareStatus READ cloudflareStatus NOTIFY changed)
@@ -99,9 +100,6 @@ class ApplicationController : public QObject {
     qint64 cacheBytes() const {
         return m_cacheBytes;
     }
-    int cacheLimitGiB() const {
-        return m_cacheLimitGiB;
-    }
     int seedMinutes() const {
         return m_seedMinutes;
     }
@@ -122,7 +120,7 @@ class ApplicationController : public QObject {
     QUrl releaseUrl() const {
         return m_releaseUrl;
     }
-    void setCacheLimitGiB(int value);
+    void setCloudflareEnabled(bool enabled);
     void setSeedMinutes(int value);
     void setConnectionLimit(int value);
     void setUploadLimitKiB(int value);
@@ -239,9 +237,10 @@ class ApplicationController : public QObject {
     QStringList m_storageRoots;
     QUrl m_releaseUrl;
     qint64 m_cacheBytes = 0;
-    int m_cacheLimitGiB = 20, m_seedMinutes = 0;
-    int m_connectionLimit = 200, m_uploadLimitKiB = 64, m_downloadLimitKiB = 0,
-        m_streamAheadMiB = 64;
+    int m_seedMinutes = 0;
+    bool m_cloudflareEnabled = false;
+    int m_connectionLimit = 200, m_uploadLimitKiB = 256, m_downloadLimitKiB = 0,
+        m_streamAheadMiB = 256;
     bool m_reducedMotion = false, m_generatePreviews = true, m_onlinePosters = false;
     bool m_dhtEnabled = true, m_localDiscoveryEnabled = true, m_portMappingEnabled = false;
     bool m_advanced = false, m_stopping = false;

@@ -31,6 +31,7 @@
 #include <QUrlQuery>
 #include <QUuid>
 #include <algorithm>
+#include <limits>
 
 namespace bitfly {
 static QString dataRoot() {
@@ -123,11 +124,12 @@ ApplicationController::ApplicationController(QObject* parent, QString directory,
       m_store(m_dataRoot + "/sessions.sqlite") {
     m_cachePath = m_store.get("cachePath", m_dataRoot + "/cache").toString();
     m_vlcPath = findVlc(m_store.get("vlcPath").toString());
-    m_cacheLimitGiB = qBound(1, m_store.get("cacheLimitGiB", 20).toInt(), 1024);
+    m_cloudflareEnabled = m_store.get("cloudflareEnabled", false).toBool();
     m_seedMinutes = qBound(0, m_store.get("seedMinutes", 0).toInt(), 1440);
-    m_connectionLimit = qBound(20, m_store.get("connectionLimit", 200).toInt(), 1000);
-    m_uploadLimitKiB = qBound(0, m_store.get("uploadLimitKiB", 64).toInt(), 102400);
-    m_streamAheadMiB = qBound(8, m_store.get("streamAheadMiB", 64).toInt(), 8192);
+    const int peerBudget = qBound(100, QThread::idealThreadCount() * 32, 400);
+    m_connectionLimit = qBound(20, m_store.get("connectionLimit", peerBudget).toInt(), 1000);
+    m_uploadLimitKiB = qBound(0, m_store.get("uploadLimitKiB", m_uploadLimitKiB).toInt(), 102400);
+    m_streamAheadMiB = qBound(8, m_store.get("streamAheadMiB", m_streamAheadMiB).toInt(), 8192);
     m_advanced = m_store.get("advanced", false).toBool();
     m_playerPath = m_store.get("playerPath", m_vlcPath).toString();
     if (!validPlayer(m_playerPath))
@@ -220,7 +222,6 @@ ApplicationController::ApplicationController(QObject* parent, QString directory,
     connect(&m_worker, &QThread::finished, m_context, &QObject::deleteLater);
     const auto root = m_cachePath;
     const auto roots = m_storageRoots;
-    const auto initialQuota = qint64(m_cacheLimitGiB) * 1024 * 1024 * 1024;
     const int connections = m_connectionLimit;
     const int uploadKiB = m_uploadLimitKiB;
     const int downloadKiB = m_downloadLimitKiB;
@@ -228,11 +229,12 @@ ApplicationController::ApplicationController(QObject* parent, QString directory,
     const qint64 streamAhead = qint64(m_streamAheadMiB) * 1024 * 1024;
     connect(
         &m_worker, &QThread::started, m_context,
-        [this, root, roots, initialQuota, connections, uploadKiB, downloadKiB, dht, lsd, mapping,
-         streamAhead] {
+        [this, root, roots, connections, uploadKiB, downloadKiB, dht, lsd, mapping, streamAhead] {
             m_engine = new TorrentEngine(root, m_context);
             m_engine->adoptStorageRoots(roots);
-            m_engine->setCacheLimitBytes(initialQuota);
+            // Capacity follows the selected drive. TorrentEngine still accounts for
+            // active downloads, reserves 1 GiB of free disk, and bounds RAM separately.
+            m_engine->setCacheLimitBytes(std::numeric_limits<qint64>::max());
             m_engine->setNetworkLimits(connections, uploadKiB, downloadKiB);
             m_engine->setDiscovery(dht, lsd, mapping);
             m_engine->setStreamAheadBytes(streamAhead);
@@ -383,7 +385,8 @@ ApplicationController::ApplicationController(QObject* parent, QString directory,
     if (directory.isEmpty()) {
         if (updateMode() == "velopack")
             QTimer::singleShot(0, this, &ApplicationController::checkUpdates);
-        QTimer::singleShot(0, m_networkAssistant, &NetworkAssistant::refresh);
+        if (m_cloudflareEnabled)
+            QTimer::singleShot(0, this, &ApplicationController::refreshCloudflare);
     }
     if (!m_store.error().isEmpty())
         fail("Cannot open session database: " + m_store.error());
@@ -448,7 +451,7 @@ void ApplicationController::persist() {
         {"dhtEnabled", m_dhtEnabled},
         {"localDiscoveryEnabled", m_localDiscoveryEnabled},
         {"portMappingEnabled", m_portMappingEnabled},
-        {"cacheLimitGiB", m_cacheLimitGiB},
+        {"cloudflareEnabled", m_cloudflareEnabled},
         {"seedMinutes", m_seedMinutes},
         {"connectionLimit", m_connectionLimit},
         {"uploadLimitKiB", m_uploadLimitKiB},
@@ -1105,13 +1108,6 @@ void ApplicationController::setCachePath(QUrl url) {
         });
     });
 }
-void ApplicationController::setCacheLimitGiB(int value) {
-    m_cacheLimitGiB = qBound(1, value, 1024);
-    const auto bytes = qint64(m_cacheLimitGiB) * 1024 * 1024 * 1024;
-    QMetaObject::invokeMethod(m_context, [this, bytes] { m_engine->setCacheLimitBytes(bytes); });
-    persist();
-    emit changed();
-}
 void ApplicationController::setSeedMinutes(int value) {
     m_seedMinutes = qBound(0, value, 1440);
     persist();
@@ -1487,31 +1483,46 @@ void ApplicationController::installUpdate() {
         return;
     QCoreApplication::quit();
 }
+void ApplicationController::setCloudflareEnabled(bool enabled) {
+    if (enabled == m_cloudflareEnabled)
+        return;
+    m_cloudflareEnabled = enabled;
+    persist();
+    emit changed();
+    if (enabled)
+        refreshCloudflare();
+}
 bool ApplicationController::cloudflareInstalled() const {
-    return m_networkAssistant->installed();
+    return m_cloudflareEnabled && m_networkAssistant->installed();
 }
 bool ApplicationController::cloudflareBusy() const {
-    return m_networkAssistant->busy();
+    return m_cloudflareEnabled && m_networkAssistant->busy();
 }
 QString ApplicationController::cloudflareStatus() const {
-    return m_networkAssistant->status();
+    return m_cloudflareEnabled ? m_networkAssistant->status() : QString{};
 }
 void ApplicationController::refreshCloudflare() {
-    m_networkAssistant->refresh();
+    if (m_cloudflareEnabled)
+        m_networkAssistant->refresh();
 }
 void ApplicationController::connectCloudflare() {
-    m_networkAssistant->connectClient();
+    if (m_cloudflareEnabled)
+        m_networkAssistant->connectClient();
 }
 void ApplicationController::disconnectCloudflare() {
-    m_networkAssistant->disconnectClient();
+    if (m_cloudflareEnabled)
+        m_networkAssistant->disconnectClient();
 }
 void ApplicationController::setCloudflareMode(QString mode) {
-    m_networkAssistant->setMode(std::move(mode));
+    if (m_cloudflareEnabled)
+        m_networkAssistant->setMode(std::move(mode));
 }
 void ApplicationController::openCloudflareDownload() {
-    m_networkAssistant->openDownloadPage();
+    if (m_cloudflareEnabled)
+        m_networkAssistant->openDownloadPage();
 }
 void ApplicationController::openCloudflareClient() {
-    m_networkAssistant->openClient();
+    if (m_cloudflareEnabled)
+        m_networkAssistant->openClient();
 }
 } // namespace bitfly

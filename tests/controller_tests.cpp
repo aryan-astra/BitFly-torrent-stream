@@ -535,6 +535,23 @@ class ControllerTests final : public QObject {
         QCOMPARE(store.get("history").toList().size(), 1);
         QCOMPARE(store.get("history").toList().first().toMap().value("id").toString(), id);
     }
+    void defaultsLeaveTheSystemNetworkAlone() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        seed(directory.path());
+        ApplicationController controller(nullptr, directory.path());
+        QSignalSpy ready(&controller, &ApplicationController::workerReady);
+        QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 10000);
+        QVERIFY(!controller.property("cloudflareEnabled").toBool());
+        controller.refreshCloudflare();
+        QVERIFY(controller.cloudflareStatus().isEmpty());
+        QVERIFY(!controller.cloudflareBusy());
+        QVERIFY(controller.connectionLimit() >= 100 && controller.connectionLimit() <= 400);
+        QCOMPARE(controller.streamAheadMiB(), 256);
+        QCOMPARE(controller.seedMinutes(), 0);
+        QCOMPARE(controller.uploadLimitKiB(), 256);
+        QVERIFY(!controller.property("cacheLimitGiB").isValid());
+    }
     void playerArgumentsUseDedicatedInstances() {
         QTemporaryDir directory;
         const auto vlc = directory.filePath("vlc.exe");
