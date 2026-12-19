@@ -2,6 +2,7 @@
 #include "app/GraphicsDevice.h"
 #include "app/ThemeChime.h"
 #include "app/UpdateService.h"
+#include "app/WindowCaption.h"
 #include <QCursor>
 #include <QDir>
 #include <QElapsedTimer>
@@ -156,6 +157,9 @@ int runInterface(QGuiApplication& application, const QStringList& args, const QS
         });
     }
     placeWindow(window);
+#ifdef Q_OS_WIN
+    bitfly::WindowCaption caption(window);
+#endif
     window->show();
     return application.exec();
 }
