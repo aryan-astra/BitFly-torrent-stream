@@ -10,9 +10,11 @@
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QTemporaryDir>
 #include <QTest>
 #include <QUrl>
 #include <QVariantMap>
+#include <QWheelEvent>
 #include <cstdio>
 #include <functional>
 
@@ -37,6 +39,8 @@ class MockApp final : public QObject {
     Q_PROPERTY(QVariantList searchResults MEMBER m_searchResults NOTIFY changed)
     Q_PROPERTY(bool searchBusy MEMBER m_searchBusy NOTIFY changed)
     Q_PROPERTY(QString searchMessage MEMBER m_searchMessage NOTIFY changed)
+    Q_PROPERTY(QString updateMode MEMBER m_updateMode NOTIFY changed)
+    Q_PROPERTY(bool onlinePosters MEMBER m_onlinePosters NOTIFY changed)
     Q_PROPERTY(bool updateBusy MEMBER m_updateBusy NOTIFY changed)
     Q_PROPERTY(double updateProgress MEMBER m_updateProgress NOTIFY changed)
     Q_PROPERTY(bool updateReady MEMBER m_updateReady NOTIFY changed)
@@ -91,7 +95,10 @@ class MockApp final : public QObject {
                 const QString id = QString("shelf-%1").arg(i + 1);
                 const QString path = QDir(dir).filePath(QString("shelf-art-%1.png").arg(i % 12));
                 if (i < 12) {
-                    bitfly::writeCoverArt(path, title, QString::number(i), nullptr, 384);
+                    QImage poster(256, 384, QImage::Format_RGB32);
+                    poster.fill(QColor::fromHsl((i * 47 + 200) % 360, 90, 84));
+                    QDir().mkpath(dir);
+                    bitfly::writeArtworkImage(path, poster);
                     if (scenario == "cover-shapes" && i % 3 == 0)
                         QImage(path).scaled(384, 216, Qt::IgnoreAspectRatio).save(path);
                 }
@@ -102,7 +109,7 @@ class MockApp final : public QObject {
                                 {"total", qint64(420 + i * 137) * 1024 * 1024},
                                 {"available", i % 2 == 0},
                                 {"hasFrame", i % 3 == 0},
-                                {"thumbnailKind", i % 3 == 0 ? "frame" : "generated"},
+                                {"thumbnailKind", i % 3 == 0 ? "frame" : "poster"},
                                 {"artworkMode", i % 3 == 0 ? "frame" : "cover"},
                                 {"thumbnail", QUrl::fromLocalFile(path).toString()}});
             }
@@ -170,7 +177,10 @@ class MockApp final : public QObject {
                                       {"thumbnail", ""}}};
     }
 
-    Q_INVOKABLE void openInput(const QString&) {}
+    QStringList opened;
+    Q_INVOKABLE void openInput(const QString& value) {
+        opened.append(value);
+    }
     Q_INVOKABLE void openTorrent(const QUrl&) {}
     Q_INVOKABLE void play(const QString&, int) {}
     Q_INVOKABLE void playQueued(int) {}
@@ -205,10 +215,17 @@ class MockApp final : public QObject {
     }
     Q_INVOKABLE void resetLibraryArtwork(const QString&) {}
     Q_INVOKABLE void setLibraryArtwork(const QString&, const QUrl&) {}
-    Q_INVOKABLE void configureSearch(const QString& feed, const QString& key) {
+    Q_INVOKABLE bool configureSearch(const QString& feed, const QString& key) {
         m_searchFeed = feed;
         if (!key.isEmpty())
             m_searchKeySaved = true;
+        emit changed();
+        return true;
+    }
+    Q_INVOKABLE void forgetSearch() {
+        m_searchFeed.clear();
+        m_searchKeySaved = false;
+        m_searchResults.clear();
         emit changed();
     }
     Q_INVOKABLE void search(const QString& query) {
@@ -232,14 +249,17 @@ class MockApp final : public QObject {
         const QString path = QDir(QDir::tempPath())
                                  .filePath(landscape ? "bitfly-qml-smoke-covers/landscape.png"
                                                      : "bitfly-qml-smoke-covers/morph.png");
-        bitfly::writeCoverArt(path, "Cover transition fixture", "morph", nullptr, 384);
+        QImage cover(384, 384, QImage::Format_RGB32);
+        cover.fill(QColor("#294966"));
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        bitfly::writeArtworkImage(path, cover);
         if (landscape)
             QImage(path).scaled(384, 216, Qt::IgnoreAspectRatio).save(path);
         auto first = m_sessions.first().toMap();
         auto url = QUrl::fromLocalFile(path);
         url.setQuery("v=123");
         first.insert("thumbnail", url.toString());
-        first.insert("thumbnailKind", landscape ? "frame" : "generated");
+        first.insert("thumbnailKind", landscape ? "frame" : "poster");
         first.insert("artworkMode", landscape ? "frame" : "cover");
         first.insert("hasFrame", landscape);
         first.insert("previewStatus", "");
@@ -302,6 +322,8 @@ class MockApp final : public QObject {
     QString m_cloudflareStatus = "Cloudflare One Client is not installed.";
     bool m_reducedMotion = false, m_generatePreviews = true, m_dhtEnabled = true,
          m_localDiscoveryEnabled = true, m_portMappingEnabled = false;
+    QString m_updateMode = "portable";
+    bool m_onlinePosters = false;
     bool m_searchKeySaved = false, m_searchBusy = false, m_updateBusy = false,
          m_updateReady = false, m_cloudflareInstalled = false, m_cloudflareBusy = false;
     int m_downloadLimitKiB = 0;
@@ -321,6 +343,7 @@ int main(int argc, char** argv) {
     QString scenario = "dense";
     QString page = "Library";
     QString output;
+    bool dark = false;
     int width = 900;
     int height = 600;
     for (int i = 1; i < argc; ++i) {
@@ -331,6 +354,8 @@ int main(int argc, char** argv) {
             scenario = arg.mid(11);
         else if (arg.startsWith("--page="))
             page = arg.mid(7);
+        else if (arg == "--dark")
+            dark = true;
         else if (arg.startsWith("--output="))
             output = arg.mid(9);
         else if (arg.startsWith("--width="))
@@ -347,6 +372,9 @@ int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
     qInfo() << "Segoe UI available:" << QFontDatabase::families().contains("Segoe UI")
             << "default font:" << QFontInfo(app.font()).family();
+    QTemporaryDir preferences;
+    if (!preferences.isValid())
+        return 50;
     MockApp controller(scenario);
     QQmlApplicationEngine engine;
     QStringList qmlWarnings;
@@ -356,6 +384,8 @@ int main(int argc, char** argv) {
                              qmlWarnings.append(warning.toString());
                      });
     engine.rootContext()->setContextProperty("app", &controller);
+    engine.rootContext()->setContextProperty("preferencesLocation",
+                                             QUrl::fromLocalFile(preferences.filePath("ui.ini")));
     const auto mainUrl = QUrl::fromLocalFile(QStringLiteral(BITFLY_QML_MAIN));
     engine.load(mainUrl);
     if (engine.rootObjects().isEmpty()) {
@@ -379,6 +409,45 @@ int main(int argc, char** argv) {
     const auto click = [](QObject* button) {
         return button && QMetaObject::invokeMethod(button, "click");
     };
+    if (scenario == "empty") {
+        auto* dock = window->findChild<QObject*>("magnetDock");
+        auto* input = window->findChild<QQuickItem*>("magnetInput");
+        auto paste = [&](const QString& value) {
+            if (!input || !input->setProperty("text", value) ||
+                !QMetaObject::invokeMethod(input, "textEdited"))
+                return false;
+            QTest::qWait(360);
+            return true;
+        };
+        const QString hash(40, 'a');
+        if (!dock || !paste("magnet:?xt=urn:btih:abc") || !controller.opened.isEmpty() ||
+            dock->property("error").toString().isEmpty())
+            return 51;
+        const QString link = "magnet:?xt=urn:btih:" + hash + "&dn=something";
+        if (!paste(link) || controller.opened != QStringList{link} ||
+            dock->property("expanded").toBool())
+            return 52;
+        QTest::keyClick(window, Qt::Key_L, Qt::ControlModifier);
+        if (!QTest::qWaitFor([&] { return input->hasActiveFocus(); }, 800) || !paste(hash) ||
+            controller.opened.size() != 2 ||
+            controller.opened.last() != "magnet:?xt=urn:btih:" + hash)
+            return 53;
+        if (!click(window->findChild<QObject*>("expandMagnet")))
+            return 54;
+        QTest::qWait(300);
+    }
+    if (dark) {
+        auto* reveal = window->findChild<QObject*>("themeReveal");
+        auto* toggle = window->findChild<QObject*>("themeButton");
+        if (!reveal || !click(toggle) ||
+            !QTest::qWaitFor(
+                [&] {
+                    return !reveal->property("busy").toBool() &&
+                           toggle->property("iconName").toString() == "sun";
+                },
+                4000))
+            return 55;
+    }
     if (scenario == "dense") {
         window->setProperty("page", "Library");
         QTest::qWait(75);
@@ -524,6 +593,26 @@ int main(int argc, char** argv) {
                 instantiated);
             return 20;
         }
+        auto* grid = qobject_cast<QQuickItem*>(shelf);
+        if (!grid)
+            return 56;
+        auto scroll = [&](int delta) {
+            const QPointF point = grid->mapToScene(QPointF(45, 140));
+            QWheelEvent wheel(point, window->mapToGlobal(point.toPoint()), {}, QPoint(0, delta),
+                              Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(window, &wheel);
+            QTest::qWait(260);
+        };
+        const auto position = [shelf] { return shelf->property("contentY").toReal(); };
+        const auto start = position();
+        scroll(-120);
+        if (qAbs(position() - start - 96) > 1) {
+            qWarning() << "unexpected down step" << start << position();
+            return 57;
+        }
+        scroll(120);
+        if (qAbs(position() - start) > 1)
+            return 58;
         auto* query = window->findChild<QObject*>("libraryQuery");
         auto* filter = window->findChild<QObject*>("libraryFilter");
         auto* sort = window->findChild<QObject*>("librarySort");
