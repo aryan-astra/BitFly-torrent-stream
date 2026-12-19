@@ -24,9 +24,11 @@ class VelopackUpdate final {
     std::unique_ptr<vpkc_update_info_t, decltype(&vpkc_free_update_info)> m_update{
         nullptr, vpkc_free_update_info};
     QString m_root, m_currentVersion;
-    bool validatePlan() const;
+    bool validDeltaChain() const;
+    bool recordReconstruction();
     QString packagePath() const;
-    UpdatePackage m_package;
+    UpdatePackage m_package, m_rebuilt;
+    QByteArray m_rebuiltFrom;
     QByteArray m_updaterDigest;
 };
 } // namespace bitfly

@@ -178,6 +178,13 @@ class ServicesTests final : public QObject {
         QVERIFY(!updates.applyAndRestart());
         QVERIFY(!updates.ready);
         QVERIFY(updates.message.contains("blocked"));
+        updates.download();
+        QVERIFY2(updates.ready, qPrintable(updates.message));
+        QVERIFY(write("Update.exe", "other updater"));
+        QVERIFY(!updates.applyAndRestart());
+        QVERIFY(updates.message.contains("blocked"));
+        updates.check();
+        QVERIFY(!updates.ready);
         layout.IsPortable = true;
         VelopackUpdate portable(root.path(), "1.0.4");
         QVERIFY(!portable.open(vpkc_new_source_file(path.constData()), &layout));

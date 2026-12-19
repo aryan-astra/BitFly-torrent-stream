@@ -1,5 +1,4 @@
 #include "VelopackUpdate.h"
-#include "Platform.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
@@ -61,9 +60,15 @@ bool VelopackUpdate::open(vpkc_update_source_t* source, vpkc_locator_config_t* l
     return QByteArray(id) == "BitFly.Desktop" && QString::fromUtf8(versionText) == m_currentVersion;
 }
 
-bool VelopackUpdate::validatePlan() const {
-    if (!m_update || m_update->IsDowngrade ||
-        !m_package.validFor(m_currentVersion, channel, false) || m_update->DeltasToTargetCount > 10)
+bool VelopackUpdate::validDeltaChain() const {
+    if (!m_update->DeltasToTargetCount || m_update->DeltasToTargetCount > 10)
+        return false;
+    // Only use the installed base, never a pending package from another channel.
+    const auto base = package(m_update->BaseRelease);
+    const QString prefix = m_package.id + "-" + m_currentVersion;
+    if (base.id != m_package.id || base.version != m_currentVersion ||
+        (base.fileName != prefix + "-full.nupkg" &&
+         base.fileName != prefix + "-" + channel + "-full.nupkg"))
         return false;
     // Validate every remote filename before the SDK joins it to the packages directory.
     QString previous = m_currentVersion;
@@ -73,11 +78,34 @@ bool VelopackUpdate::validatePlan() const {
             return false;
         previous = delta.version;
     }
-    return !m_update->DeltasToTargetCount || previous == m_package.version;
+    return previous == m_package.version;
 }
 
 QString VelopackUpdate::packagePath() const {
     return m_root + "/packages/" + m_package.fileName;
+}
+
+bool VelopackUpdate::recordReconstruction() {
+    // The native patcher recompresses the archive, so a verified delta chain
+    // need not produce the same ZIP bytes as the separately published full asset.
+    vpkc_asset_t* pending = nullptr;
+    if (!vpkc_update_pending_restart(m_manager.get(), &pending))
+        return false;
+    auto rebuilt = package(pending);
+    vpkc_free_asset(pending);
+    if (rebuilt.id != m_package.id || rebuilt.version != m_package.version ||
+        rebuilt.fileName != m_package.fileName || !rebuilt.size || rebuilt.size > 256 * 1024 * 1024)
+        return false;
+
+    QFile file(packagePath());
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (QFileInfo(file).isSymLink() || !file.open(QIODevice::ReadOnly) ||
+        quint64(file.size()) != rebuilt.size || !hash.addData(&file))
+        return false;
+    rebuilt.sha256 = hash.result().toHex();
+    m_rebuiltFrom = m_package.sha256;
+    m_package = m_rebuilt = rebuilt;
+    return true;
 }
 
 void VelopackUpdate::check() {
@@ -95,19 +123,23 @@ void VelopackUpdate::check() {
         message = "Could not check GitHub for updates. Try again later.";
     } else {
         m_package = package(m_update->TargetFullRelease);
-        if (!validatePlan()) {
+        if (m_update->IsDowngrade || !m_package.validFor(m_currentVersion, channel, false)) {
             m_update.reset();
             message = "The release does not match this installation or lacks a valid checksum.";
             return;
         }
         version = m_package.version;
         message = "BitFly " + version + " is available.";
-        if (m_package.verified(packagePath())) {
+        // Reuse a reconstructed archive only within the process that verified
+        // the chain. A new process accepts only an exact published full hash.
+        if (m_rebuilt.fileName == m_package.fileName && m_rebuiltFrom == m_package.sha256)
+            m_package = m_rebuilt;
+        if (m_updaterDigest.isEmpty())
             m_updaterDigest = updaterDigest(m_root);
-            ready = !m_updaterDigest.isEmpty();
-            if (ready)
-                message = "BitFly " + version + " is ready to install.";
-        }
+        ready = !m_updaterDigest.isEmpty() && m_package.verified(packagePath()) &&
+                m_updaterDigest == updaterDigest(m_root);
+        if (ready)
+            message = "BitFly " + version + " is ready to install.";
     }
 }
 
@@ -117,13 +149,31 @@ void VelopackUpdate::download() {
     const auto report = [](void* context, size_t value) {
         static_cast<VelopackUpdate*>(context)->percent = int(qMin<size_t>(value, 100));
     };
+    // Velopack returns success without validating a pre-existing target.
+    // Discard only the exact stale cache entry on an explicit retry, then
+    // request the full package instead of using the suspect file as a base.
+    auto plan = *m_update;
+    const auto path = packagePath();
+    const QFileInfo cached(path);
+    const bool stale = cached.exists() || cached.isSymLink();
+    if (stale && (cached.isSymLink() || !cached.isFile() || !QFile::remove(path))) {
+        message = "Could not replace the cached update. Close other BitFly copies and retry.";
+        return;
+    }
+    if (stale || !validDeltaChain() || m_updaterDigest.isEmpty() ||
+        m_updaterDigest != updaterDigest(m_root)) {
+        plan.BaseRelease = nullptr;
+        plan.DeltasToTarget = nullptr;
+        plan.DeltasToTargetCount = 0;
+    }
+    m_package = package(plan.TargetFullRelease);
+    m_rebuilt = {};
     // DownloadUpdates can refresh Update.exe. Only run after explicit user consent.
-    if (!vpkc_download_updates(m_manager.get(), m_update.get(), report, this)) {
+    if (!vpkc_download_updates(m_manager.get(), &plan, report, this)) {
         message = "The update download failed. Check your connection and retry.";
         return;
     }
-    // Also verify the full result of a delta reconstruction and any reused cached file.
-    if (!m_package.verified(packagePath())) {
+    if (!m_package.verified(path) && !(plan.DeltasToTargetCount && recordReconstruction())) {
         message = "The update checksum did not match. Installation was blocked.";
         return;
     }
