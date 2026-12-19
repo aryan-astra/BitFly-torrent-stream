@@ -1,13 +1,14 @@
 # Testing
 
-Build with `BUILD_TESTING=ON` (the default). CTest registers eleven default groups, plus the installed-VLC preview group
-when configured with `-DBITFLY_TEST_INSTALLED_VLC=ON`:
+Build with `BUILD_TESTING=ON` (the default). CTest registers twelve default
+groups. Set `-DBITFLY_TEST_INSTALLED_VLC=ON` to add the installed-VLC preview group.
 
 | Test | What it covers |
 | --- | --- |
 | `http` | Byte ranges, request validation, token routing, host/absolute-target rejection, disconnect handling |
 | `torrent` | Scheduler deadlines, path handling, and deterministic streaming rules |
 | `app` | Version parsing and transactional SQLite persistence, including future-schema refusal |
+| `renderer` | Renderer overrides, input preservation, low memory, unavailable devices and software-only platforms |
 | `integration` | Real libtorrent sessions against a local throttled seeder, with optional VLC decode |
 | `recovery` | Corrupt v1/v2 resume fallback and cache-quota admission/recovery |
 | `qml_smoke`, `qml_search`, `qml_large_library` | Real QML, keyboard/help/selection/morph, search forwarding and virtualized 1000-entry shelf |
@@ -26,9 +27,8 @@ subsequent multi-key writes, and preserve the corrupt row and unrelated values.
 JSON null remains valid. A conflicting SQLite schema verifies that failed
 initialization does not advance `user_version`.
 
-`http`, `torrent`, `app` and `qml_smoke` use local deterministic data and need no
-public swarm. The local evidence run excluded the long `integration` suite and
-passed the other four in 2.46 seconds. CI now runs all six, including `recovery`.
+`http`, `torrent`, `app`, `renderer` and `qml_smoke` use local deterministic data
+and need no public swarm. CI runs the registered groups with CTest.
 `qml_smoke` loads the QML
 with a contract-shaped mock controller, checks navigation, stable delegate
 identity, selection preservation, and QML warnings, then renders a frame. It is a
@@ -76,18 +76,38 @@ disk-full or abrupt-process-kill simulations. Run only the new rows with:
   realLibtorrentStreamsRangesAndRestores:v1-quota
 ```
 
-To smoke-test a staged or installed package, run the application with a probe
-path and a bounded lifetime:
+## Renderer checks
+
+Run the following from a staged or installed application folder in PowerShell.
+The temporary directory isolates each mode from normal sessions. The probe is
+written only after Qt swaps a frame.
 
 ```powershell
-./BitFly.exe --startup-probe "$env:TEMP/bitfly-startup-probe.json" --quit-after 5000
+foreach ($mode in 'auto', 'software', 'd3d11') {
+    $data = Join-Path $env:TEMP "bitfly-$mode-$(New-Guid)"
+    New-Item -ItemType Directory -Path $data | Out-Null
+    $probe = Join-Path $data 'frame.json'
+    & ./BitFly.exe --renderer $mode --diagnostic-data-dir $data `
+        --startup-probe $probe --quit-after 3000 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "$mode failed with exit code $LASTEXITCODE" }
+    Get-Content -LiteralPath $probe -Raw -ErrorAction Stop | ConvertFrom-Json
+}
 ```
 
-Success requires exit code 0 within 30 seconds and a probe file containing a
-non-negative `firstFrameMs`. This proves that the packaged application created
-its window and rendered a first frame, then exited cleanly. It does not prove
-streaming, VLC decoding or installer behavior. CI runs this check for both x64
-and ARM64 immediately after packaging.
+Expect exit code 0 and a nonnegative `firstFrameMs`. Check the observed
+`renderer`, `rendererReason` and `reducedEffects` fields in each result.
+`software` always uses reduced effects. The default `auto` checks memory
+and hardware. `d3d11` bypasses the memory threshold, but unsupported hardware,
+offscreen windows and Qt software requests still select software. On a
+capable Windows desktop, look for `d3d11` and `reducedEffects: false`.
+
+If Qt fails during hardware initialization, the software retry reports
+`requested-software` and measures time from the start of the retry process.
+Measure elapsed wall time separately for end-to-end launch comparisons.
+The `renderer` unit tests exercise policy with simulated device results.
+Only a real Windows launch can establish that graphics drivers and the staged
+application work together. The packaging smoke check covers the first frame
+on x64 and ARM64. Streaming, VLC decoding and installation need separate checks.
 
 ARM64 requires native compilation, PE header validation, execution and a
 packaged launch. CI performs these on `windows-11-arm`; physical ARM64 VLC

@@ -13,10 +13,20 @@ Queued invocations carry commands. Copied QVariant snapshots carry UI state. lib
 internal network/disk threads. HTTP never blocks waiting for pieces. Small
 settings transactions run on the UI thread; large media I/O belongs to libtorrent.
 
-The QML interface uses the existing software scene graph with bounded raster
-artwork and short event-driven transitions. Earlier renderer measurements are
-historical; the redesigned build requires a fresh benchmark. Saved cover and
-search views are virtualized; background/cover/icon decode sizes are bounded.
+Qt Quick uses Direct3D 11 on Windows when the default adapter supports feature
+level 11.0 or higher. Qt owns the device. BitFly checks the actual DXGI adapter
+on the render thread because Qt can fall back to a software Direct3D device.
+If that happens or the hardware scene graph fails to initialize, BitFly
+releases the controller and opens the same interface once in a fresh process
+using Qt's software renderer. The new process receives the original input.
+
+Automatic selection skips the GPU probe on systems with at most 4 GiB of
+usable physical RAM or less than 768 MiB available at launch. These thresholds
+only affect startup selection. Offscreen tests and explicit software requests
+also skip the probe. The software path sets the
+`reducedEffects` QML property independently of the user's reduced-motion
+setting. Both renderers use the same virtualized cover and search views and
+bounded image decoding. See [renderer checks](TESTING.md#renderer-checks).
 
 ByteSource is the module boundary: opaque file IDs, length/MIME description,
 range demand, and nonblocking verified reads. HTTP has no filesystem interface.
@@ -49,13 +59,21 @@ SQLite uses WAL and transactional JSON values under a versioned schema. Torrent
 resume files are atomically replaced by the engine. Optional Torznab search and
 Cloudflare installed-client controls use bounded Qt network/process services on
 the GUI event loop; the torrent/HTTP worker owns all libtorrent access. Search
-keys are protected with Windows account DPAPI. Startup checks stable releases on
-every process launch and may download a size/SHA-256-verified official installer;
-installation requires an explicit action. Cloudflare is not bundled and is never
-connected or reconfigured on startup. See INTEGRATIONS.md for source and trust
-details. No telemetry is added.
+keys are protected with Windows account DPAPI. Users install Cloudflare
+separately. BitFly leaves the connection and configuration alone at startup.
 
-References: [Qt supported Windows targets](https://doc.qt.io/qt-6.8/windows.html),
+Direct Velopack installations support manual checks and downloads on a worker
+thread. Applying a verified package requires an explicit **Apply and restart**
+action. Microsoft Store installations rely on Store updates. ZIP users replace
+the extracted application folder manually. See [application updates](INTEGRATIONS.md#application-updates)
+for the trust model and package checks.
+
+## References
+
+[Qt supported Windows targets](https://doc.qt.io/qt-6.8/windows.html),
+[Qt Quick graphics on Windows](https://doc.qt.io/qt-6.8/windows-graphics.html),
+[Qt Quick scene graph errors](https://doc.qt.io/qt-6.8/qquickwindow.html#sceneGraphError),
+[D3D11 feature levels](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-d3d11createdevice),
 [libtorrent streaming](https://www.libtorrent.org/streaming.html),
 [QProcess](https://doc.qt.io/qt-6.8/qprocess.html),
 [GitHub runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
