@@ -10,8 +10,8 @@ All notable user-visible changes are recorded here. The format follows
 ## Unreleased — New in this build
 
 > - Browse your library by poster, title or video frame. Missing posters are found automatically using FreeAPI.pro.
-> - Choose an installed media player and switch between light and dark themes.
-> - Home combines incoming bits into one beam of light. You can read this changelog offline.
+> - Search your library, active videos and queue together as you type.
+> - Choose an installed media player. Home now shows a single white beam in both themes.
 
 ## 1.0.4 — Pick up where you left off
 
