@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-Rectangle {
+Item {
     id: root
     required property int total
     required property int matches
@@ -25,92 +25,101 @@ Rectangle {
         criteriaChanged()
     }
 
-    implicitHeight: 52
-    color: Theme.surface
-    radius: Theme.radiusLarge
-    border.color: Theme.line
-
-    component Picker: ComboBox {
-        id: picker
-        implicitHeight: 34
-        implicitWidth: 134
-        font.family: Theme.fontFamily
-        font.pixelSize: 13
-        leftPadding: 10
-        rightPadding: 28
-        indicator: Label {
-            x: picker.width - width - 10
-            anchors.verticalCenter: parent.verticalCenter
-            text: "▾"
-            color: Theme.secondary
-        }
-        background: Rectangle {
-            radius: Theme.radiusSmall
-            color: picker.hovered ? Theme.raisedHover : Theme.raised
-            border.color: picker.activeFocus ? Theme.accent : Theme.line
-        }
-    }
+    implicitHeight: 40
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: 16
-        anchors.rightMargin: 9
         spacing: 8
-        Label {
-            text: "Saved streams"
-            font.family: Theme.displayFamily
-            font.pixelSize: 19
-            color: Theme.ink
-        }
-        Label {
-            text: root.filtered ? root.matches + " / " + root.total : root.total.toString()
-            font.pixelSize: 13
-            font.weight: Font.DemiBold
-            color: Theme.secondary
-        }
-        Item { Layout.fillWidth: true; Layout.maximumWidth: Math.max(0, root.width - 780) }
+
         TextField {
             id: search
             objectName: "libraryQuery"
             Layout.fillWidth: true
-            Layout.minimumWidth: 108
-            implicitHeight: 34
-            leftPadding: 11
-            rightPadding: clearButton.visible ? clearButton.width + 4 : 8
-            font.pixelSize: 13
+            Layout.preferredWidth: 332
+            Layout.minimumWidth: 128
+            Layout.maximumWidth: 332
+            implicitWidth: 240
+            implicitHeight: 36
+            leftPadding: 36
+            rightPadding: clearButton.visible ? clearButton.width + 6 : shortcut.visible ? 60 : 10
+            font.family: Theme.fontFamily
+            font.pixelSize: 14
             color: Theme.ink
             placeholderTextColor: Theme.faint
-            placeholderText: width > 220 ? "Find a title or file    Ctrl+F" : "Find a title or file"
+            placeholderText: width > 185 ? "Find a title or file" : "Find a title"
             Accessible.name: "Find saved streams by title or filename"
             selectByMouse: true
             Keys.onEscapePressed: root.resetFilters()
             onTextEdited: root.criteriaChanged()
             background: Rectangle {
-                radius: Theme.radiusSmall
-                color: Theme.window
-                border.color: search.activeFocus ? Theme.accent : Theme.line
+                radius: Theme.radius
+                color: search.activeFocus ? Theme.surface : Theme.panel
+                border.color: search.activeFocus ? Theme.accent : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.fastMotion } }
+            }
+            NavIcon {
+                anchors.left: parent.left
+                anchors.leftMargin: 11
+                anchors.verticalCenter: parent.verticalCenter
+                width: 17
+                height: 17
+                name: "search"
+                color: search.activeFocus ? Theme.accent : Theme.faint
+            }
+            Label {
+                id: shortcut
+                anchors.right: parent.right
+                anchors.rightMargin: 13
+                anchors.verticalCenter: parent.verticalCenter
+                visible: !search.activeFocus && !search.text.length && search.width > 230
+                text: "Ctrl+F"
+                font.family: Theme.fontFamily
+                font.pixelSize: 12
+                color: Theme.faint
             }
             IconButton {
                 id: clearButton
                 anchors.right: parent.right
+                anchors.rightMargin: 3
                 anchors.verticalCenter: parent.verticalCenter
                 visible: search.text.length > 0
-                glyph: "×"
+                iconName: "close"
                 hint: "Clear search"
-                onClicked: { search.clear(); root.focusSearch(); root.criteriaChanged() }
+                onClicked: {
+                    search.clear()
+                    root.focusSearch()
+                    root.criteriaChanged()
+                }
             }
         }
-        Picker {
+
+        Label {
+            Layout.leftMargin: 6
+            visible: root.width >= 594
+            text: root.filtered ? root.matches + " of " + root.total : root.total + " saved"
+            font.family: Theme.fontFamily
+            font.pixelSize: 13
+            color: Theme.faint
+        }
+        Item { Layout.fillWidth: true; Layout.preferredWidth: 0 }
+
+        PolishedCombo {
             id: filter
             objectName: "libraryFilter"
             Accessible.name: "Filter saved streams by availability"
+            compact: true
+            iconName: "filter"
+            Layout.preferredWidth: 139
             model: ["All streams", "On device", "Links only"]
             onActivated: root.criteriaChanged()
         }
-        Picker {
+        PolishedCombo {
             id: sort
             objectName: "librarySort"
             Accessible.name: "Sort saved streams"
+            compact: true
+            iconName: "sort"
+            Layout.preferredWidth: 145
             model: ["Recent first", "Title A–Z", "Largest first"]
             onActivated: root.criteriaChanged()
         }
