@@ -48,7 +48,7 @@ class ApplicationController : public QObject {
     Q_PROPERTY(QString updateMessage READ updateMessage NOTIFY changed)
     Q_PROPERTY(QString updateMode READ updateMode CONSTANT)
     Q_PROPERTY(QUrl releaseUrl READ releaseUrl NOTIFY changed)
-    Q_PROPERTY(QString searchFeed MEMBER m_searchFeed NOTIFY changed)
+    Q_PROPERTY(QString searchFeed READ searchFeed NOTIFY changed)
     Q_PROPERTY(bool searchKeySaved READ searchKeySaved NOTIFY changed)
     Q_PROPERTY(QVariantList searchResults READ searchResults NOTIFY changed)
     Q_PROPERTY(bool searchBusy READ searchBusy NOTIFY changed)
@@ -129,6 +129,9 @@ class ApplicationController : public QObject {
     void setDhtEnabled(bool value);
     void setLocalDiscoveryEnabled(bool value);
     void setPortMappingEnabled(bool value);
+    QString searchFeed() const {
+        return m_searchFeed;
+    }
     bool searchKeySaved() const {
         return !m_searchKey.isEmpty();
     }
@@ -142,7 +145,8 @@ class ApplicationController : public QObject {
     bool cloudflareInstalled() const;
     bool cloudflareBusy() const;
     QString cloudflareStatus() const;
-    Q_INVOKABLE void configureSearch(QString feed, QString apiKey);
+    Q_INVOKABLE bool configureSearch(QString feed, QString apiKey);
+    Q_INVOKABLE void forgetSearch();
     Q_INVOKABLE void search(QString query);
     Q_INVOKABLE void cancelSearch();
     Q_INVOKABLE void openSearchResult(int index);
@@ -244,6 +248,7 @@ class ApplicationController : public QObject {
     QHash<QString, int> m_previewFailures;
     QHash<QString, QString> m_previewStatus;
     QString m_searchFeed, m_searchKey, m_protectedSearchKey;
+    bool m_searchUseEnvironment = true;
     QHash<QString, QProcess*> m_players;
     QHash<QString, int> m_seedGeneration;
     QNetworkAccessManager m_network;

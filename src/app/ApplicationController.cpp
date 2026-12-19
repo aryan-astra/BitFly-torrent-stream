@@ -107,7 +107,8 @@ ApplicationController::ApplicationController(QObject* parent, QString directory)
     m_searchFeed = m_store.get("searchFeed").toString();
     m_protectedSearchKey = m_store.get("searchKeyProtected").toString();
     m_searchKey = unprotectSecret(QByteArray::fromBase64(m_protectedSearchKey.toLatin1()));
-    if (m_searchKey.isEmpty())
+    m_searchUseEnvironment = m_store.get("searchUseEnvironment", true).toBool();
+    if (m_searchUseEnvironment && m_searchKey.isEmpty() && !m_searchFeed.isEmpty())
         m_searchKey = qEnvironmentVariable("BITFLY_SEARCH_API_KEY");
     m_search = new SearchService(this);
     if (!m_searchFeed.isEmpty())
@@ -384,6 +385,7 @@ void ApplicationController::persist() {
         {"history", m_history},
         {"queue", m_queue},
         {"searchFeed", m_searchFeed},
+        {"searchUseEnvironment", m_searchUseEnvironment},
         {"searchKeyProtected", m_protectedSearchKey}};
     if (!m_store.putMany(values))
         fail("Cannot save settings: " + m_store.error());
@@ -1249,27 +1251,47 @@ bool ApplicationController::searchBusy() const {
 QString ApplicationController::searchMessage() const {
     return m_search->message();
 }
-void ApplicationController::configureSearch(QString feed, QString apiKey) {
+bool ApplicationController::configureSearch(QString feed, QString apiKey) {
     QUrl url(feed.trimmed());
     QUrlQuery query(url);
-    if (apiKey.isEmpty())
-        apiKey = query.queryItemValue("apikey", QUrl::FullyDecoded);
-    query.removeAllQueryItems("apikey");
+    for (const auto& [key, value] : query.queryItems(QUrl::FullyDecoded)) {
+        if (key.compare("apikey", Qt::CaseInsensitive) != 0)
+            continue;
+        if (apiKey.isEmpty())
+            apiKey = value;
+        query.removeAllQueryItems(key);
+    }
     url.setQuery(query);
-    if (apiKey.isEmpty())
+    const bool sameOrigin = SearchService::sameOrigin(url, QUrl(m_searchFeed));
+    // A provider switch must also prevent an environment key resurfacing after restart.
+    const bool useEnvironment = m_searchUseEnvironment && (sameOrigin || m_searchFeed.isEmpty());
+    if (apiKey.isEmpty() && sameOrigin)
         apiKey = m_searchKey;
+    if (apiKey.isEmpty() && useEnvironment)
+        apiKey = qEnvironmentVariable("BITFLY_SEARCH_API_KEY");
     const auto encrypted = protectSecret(apiKey);
     if (!apiKey.isEmpty() && encrypted.isEmpty()) {
         fail("Could not protect the indexer key with your Windows account.");
-        return;
+        return false;
     }
     if (!m_search->configure(url, apiKey)) {
         emit changed();
-        return;
+        return false;
     }
     m_searchFeed = url.toString();
+    m_searchUseEnvironment = useEnvironment;
     m_searchKey = apiKey;
     m_protectedSearchKey = QString::fromLatin1(encrypted.toBase64());
+    persist();
+    emit changed();
+    return m_store.error().isEmpty();
+}
+void ApplicationController::forgetSearch() {
+    m_searchFeed.clear();
+    m_searchKey.clear();
+    m_protectedSearchKey.clear();
+    m_searchUseEnvironment = false;
+    m_search->clearConnection();
     persist();
     emit changed();
 }

@@ -132,6 +132,38 @@ class ControllerTests final : public QObject {
                      QColor(Qt::red));
         }
     }
+    void bindsSearchKeyToTheSavedOrigin() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        seed(directory.path());
+        {
+            ApplicationController controller(nullptr, directory.path());
+            QSignalSpy ready(&controller, &ApplicationController::workerReady);
+            QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 10000);
+            QVERIFY(controller.configureSearch("https://first.example/feed?ApiKey=test-indexer-key",
+                                               ""));
+            QCOMPARE(controller.searchFeed(), "https://first.example/feed");
+            QVERIFY(controller.configureSearch("https://first.example:443/other", ""));
+            QVERIFY(controller.searchKeySaved());
+            QVERIFY(!controller.configureSearch("http://insecure.example/feed", ""));
+            QCOMPARE(controller.searchFeed(), "https://first.example:443/other");
+            QVERIFY(controller.searchKeySaved());
+            QVERIFY(controller.configureSearch("https://first.example:9443/feed", ""));
+            QVERIFY(!controller.searchKeySaved());
+            QVERIFY(controller.configureSearch("https://first.example/feed", "new-key"));
+            QVERIFY(controller.configureSearch("https://second.example/feed", ""));
+            QVERIFY(!controller.searchKeySaved());
+            QVERIFY(controller.configureSearch("https://second.example/feed", "test-key"));
+            controller.forgetSearch();
+            QVERIFY(!controller.searchKeySaved());
+            QVERIFY(controller.searchFeed().isEmpty());
+            QVERIFY(controller.searchResults().isEmpty());
+        }
+        SessionStore store(directory.filePath("sessions.sqlite"));
+        QVERIFY(store.get("searchFeed").toString().isEmpty());
+        QVERIFY(store.get("searchKeyProtected").toString().isEmpty());
+        QVERIFY(!store.get("searchUseEnvironment", true).toBool());
+    }
     void switchesArtworkOfflineAndPurgesOnlyOwnedFiles() {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
