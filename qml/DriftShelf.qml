@@ -6,6 +6,7 @@ import QtQuick.Layouts
 Control {
     id: root
     required property var entries
+    required property string artworkView
     property int currentIndex: 0
     readonly property int count: entries ? entries.length : 0
     readonly property var currentEntry: count ? entries[currentIndex] || ({}) : ({})
@@ -20,20 +21,22 @@ Control {
 
     implicitHeight: 450
     focus: true
-    activeFocusOnTab: count > 0
+    activeFocusOnTab: count > 0 || activeFocus
     Accessible.role: Accessible.Grouping
     Accessible.name: count ? titleOf(currentEntry) + ", " + counter.text : "Saved streams"
     readonly property bool compact: height < 350
-    readonly property real posterWidth: Math.max(1, Math.round(Math.min(deck.height * 0.76, width * 0.31)))
-    readonly property real stride: Math.min(width * 0.178, posterWidth * 0.62)
+    readonly property bool landscape: artworkView !== "poster"
+    readonly property real posterWidth: Math.max(1, Math.round(landscape
+        ? Math.min(deck.height * 16 / 9, width * 0.49) : Math.min(deck.height * 0.76, width * 0.31)))
+    readonly property real stride: Math.min(width * (landscape ? 0.168 : 0.178), posterWidth * 0.62)
     property real position: 0
     property int destination: 0
 
     function titleOf(entry) {
         return String(entry.name || entry.fileName || "Untitled torrent")
     }
-    function wrapped(index) {
-        return count ? ((index % count) + count) % count : 0
+    function wrapped(index, size = count) {
+        return size ? ((index % size) + size) % size : 0
     }
     function ordinalFor(slot) {
         const slots = Math.min(count, 7)
@@ -48,7 +51,7 @@ Control {
         currentIndex = wrapped(destination)
         // Ignore model refreshes, cancelled drags and programmatic selection.
         // qmllint disable unqualified
-        if (fromInput && changed && Theme.soundEnabled && typeof themeChime !== "undefined")
+        if (fromInput && changed && typeof themeChime !== "undefined")
             themeChime.step(forward)
         // qmllint enable unqualified
         if (Theme.reducedMotion || Math.abs(position - destination) > 3) {
@@ -110,6 +113,7 @@ Control {
             delegate: Item {
                 id: card
                 required property int index
+                readonly property bool hasArtwork: cover.ready
                 // A slot changes its source only after it has left the fan.
                 readonly property int ordinal: root.ordinalFor(index)
                 readonly property var entry: root.count ? root.entries[root.wrapped(ordinal)] || ({}) : ({})
@@ -124,9 +128,9 @@ Control {
 
                 objectName: "libraryCard_" + (entry.id || "")
                 width: root.posterWidth
-                height: deck.height
+                height: root.landscape ? Math.round(width * 9 / 16) : deck.height
                 x: (deck.width - width) / 2 + side * root.stride * shift
-                y: depth * height * 0.019
+                y: (deck.height - height) / 2 + depth * height * 0.019
                 z: 4 - depth
                 opacity: Math.min(1, Math.max(0, (fadeEdge - depth) * 2.5))
                 visible: opacity > 0
@@ -143,7 +147,8 @@ Control {
                 Canvas {
                     anchors.centerIn: parent
                     width: 80
-                    height: 100
+                    height: root.landscape ? 53 : 100
+                    onHeightChanged: requestPaint()
                     scale: card.width / 62
                     smooth: true
                     opacity: Theme.dark ? 0.6 : 0.26
@@ -154,7 +159,7 @@ Control {
                         ctx.shadowColor = "#131610"
                         ctx.fillStyle = "#131610"
                         ctx.beginPath()
-                        ctx.roundedRect(9, 9, 62, 82, 4, 4)
+                        ctx.roundedRect(9, 9, 62, height - 18, 4, 4)
                         ctx.fill()
                     }
                 }
@@ -163,7 +168,8 @@ Control {
                     id: cover
                     objectName: "cover_" + (card.entry.id || "")
                     anchors.fill: parent
-                    source: String(card.entry.thumbnail || "")
+                    libraryEntry: card.entry
+                    artworkView: root.artworkView
                     placeholderTitle: root.titleOf(card.entry)
                     shelfOffset: card.offset
                 }
@@ -173,32 +179,6 @@ Control {
                     color: Qt.rgba(0.04, 0.05, 0.03, Math.min(0.22, card.depth * 0.095))
                     border.color: root.visualFocus && card.emphasis > 0.95 ? Theme.accent : "#20ffffff"
                     border.width: root.visualFocus && card.emphasis > 0.95 ? 2 : 1
-                }
-                Rectangle {
-                    anchors.fill: parent
-                    radius: cover.currentCornerRadius
-                    opacity: cover.ready && card.entry.thumbnailKind !== "poster" ? card.emphasis : 0
-                    gradient: Gradient {
-                        GradientStop { position: 0.46; color: "#0010130d" }
-                        GradientStop { position: 0.75; color: "#bd10130d" }
-                        GradientStop { position: 1; color: "#eb10130d" }
-                    }
-                    Label {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        anchors.bottom: parent.bottom
-                        anchors.bottomMargin: Math.round(card.height * 0.075)
-                        width: parent.width - 22
-                        textFormat: Text.PlainText
-                        text: root.titleOf(card.entry)
-                        font.family: "Georgia"
-                        font.weight: Font.Bold
-                        font.pixelSize: Math.max(15, Math.round(card.width * 0.089))
-                        color: "white"
-                        wrapMode: Text.Wrap
-                        elide: Text.ElideRight
-                        maximumLineCount: 2
-                        horizontalAlignment: Text.AlignHCenter
-                    }
                 }
             }
         }
@@ -265,17 +245,19 @@ Control {
             }
             onWheel: wheel => {
                 wheel.accepted = root.count > 1 && !dragging
-                if (!wheel.accepted || wheelGate.running) return
+                if (!wheel.accepted) return
                 const pixels = wheel.pixelDelta.x || wheel.pixelDelta.y
+                if (pixels && wheelGate.running) return
                 const delta = pixels ? wheel.pixelDelta : wheel.angleDelta
                 const value = Math.abs(delta.x) > Math.abs(delta.y) ? delta.x : delta.y
                 if (value * wheelDistance < 0) wheelDistance = 0
                 wheelDistance += value / (pixels ? 65 : 120)
                 wheelReset.restart()
                 if (Math.abs(wheelDistance) < 0.99) return
+                root.forceActiveFocus(Qt.MouseFocusReason)
                 root.moveTo(root.destination - Math.sign(wheelDistance), true)
                 wheelDistance = 0
-                wheelGate.restart()
+                if (pixels) wheelGate.restart()
             }
             Timer { id: wheelGate; interval: 145 }
             Timer { id: wheelReset; interval: 180; onTriggered: gestures.wheelDistance = 0 }
@@ -284,6 +266,7 @@ Control {
 
     MediaLabel {
         id: metadata
+        readonly property var frontCard: cards.itemAt(root.wrapped(root.destination, cards.count))
         anchors.bottom: actions.top
         anchors.bottomMargin: root.compact ? 6 : 11
         anchors.horizontalCenter: parent.horizontalCenter
@@ -294,8 +277,8 @@ Control {
         visible: root.count > 0
         text: {
             const parts = []
-            // A real poster already has its own typography. Keep our caption off the artwork.
-            if (root.currentEntry.thumbnailKind === "poster")
+            // Keep names off real artwork so a frame remains unobstructed.
+            if (frontCard?.hasArtwork)
                 parts.push(root.titleOf(root.currentEntry))
             parts.push(root.available ? "On device" : "Link only")
             if (root.currentEntry.total > 0) parts.push(Theme.humanSize(root.currentEntry.total))
@@ -426,6 +409,7 @@ Control {
                 Layout.fillWidth: true
                 ArtworkButton {
                     entry: root.currentEntry
+                    artworkView: root.artworkView
                     onChooseFile: { details.close(); root.artworkRequested(root.itemId) }
                     onSelectMode: mode => root.artworkModeRequested(root.itemId, mode)
                     onResetCover: root.resetCoverRequested(root.itemId)

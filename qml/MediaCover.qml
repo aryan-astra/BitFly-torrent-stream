@@ -3,7 +3,17 @@ import QtQuick
 
 Item {
     id: root
-    property url source
+    property var libraryEntry
+    property string artworkView
+    readonly property bool wide: artworkView === "frame" || artworkView === "title"
+    // Saved items can have both a cover and a capture, independently of playback artwork.
+    property url source: {
+        if (!libraryEntry || artworkView === "title") return ""
+        const frame = libraryEntry.thumbnailKind === "frame"
+        if (artworkView === "frame")
+            return libraryEntry.frameUrl || (frame && libraryEntry.thumbnail) || ""
+        return libraryEntry.coverUrl || (!frame && libraryEntry.thumbnail) || ""
+    }
     property bool animateReveal: false
     property string fileName
     property string placeholderTitle
@@ -40,12 +50,14 @@ Item {
             id: placeholder
             visible: root.missing
             readonly property real side: Math.max(-1, Math.min(1, root.shelfOffset))
+            readonly property real outer: Math.max(0, Math.min(1, Math.abs(root.shelfOffset) - 1))
             width: parent.width * 0.8
             anchors.verticalCenter: parent.verticalCenter
-            x: (parent.width - width) / 2 + side * parent.width * 0.24
-            scale: 1 - Math.abs(side) * 0.45
+            x: (parent.width - width) / 2 + side * parent.width * (root.wide ? 0.33 + outer * 0.04 : 0.24)
+            scale: 1 - Math.abs(side) * (root.wide ? 0.66 + outer * 0.06 : 0.45)
             spacing: Math.max(6, Math.round(root.height * 0.03))
             NavIcon {
+                visible: !root.wide
                 anchors.horizontalCenter: parent.horizontalCenter
                 name: "film"
                 width: Math.min(36, parent.width * 0.33)
@@ -59,20 +71,21 @@ Item {
                 textFormat: Text.PlainText
                 text: root.placeholderTitle
                 font.family: "Georgia"
-                font.pixelSize: Math.max(19, Math.round(root.width * 0.092))
+                font.pixelSize: Math.max(18, Math.round(Math.min(root.height * 0.14, root.width * 0.092)))
                 font.weight: Font.Bold
                 color: Theme.ink
                 wrapMode: Text.Wrap
                 elide: Text.ElideRight
-                maximumLineCount: 4
+                maximumLineCount: root.artworkView === "frame" ? 3 : 4
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                visible: !!text && root.height > 80
-                text: root.mediaFormat
+                visible: !!text && root.height > 80 && root.artworkView !== "title"
+                opacity: 1 - Math.abs(placeholder.side)
+                text: root.artworkView === "frame" ? "No frame yet" : root.mediaFormat
                 font.family: Theme.fontFamily
-                font.pixelSize: 12
-                font.letterSpacing: 1.6
+                font.pixelSize: root.artworkView === "frame" ? 13 : 12
+                font.letterSpacing: root.artworkView === "frame" ? 0 : 1.6
                 font.weight: Font.DemiBold
                 color: Theme.secondary
             }

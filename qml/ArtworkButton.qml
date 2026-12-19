@@ -6,6 +6,7 @@ import QtQuick.Layouts
 IconButton {
     id: root
     required property var entry
+    property string artworkView
     property bool live: false
     property bool autoCapture: false
     signal chooseFile()
@@ -13,7 +14,9 @@ IconButton {
     signal capture()
     signal resetCover()
 
-    readonly property bool useFrame: entry.artworkMode === "frame" && (hasFrame || (live && autoCapture))
+    readonly property bool useFrame: live ? entry.artworkMode === "frame" && (hasFrame || autoCapture)
+                                          : artworkView === "frame"
+    readonly property bool useCover: live ? !useFrame : artworkView === "poster"
     readonly property bool hasFrame: entry.hasFrame === true
     readonly property bool hasCustom: entry.hasCustomCover === true
     readonly property bool hasPoster: entry.hasPoster === true || entry.thumbnailKind === "poster"
@@ -77,13 +80,14 @@ IconButton {
         Option {
             id: poster
             symbol: "image"
-            offered: root.hasCustom || root.hasPoster || root.useFrame
+            offered: root.hasCustom || root.hasPoster || (root.live && root.useFrame)
             action: Action {
                 objectName: "useCover_" + root.entry.id
-                text: root.hasCustom ? "Use custom image" : root.hasPoster ? "Use poster" : "Hide video frame"
+                text: !root.live ? "Show posters in library"
+                    : root.hasCustom ? "Use custom image" : root.hasPoster ? "Use poster" : "Hide video frame"
                 checkable: root.hasCustom || root.hasPoster
-                checked: !root.useFrame
-                enabled: root.useFrame
+                checked: root.useCover
+                enabled: !root.useCover
                 onTriggered: root.selectMode("cover")
             }
         }
@@ -93,7 +97,8 @@ IconButton {
             offered: root.hasFrame || root.live
             action: Action {
                 objectName: "useFrame_" + root.entry.id
-                text: root.hasFrame ? "Use video frame" : "Capture video frame"
+                text: !root.live ? "Show frames in library"
+                    : root.hasFrame ? "Use video frame" : "Capture video frame"
                 checkable: root.hasFrame
                 checked: root.useFrame && root.hasFrame
                 enabled: root.hasFrame ? !root.useFrame : root.live
