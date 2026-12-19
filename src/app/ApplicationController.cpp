@@ -274,7 +274,7 @@ ApplicationController::ApplicationController(QObject* parent, QString directory,
                     row["vlcRunning"] = m_players.contains(id);
                     row["torrentState"] = row.value("state");
                     if (m_players.contains(id))
-                        row["state"] = "VLC open";
+                        row["state"] = "Playing";
                     else if (m_requested.contains(id) && row.value("error").toString().isEmpty())
                         row["state"] = "preparing";
                     item = row;
@@ -898,9 +898,16 @@ void ApplicationController::launch(QString id, QUrl url) {
                                           length = status.value("length").toInt();
                                 if (time < 0 || time > 604800 || (length > 0 && time > length))
                                     return;
+                                // VLC briefly reports the opening position before applying
+                                // --start-time. A deliberate backward seek must still stick.
                                 if (!poll->property("observed").toBool() && resume > 0 &&
-                                    time < qMax(1, resume - 5))
-                                    return;
+                                    time < qMax(1, resume - 5)) {
+                                    const int samples = poll->property("earlySamples").toInt();
+                                    if (samples < 2) {
+                                        poll->setProperty("earlySamples", samples + 1);
+                                        return;
+                                    }
+                                }
                                 poll->setProperty("observed", true);
                                 const int position =
                                     length > 0 && time >= length - qMin(15, length / 20) ? 0 : time;
@@ -975,7 +982,7 @@ bool ApplicationController::startQueued(int index) {
 }
 void ApplicationController::pause(QString id, bool paused) {
     if (paused && m_players.contains(id)) {
-        fail("Close this session’s VLC window before pausing its torrent.");
+        fail("Close the media player for this stream before pausing its torrent.");
         return;
     }
     if (paused) {
@@ -991,7 +998,7 @@ void ApplicationController::remove(QString id, bool deleteData) {
     if (m_removals.contains(id))
         return;
     if (m_players.contains(id)) {
-        fail("Close this session’s VLC window before removing its cached data.");
+        fail("Close the media player for this stream before removing its cached data.");
         return;
     }
     m_removals.insert(id, Removal::Stop);
@@ -1084,7 +1091,7 @@ void ApplicationController::purgeSaved(const QString& id, Removal action) {
         return;
     }
     if (m_players.contains(id)) {
-        fail("Close this session’s VLC window before deleting it from the library.");
+        fail("Close the media player for this stream before deleting it from the library.");
         return;
     }
     if (m_removals.contains(id))
@@ -1368,7 +1375,9 @@ void ApplicationController::artworkReady(QString id, QString kind) {
     if (m_stopping || m_forgotten.contains(id) ||
         (m_removals.contains(id) && (kind != "poster" || m_removals.value(id) == Removal::Forget)))
         return;
-    cancelPreview(id);
+    // A poster and a captured still can finish independently for this stream.
+    if (kind != "poster")
+        cancelPreview(id);
     for (auto& value : m_history) {
         auto row = value.toMap();
         if (row.value("id").toString() != id)
