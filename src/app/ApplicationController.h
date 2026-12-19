@@ -171,7 +171,7 @@ class ApplicationController : public QObject {
     Q_INVOKABLE void refreshPreview(QString id);
     Q_INVOKABLE void setArtworkMode(QString id, QString mode);
     Q_INVOKABLE void resetLibraryArtwork(QString id);
-    Q_INVOKABLE void setLibraryArtwork(QString id, QUrl file);
+    Q_INVOKABLE bool setLibraryArtwork(QString id, QUrl file);
     Q_INVOKABLE void openInput(QString input);
     Q_INVOKABLE void openTorrent(QUrl url);
     Q_INVOKABLE bool play(QString id, int index);

@@ -83,12 +83,22 @@ static int firstMediaFile(const QVariantList& files, const QString& previousName
 }
 
 static bool needsFrame(const QVariantMap& entry) {
-    return entry.value("artworkMode") == "frame" && !entry.value("hasFrame").toBool();
+    // Poster completion must not race an automatic frame capture. Keep both
+    // available to the gallery without changing explicit artwork choices.
+    return !entry.value("hasFrame").toBool() &&
+           (entry.value("artworkMode") == "frame" ||
+            (entry.value("artworkChoice") == "auto" && entry.value("hasVideo", true).toBool()));
+}
+
+static QString artworkUrl(const QString& path) {
+    auto url = QUrl::fromLocalFile(path);
+    url.setQuery("v=" + QString::number(QFileInfo(path).lastModified().toMSecsSinceEpoch()));
+    return url.toString();
 }
 
 static void copyArtwork(QVariantMap& row, const QVariantMap& entry) {
     for (const auto* key : {"thumbnail", "thumbnailRatio", "thumbnailKind", "artworkMode",
-                            "hasFrame", "hasCustomCover", "hasPoster"})
+                            "hasFrame", "hasCustomCover", "hasPoster", "coverUrl", "frameUrl"})
         row[key] = entry.value(key);
 }
 
@@ -124,7 +134,10 @@ ApplicationController::ApplicationController(QObject* parent, QString directory,
         m_playerPath = m_vlcPath;
     m_reducedMotion = m_store.get("reducedMotion", prefersReducedMotion()).toBool();
     m_generatePreviews = m_store.get("generatePreviews", true).toBool();
-    m_onlinePosters = m_store.get("onlinePosters", false).toBool();
+    // A normal launch always fills in missing artwork. Isolated diagnostics
+    // stay offline unless they explicitly supply a fixture or poster transport.
+    m_onlinePosters =
+        directory.isEmpty() || posterNetwork || m_store.get("onlinePosters", false).toBool();
     m_downloadLimitKiB = qBound(0, m_store.get("downloadLimitKiB", 0).toInt(), 102400);
     m_dhtEnabled = m_store.get("dhtEnabled", true).toBool();
     m_localDiscoveryEnabled = m_store.get("localDiscoveryEnabled", true).toBool();
@@ -154,8 +167,7 @@ ApplicationController::ApplicationController(QObject* parent, QString directory,
             [this](const QString& id, const QByteArray& jpeg) {
                 const auto entry = historyEntry(id);
                 if (!m_onlinePosters || m_stopping || m_removals.value(id) == Removal::Forget ||
-                    entry.isEmpty() || entry.value("artworkChoice") == "frame" ||
-                    entry.value("hasCustomCover").toBool())
+                    entry.isEmpty() || entry.value("hasCustomCover").toBool())
                     return;
                 if (writePoster(ownedPosterPath(m_dataRoot, id), jpeg))
                     artworkReady(id, "poster");
@@ -632,7 +644,9 @@ void ApplicationController::ensureThumbnail(QVariantMap& entry) {
                              : custom    ? "custom"
                              : hasPoster ? "poster"
                                          : "none";
-    if (m_onlinePosters && !m_stopping && !custom && !hasPoster && choice != "frame" &&
+    entry["coverUrl"] = custom ? artworkUrl(cover) : hasPoster ? artworkUrl(poster) : QString{};
+    entry["frameUrl"] = hasFrame ? artworkUrl(frame) : QString{};
+    if (m_onlinePosters && !m_stopping && !custom && !hasPoster &&
         entry.value("hasVideo", true).toBool()) {
         const auto name = entry.value("name").toString();
         const auto query = posterQuery(name);
@@ -644,9 +658,7 @@ void ApplicationController::ensureThumbnail(QVariantMap& entry) {
         return;
     }
     const QFileInfo image(showFrame ? frame : custom ? cover : poster);
-    auto url = QUrl::fromLocalFile(image.filePath());
-    url.setQuery("v=" + QString::number(image.lastModified().toMSecsSinceEpoch()));
-    entry["thumbnail"] = url.toString();
+    entry["thumbnail"] = entry.value(showFrame ? "frameUrl" : "coverUrl");
     const auto size = QImageReader(image.filePath()).size();
     entry["thumbnailRatio"] = size.width() / double(qMax(1, size.height()));
 }
@@ -1253,7 +1265,7 @@ void ApplicationController::capturePreview(QString id, QUrl url, bool refresh) {
     if (!m_generatePreviews || m_stopping || m_forgotten.contains(id) || m_removals.contains(id))
         return;
     const auto entry = historyEntry(id);
-    if (entry.value("artworkMode") != "frame" || (!refresh && !needsFrame(entry)))
+    if (refresh ? entry.value("artworkMode") != "frame" : !needsFrame(entry))
         return;
     const auto row = session(id);
     if (!videoFile(row.value("selectedName").toString()) || !validVlc(m_vlcPath) ||
@@ -1281,7 +1293,7 @@ void ApplicationController::artworkReady(QString id, QString kind) {
                 return;
             }
         }
-        if (kind == "frame" || kind == "custom")
+        if (kind == "custom")
             m_posters->cancel(id);
         if (kind != "captured" && kind != "poster")
             row["artworkChoice"] = kind == "frame" ? "frame" : "cover";
@@ -1358,30 +1370,31 @@ void ApplicationController::refreshPreview(QString id) {
         artworkReady(id, "frame");
     requestPreview(id, true);
 }
-void ApplicationController::setLibraryArtwork(QString id, QUrl file) {
+bool ApplicationController::setLibraryArtwork(QString id, QUrl file) {
     if (historyEntry(id).isEmpty() || !file.isLocalFile() ||
         QFileInfo(file.toLocalFile()).size() > 20 * 1024 * 1024) {
         fail("Choose a local image under 20 MB for an existing library entry.");
-        return;
+        return false;
     }
     QImageReader reader(file.toLocalFile());
     reader.setAutoTransform(true);
     const auto size = reader.size();
     if (!size.isValid() || size.width() > 4096 || size.height() > 4096) {
         fail("Choose an image no larger than 4096 × 4096 pixels.");
-        return;
+        return false;
     }
     reader.setScaledSize(size.scaled(512, 512, Qt::KeepAspectRatio));
     const auto image = reader.read();
     if (image.isNull()) {
         fail("This image could not be opened.");
-        return;
+        return false;
     }
     if (!writeArtworkImage(ownedThumbnailPath(m_dataRoot, id), image)) {
         fail("Could not save the library artwork.");
-        return;
+        return false;
     }
     artworkReady(id, "custom");
+    return true;
 }
 QVariantList ApplicationController::searchResults() const {
     return m_search->results();

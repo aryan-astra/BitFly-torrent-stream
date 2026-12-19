@@ -292,11 +292,11 @@ class ControllerTests final : public QObject {
             QSignalSpy ready(&controller, &ApplicationController::workerReady);
             QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 10000);
             auto saved = [&] { return controller.savedStreams().first().toMap(); };
-            QVERIFY(network.requests.isEmpty());
-            QVERIFY(controller.posterStatus().isEmpty());
+            // A first launch with an injected transport needs no manual lookup.
+            QVERIFY(controller.property("onlinePosters").toBool());
             QCOMPARE(saved().value("thumbnailKind").toString(), "frame");
-            controller.findPosters();
-            controller.findPosters();
+            QVERIFY(!saved().value("frameUrl").toString().isEmpty());
+            QVERIFY(saved().value("coverUrl").toString().isEmpty());
             QVERIFY(controller.posterBusy());
             QCOMPARE(network.requests.size(), 1);
             QCOMPARE(network.requests.first(), QUrl("https://freeapi.pro/api/msearch?q=Dune"));
@@ -305,7 +305,13 @@ class ControllerTests final : public QObject {
             service->ready(id, jpeg.data());
             QCOMPARE(saved().value("thumbnailKind").toString(), "poster");
             QVERIFY(saved().value("hasFrame").toBool());
+            const auto posterUrl = saved().value("coverUrl").toString();
+            const auto frameUrl = saved().value("frameUrl").toString();
+            QVERIFY(!posterUrl.isEmpty() && !frameUrl.isEmpty() && posterUrl != frameUrl);
+            QCOMPARE(saved().value("thumbnail").toString(), posterUrl);
             controller.setArtworkMode(id, "frame");
+            QCOMPARE(saved().value("coverUrl").toString(), posterUrl);
+            QCOMPARE(saved().value("thumbnail").toString(), frameUrl);
             QCOMPARE(saved().value("thumbnailKind").toString(), "frame");
             service->ready(id, jpeg.data());
             QCOMPARE(saved().value("thumbnailKind").toString(), "frame");
@@ -376,7 +382,13 @@ class ControllerTests final : public QObject {
             QCOMPARE(saved().value("thumbnailKind").toString(), "custom");
             QCOMPARE(QUrl(saved().value("thumbnail").toString()).toLocalFile(), cover);
             QVERIFY(saved().value("hasFrame").toBool());
+            const auto posterUrl = saved().value("coverUrl").toString();
+            const auto frameUrl = saved().value("frameUrl").toString();
+            QVERIFY(!posterUrl.isEmpty() && !frameUrl.isEmpty() && posterUrl != frameUrl);
+            QCOMPARE(saved().value("thumbnail").toString(), posterUrl);
             controller.setArtworkMode(id, "frame");
+            QCOMPARE(saved().value("coverUrl").toString(), posterUrl);
+            QCOMPARE(saved().value("thumbnail").toString(), frameUrl);
             QVERIFY(controller.error().isEmpty());
             QCOMPARE(QUrl(saved().value("thumbnail").toString()).toLocalFile(), frame);
             QVERIFY(saved().value("hasCustomCover").toBool());
