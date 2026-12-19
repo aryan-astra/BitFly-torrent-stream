@@ -1,6 +1,7 @@
 #include "PosterService.h"
 #include <QBuffer>
 #include <QImageReader>
+#include <QImageWriter>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -42,7 +43,12 @@ QByteArray scaledPoster(QByteArray bytes) {
         reader.setScaledSize(size.scaled(720, 1080, Qt::KeepAspectRatio));
     const auto image = reader.read();
     QBuffer output;
-    if (image.isNull() || !output.open(QIODevice::WriteOnly) || !image.save(&output, "JPEG", 90))
+    if (image.isNull() || !output.open(QIODevice::WriteOnly))
+        return {};
+    QImageWriter writer(&output, "jpeg");
+    writer.setQuality(90);
+    writer.setOptimizedWrite(true);
+    if (!writer.write(image))
         return {};
     return output.data();
 }

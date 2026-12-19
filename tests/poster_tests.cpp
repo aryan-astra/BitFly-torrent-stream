@@ -161,6 +161,28 @@ class PosterTests final : public QObject {
             QCOMPARE(QImage::fromData(args.last().toByteArray()).size(), QSize(720, 1080));
         }
     }
+    void storesSmallerPostersWithoutChangingDecodedPixels() {
+        QImage original(192, 288, QImage::Format_RGB32);
+        for (int y = 0; y < original.height(); ++y)
+            for (int x = 0; x < original.width(); ++x)
+                original.setPixel(x, y, qRgb(x, y / 2, (x + y) / 2));
+        QBuffer jpeg;
+        QVERIFY(jpeg.open(QIODevice::WriteOnly));
+        QVERIFY(original.save(&jpeg, "JPEG"));
+        QBuffer baseline;
+        QVERIFY(baseline.open(QIODevice::WriteOnly));
+        QVERIFY(QImage::fromData(jpeg.data()).save(&baseline, "JPEG", 90));
+
+        Network network;
+        network.responses = {catalog, jpeg.data()};
+        PosterService posters(network);
+        QSignalSpy ready(&posters, &PosterService::ready);
+        posters.enqueue("test", posterQuery("Dune 1984"));
+        QTRY_COMPARE(ready.size(), 1);
+        const auto stored = ready.first().last().toByteArray();
+        QCOMPARE(QImage::fromData(stored, "JPEG"), QImage::fromData(baseline.data()));
+        QVERIFY(stored.size() < baseline.size());
+    }
     void retriesTransientErrorsOnceAndAllowsManualRescan() {
         Network network;
         network.statuses = {503, 503, 404};
