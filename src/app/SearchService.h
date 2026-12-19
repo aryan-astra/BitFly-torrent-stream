@@ -13,6 +13,7 @@ class SearchService final : public QObject {
     explicit SearchService(QObject* parent = nullptr);
     ~SearchService() override;
     bool configure(QUrl feed, QString apiKey);
+    void clearConnection();
     void search(QString query);
     void cancel();
     void openResult(int index);

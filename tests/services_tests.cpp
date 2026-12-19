@@ -254,10 +254,12 @@ class ServicesTests final : public QObject {
         QVERIFY(service.configure(
             QUrl("http://127.0.0.1:" + QString::number(server.serverPort()) + "/torznab"),
             "fake-key"));
+        QVERIFY(service.message().isEmpty());
         QSignalSpy opened(&service, &SearchService::inputReady);
         service.search("a & b");
         QTRY_VERIFY_WITH_TIMEOUT(!service.busy(), 5000);
         QCOMPARE(service.results().size(), 1);
+        QCOMPARE(service.message(), QString("1 result"));
         const auto requestUrl = QUrl::fromEncoded(request.split(' ').value(1));
         const QUrlQuery parameters(requestUrl);
         QCOMPARE(parameters.queryItemValue("q"), "a & b");
@@ -265,6 +267,14 @@ class ServicesTests final : public QObject {
         service.openResult(0);
         QCOMPARE(opened.size(), 1);
         QCOMPARE(opened.at(0).at(0).toString(), magnet);
+        service.clearConnection();
+        QVERIFY(service.results().isEmpty());
+        QVERIFY(service.message().isEmpty());
+        service.openResult(0);
+        QCOMPARE(opened.size(), 1);
+        service.search("after reset");
+        QVERIFY(!service.busy());
+        QVERIFY(service.message().contains("Connect"));
     }
     void followsNoExternalProviderRedirectsAndCancels() {
         QTcpServer server;
@@ -292,6 +302,7 @@ class ServicesTests final : public QObject {
         QVERIFY(service.busy());
         service.cancel();
         QVERIFY(!service.busy());
+        QCOMPARE(service.message(), QString("Cancelled."));
     }
     void downloadsMetadataOnlyFromConfiguredOrigin() {
         QTcpServer server;

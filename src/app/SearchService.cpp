@@ -65,9 +65,17 @@ bool SearchService::configure(QUrl feed, QString apiKey) {
     m_feed = std::move(feed);
     m_apiKey = std::move(apiKey);
     m_results.clear();
-    m_message = "Search provider saved.";
+    m_message.clear();
     emit changed();
     return true;
+}
+void SearchService::clearConnection() {
+    cancel();
+    m_feed.clear();
+    m_apiKey.clear();
+    m_results.clear();
+    m_message.clear();
+    emit changed();
 }
 QVariantList SearchService::parseFeed(const QByteArray& data, const QUrl& feed, QString* error) {
     auto reject = [error](QString message) {
@@ -174,7 +182,7 @@ void SearchService::search(QString query) {
         return;
     }
     if (m_feed.isEmpty()) {
-        fail("Add a Jackett or Prowlarr Torznab feed in Settings first.");
+        fail("Connect a Jackett or Prowlarr feed in Search options first.");
         return;
     }
     cancel();
@@ -281,9 +289,13 @@ void SearchService::fetch(QUrl url, bool torrent, int redirects) {
         } else {
             QString error;
             m_results = parseFeed(m_body, m_feed, &error);
-            m_message = error.isEmpty() ? QString::number(m_results.size()) +
-                                              " results from your configured indexers."
-                                        : error;
+            if (!error.isEmpty())
+                m_message = error;
+            else if (m_results.isEmpty())
+                m_message = "No matches. Try another title.";
+            else
+                m_message = m_results.size() == 1 ? "1 result"
+                                                  : QString::number(m_results.size()) + " results";
         }
         m_body.clear();
         reply->deleteLater();
@@ -298,6 +310,7 @@ void SearchService::cancel() {
         m_reply.clear();
         reply->abort();
         reply->deleteLater();
+        m_message = "Cancelled.";
     }
     m_body.clear();
     emit changed();
