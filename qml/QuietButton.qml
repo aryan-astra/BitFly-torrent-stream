@@ -53,9 +53,19 @@ Button {
         color: !root.enabled ? (root.flat ? "transparent" : Qt.alpha(Theme.raised, 0.62))
              : root.destructive ? Theme.dangerWash
              : root.highlighted ? Theme.accent : root.flat ? "transparent" : Theme.raised
-        border.width: root.visualFocus ? 2
+        border.width: root.visualFocus && !root.highlighted ? 2
                     : !root.enabled || root.flat || root.destructive || root.highlighted ? 0 : 1
-        border.color: root.visualFocus ? (root.highlighted ? Theme.ink : Theme.accent) : Theme.line
+        border.color: root.visualFocus ? Theme.accent : Theme.line
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -4
+            visible: root.visualFocus && root.highlighted
+            radius: parent.radius + 4
+            color: "transparent"
+            border.color: Theme.accent
+            border.width: 2
+        }
 
         Rectangle {
             anchors.fill: parent
