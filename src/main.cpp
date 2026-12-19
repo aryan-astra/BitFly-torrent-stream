@@ -1,5 +1,6 @@
 #include "app/ApplicationController.h"
 #include "app/GraphicsDevice.h"
+#include "app/ThemeChime.h"
 #include "app/UpdateService.h"
 #include <QElapsedTimer>
 #include <QFile>
@@ -26,9 +27,11 @@ int runInterface(QGuiApplication& application, const QStringList& args, const QS
     const QString diagnosticDirectory =
         diagnostic >= 0 && diagnostic + 1 < args.size() ? args[diagnostic + 1] : QString();
     bitfly::ApplicationController controller(nullptr, diagnosticDirectory);
+    bitfly::ThemeChime themeChime;
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("app", &controller);
     engine.rootContext()->setContextProperty("reducedEffects", !renderer.accelerated);
+    engine.rootContext()->setContextProperty("themeChime", &themeChime);
     // Install graphics checks before Qt can expose the first frame.
     engine.setInitialProperties({{"visible", false}});
     engine.loadFromModule("BitFly", "Main");
