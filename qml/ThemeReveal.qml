@@ -43,6 +43,7 @@ Item {
         }
         origin = button.mapToItem(root, button.width / 2, button.height / 2)
         const ticket = ++request
+        const renderSize = Qt.size(surface.width, surface.height)
         progress = 0
         surfaceReady = false
         capture.start()
@@ -59,9 +60,9 @@ Item {
             if (!root.lightMode) {
                 root.target.grabToImage(next => {
                     if (ticket === root.request) after.source = next.url
-                })
+                }, renderSize)
             }
-        })) finish()
+        }, renderSize)) finish()
     }
 
     onWidthChanged: if (busy) finish()
@@ -83,7 +84,7 @@ Item {
         property: "progress"
         from: 0
         to: 1
-        duration: 1280
+        duration: 1580
         onFinished: root.finish()
     }
     Image {
@@ -94,24 +95,35 @@ Item {
     }
     Image { id: after; visible: false; cache: false }
 
-    // One short-lived surface. Only cells inside the advancing band need a transform.
+    // Bound both grabs and the temporary canvas to about 9 MB each at high DPI.
     Loader {
         id: surface
-        anchors.fill: parent
+        readonly property real ratio: Math.min(1,
+            Math.sqrt(2250000 / (root.width * root.height)) / Screen.devicePixelRatio)
+        width: Math.round(root.width * ratio)
+        height: Math.round(root.height * ratio)
+        transform: Scale {
+            xScale: surface.width ? root.width / surface.width : 1
+            yScale: surface.height ? root.height / surface.height : 1
+        }
         active: sweep.running
         sourceComponent: Canvas {
+            renderStrategy: Canvas.Threaded
             readonly property real time: root.progress
             onTimeChanged: requestPaint()
             onPainted: root.surfaceReady = true
             onPaint: {
                 if (before.status !== Image.Ready) return
                 const c = getContext("2d")
-                const px = root.origin.x, py = root.origin.y
+                const px = root.origin.x * width / root.width
+                const py = root.origin.y * height / root.height
                 const far = Math.hypot(Math.max(px, width - px), Math.max(py, height - py))
-                const size = Math.max(root.lightMode ? 32 : 20,
-                    Math.ceil(far / (root.lightMode ? 42 : 72)))
-                const band = Math.max(size * 3, far * 0.115)
-                const front = (far + band) * time * (0.62 + 0.38 * time)
+                const size = Math.max(root.lightMode ? 34 : 22,
+                    Math.ceil(far / (root.lightMode ? 38 : 58)))
+                const band = Math.max(size * 3, far * 0.14)
+                // Ease into and out of the wave without stalling at either corner.
+                const eased = time * time * (3 - 2 * time)
+                const front = (far + band) * (time * 0.72 + eased * 0.28)
                 const sx = before.sourceSize.width / width, sy = before.sourceSize.height / height
                 // A grabbed image keeps its device pixel ratio. Canvas takes the
                 // image extents in pixels and the destination origin in scene units.
@@ -124,6 +136,7 @@ Item {
                     const reach = Math.sqrt(front * front - dy * dy)
                     const first = Math.max(0, Math.ceil((px - reach) / size - 0.5) * size)
                     const last = Math.min(width, Math.round((px + reach) / size) * size)
+                    if (last <= first) continue
                     c.clearRect(first, y, last - first, h)
                     for (let x = first; x < last; x += size) {
                         const dx = x + size / 2 - px
@@ -134,7 +147,12 @@ Item {
                         const w = Math.min(size, width - x)
                         const face = Math.max(1, Math.round(Math.abs(Math.cos(angle)) * w))
                         const left = x + Math.round((w - face) / 2)
-                        const lift = h > 3 ? Math.round(tilt) : 0
+                        const lift = h > 3 ? Math.round(tilt * tilt) : 0
+                        if (phase < 0.5) {
+                            c.fillStyle = Theme.dark ? "#d5e4ef" : "#283347"
+                            c.globalAlpha = 1 - tilt
+                            c.fillRect(x, y, w, h)
+                        }
                         c.fillStyle = "#385368"
                         c.globalAlpha = tilt * 0.76
                         c.fillRect(x, y, w, h)
@@ -148,7 +166,7 @@ Item {
                                 left, y + lift, face * sx, (h - lift * 2) * sy)
                         }
                         c.fillStyle = "#e3faff"
-                        c.globalAlpha = tilt * 0.8
+                        c.globalAlpha = tilt * tilt * 0.8
                         c.fillRect(left + (phase < 0.5 ? face - 1 : 0), y + lift, 1.5, h - lift * 2)
                         c.globalAlpha = 1
                     }
