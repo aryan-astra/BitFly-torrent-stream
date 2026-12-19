@@ -42,7 +42,7 @@ Item {
             preferredRendererType: Shape.CurveRenderer
             ShapePath {
                 strokeWidth: -1
-                fillColor: Qt.lighter(Theme.accent, 1.5)
+                fillColor: "#f16c4c"
                 PathSvg { path: "M0 0 H14 L11 3 H5 L10 4 L6 8 H0 Z" }
             }
         }

@@ -6,15 +6,16 @@ import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Window
+import QtCore as Core
 
 ApplicationWindow {
     id: window
-    width: 1240
-    height: 800
-    minimumWidth: 940
-    minimumHeight: 640
+    width: 1060
+    height: 700
+    minimumWidth: 800
+    minimumHeight: 520
     visible: true
-    title: Qt.application.version.length ? "BitFly " + Qt.application.version : "BitFly"
+    title: "BitFly" + (Qt.application.version.length ? " " + Qt.application.version : "") + "  ·  Stream torrents seamlessly"
     color: Theme.window
     font.family: Theme.fontFamily
     palette.window: Theme.window
@@ -97,14 +98,14 @@ ApplicationWindow {
         sequence: "Ctrl+F"
         enabled: window.page === "Library" && window.savedRows.length > 0 && !removeDialog.visible && !endedDialog.visible
         onActivated: {
-            libraryScroll.headerItem.toolbar.focusSearch()
+            libraryScroll.tools?.focusSearch()
             libraryScroll.revealToolbar()
         }
     }
     Shortcut {
         sequence: "Ctrl+L"
         enabled: window.page === "Library" && !removeDialog.visible && !endedDialog.visible
-        onActivated: { magnetInput.forceActiveFocus(); magnetInput.selectAll() }
+        onActivated: magnetDock.activate()
     }
     Component.onCompleted: window.syncAll()
     Connections {
@@ -114,221 +115,147 @@ ApplicationWindow {
 
     Binding { target: Theme; property: "reducedMotion"; value: app.reducedMotion }
     readonly property bool lightEffects: typeof reducedEffects === "undefined" || reducedEffects
-    HoverHandler {
-        id: ambientPointer
-        blocking: false
-        enabled: !Theme.reducedMotion && window.active
-    }
-    AmbientField {
-        objectName: "ambientField"
-        anchors.fill: parent
-        lightMode: window.lightEffects
-        pointer: ambientPointer.point.position
-        tracking: ambientPointer.enabled && ambientPointer.hovered
-    }
-
-    RowLayout {
-        anchors.fill: parent
-        spacing: 0
-
-        // Left rail ------------------------------------------------------------
-        Rectangle {
-            Layout.preferredWidth: 190
-            Layout.fillHeight: true
-            color: Theme.rail
-            Rectangle { anchors.right: parent.right; height: parent.height; width: 1; color: Theme.line }
-
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 14
-                anchors.rightMargin: 14
-                anchors.topMargin: 22
-                anchors.bottomMargin: 18
-                spacing: 0
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 6
-                    Layout.bottomMargin: 26
-                    spacing: 10
-                    LaunchReveal {
-                        Layout.preferredWidth: 42
-                        Layout.preferredHeight: 42
-                    }
-                    Label {
-                        text: "BitFly"
-                        color: Theme.ink
-                        font.family: Theme.displayFamily
-                        font.pixelSize: 23
-                    }
-                }
-
-                NavItem {
-                    objectName: "navLibrary"
-                    label: "Library"
-                    iconName: "library"
-                    count: activeSessions.count + window.savedRows.length
-                    selected: window.page === "Library"
-                    Layout.fillWidth: true
-                    onClicked: window.page = "Library"
-                }
-                NavItem {
-                    objectName: "navQueue"
-                    label: "Queue"
-                    iconName: "queue"
-                    count: app.queue.length
-                    selected: window.page === "Queue"
-                    Layout.fillWidth: true
-                    Layout.topMargin: 3
-                    onClicked: window.page = "Queue"
-                }
-                NavItem {
-                    objectName: "navSearch"
-                    label: "Search"
-                    iconName: "search"
-                    selected: window.page === "Search"
-                    Layout.fillWidth: true
-                    Layout.topMargin: 3
-                    onClicked: window.page = "Search"
-                }
-                NavItem {
-                    objectName: "navSettings"
-                    label: "Settings"
-                    iconName: "settings"
-                    selected: window.page === "Settings"
-                    Layout.fillWidth: true
-                    Layout.topMargin: 3
-                    onClicked: window.page = "Settings"
-                }
-
-                Item { Layout.fillHeight: true }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 96
-                    radius: Theme.radius
-                    color: Theme.surface
-                    border.color: Theme.line
-                    ColumnLayout {
-                        anchors.fill: parent
-                        anchors.margins: 12
-                        spacing: 6
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Label {
-                                text: "CACHE"
-                                color: Theme.faint
-                                font.pixelSize: 12
-                                font.weight: Font.DemiBold
-                                font.letterSpacing: 1.2
-                            }
-                            Item { Layout.fillWidth: true }
-                            Label {
-                                text: Math.round(Number(app.cacheLimitGiB) > 0
-                                                ? (Number(app.cacheBytes) / (Number(app.cacheLimitGiB) * 1073741824)) * 100
-                                                : 0) + "%"
-                                color: Theme.secondary
-                                font.pixelSize: 12
-                            }
-                        }
-                        Label {
-                            text: Theme.humanSize(app.cacheBytes) + " of " + app.cacheLimitGiB + " GiB"
-                            color: Theme.ink
-                            font.pixelSize: 12
-                            font.weight: Font.DemiBold
-                        }
-                        Item {
-                            Layout.fillWidth: true
-                            implicitHeight: 4
-                            Rectangle { anchors.fill: parent; radius: 2; color: Theme.line }
-                            Rectangle {
-                                width: parent.width * Math.max(0, Math.min(1,
-                                    Number(app.cacheBytes) / Math.max(1, Number(app.cacheLimitGiB) * 1073741824)))
-                                height: parent.height
-                                radius: 2
-                                color: Theme.accent
-                                Behavior on width { NumberAnimation { duration: Theme.motion; easing.type: Easing.OutCubic } }
-                            }
-                        }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Rectangle {
-                                implicitWidth: 6; implicitHeight: 6; radius: 3
-                                Layout.alignment: Qt.AlignVCenter
-                                color: app.playerPath.length > 0 ? Theme.success : Theme.warning
-                            }
-                            Label {
-                                text: app.playerPath.length > 0 ? app.playerName + " ready" : "Choose a player"
-                                color: Theme.secondary
-                                font.pixelSize: 12
-                                Layout.fillWidth: true
-                                elide: Text.ElideRight
-                            }
-                            LinkButton {
-                                text: "Folder"
-                                onClicked: app.openStorageFolder()
-                            }
-                        }
-                    }
-                }
+    Binding { target: Theme; property: "glass"; value: !window.lightEffects }
+    Loader {
+        id: settingsStore
+        active: typeof preferencesLocation !== "undefined"
+        sourceComponent: Core.Settings {
+            location: preferencesLocation
+            property bool dark: false
+            property bool soundEnabled: true
+            Component.onCompleted: {
+                Theme.dark = dark
+                Theme.soundEnabled = soundEnabled
             }
         }
+    }
+    Connections {
+        target: Theme
+        function onDarkChanged() { if (settingsStore.item) settingsStore.item.dark = Theme.dark }
+        function onSoundEnabledChanged() { if (settingsStore.item) settingsStore.item.soundEnabled = Theme.soundEnabled }
+    }
+    Shortcut { sequence: "Ctrl+1"; onActivated: window.page = "Library" }
+    Shortcut { sequence: "Ctrl+2"; onActivated: window.page = "Queue" }
+    Shortcut { sequence: "Ctrl+3"; onActivated: window.page = "Search" }
+    Shortcut { sequence: "Ctrl+4"; onActivated: window.page = "Settings" }
 
-        // Main column ---------------------------------------------------------
+    ThemeReveal {
+        id: themeReveal
+        objectName: "themeReveal"
+        anchors.fill: parent
+        z: 1000
+        target: uiContent
+        onSwitchRequested: Theme.dark = !Theme.dark
+    }
+    Rectangle {
+        id: uiContent
+        anchors.fill: parent
+        color: Theme.window
+        HoverHandler {
+            id: ambientPointer
+            blocking: false
+            enabled: !Theme.reducedMotion && window.active
+        }
+        AmbientField {
+            objectName: "ambientField"
+            anchors.fill: parent
+            lightMode: window.lightEffects
+            pointer: ambientPointer.point.position
+            tracking: ambientPointer.enabled && ambientPointer.hovered
+        }
+
         ColumnLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
+            anchors.fill: parent
+            anchors.leftMargin: 22
+            anchors.rightMargin: 22
+            anchors.bottomMargin: 16
             spacing: 0
-
-            Rectangle {
+            Item {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 64
-                color: "#e8f6faff"
-                Label {
+                Layout.preferredHeight: window.height < 610 ? 70 : 86
+                Row {
                     anchors.left: parent.left
-                    anchors.leftMargin: 30
+                    anchors.leftMargin: 5
                     anchors.verticalCenter: parent.verticalCenter
-                    text: window.page
-                    color: Theme.ink
-                    font.family: Theme.displayFamily
-                    font.pixelSize: 30
-                }
-                Label {
-                    visible: diagnostics.visible && app.advanced
-                    anchors.right: diagnostics.left
-                    anchors.rightMargin: 14
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: app.connectionLimit + " peer slots · " + app.uploadLimitKiB + " KiB/s up · " + app.streamAheadMiB + " MiB read-ahead"
-                    color: Theme.secondary
-                    font.pixelSize: 12
-                }
-                LinkButton {
-                    id: diagnostics
-                    visible: window.page === "Library"
-                    anchors.right: parent.right
-                    anchors.rightMargin: 30
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: app.advanced ? "Hide diagnostics" : "Diagnostics"
-                    onClicked: app.advanced = !app.advanced
-                }
-                ComboBox {
-                    id: settingsJump
-                    visible: window.page === "Settings"
-                    anchors.right: parent.right
-                    anchors.rightMargin: 30
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 198
-                    height: 34
-                    currentIndex: -1
-                    displayText: "Jump to section…"
-                    Accessible.name: "Jump to settings section"
-                    model: settingsPage.item?.sections.map(section => section.title) ?? []
-                    onActivated: index => settingsPage.item.jumpTo(index)
-                    background: Rectangle {
-                        radius: Theme.radiusSmall
-                        color: Theme.surface
-                        border.color: settingsJump.activeFocus ? Theme.accent : Theme.line
+                    spacing: 10
+                    LaunchReveal { width: 34; height: 34 }
+                    Label {
+                        text: "BitFly"
+                        font.pixelSize: 21
+                        font.weight: Font.Bold
+                        font.letterSpacing: -0.6
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: Theme.ink
                     }
+                }
+                Rectangle {
+                    id: navigation
+                    readonly property real buttonWidth: Math.min(117, Math.floor((parent.width - 270) / 4))
+                    readonly property int selection: ["Library", "Queue", "Search", "Settings"].indexOf(window.page)
+                    anchors.centerIn: parent
+                    height: 48
+                    width: 4 * buttonWidth + 10
+                    radius: 24
+                    color: Theme.glass ? Qt.alpha(Theme.surface, 0.48) : Theme.raised
+                    border.color: Theme.edge
+                    Rectangle {
+                        x: 5 + navigation.buttonWidth * navigation.selection
+                        y: 5
+                        height: 38
+                        width: navigation.buttonWidth
+                        radius: 19
+                        color: Theme.surface
+                        border.color: Theme.dark ? Theme.line : Qt.alpha(Theme.ink, 0.055)
+                        Behavior on x { NumberAnimation { duration: Theme.motion; easing.type: Easing.OutCubic } }
+                    }
+                    Row {
+                        anchors.centerIn: parent
+                        NavItem {
+                            objectName: "navLibrary"
+                            width: navigation.buttonWidth
+                            label: "Library"
+                            iconName: "library"
+                            selected: window.page === label
+                            onClicked: window.page = label
+                        }
+                        NavItem {
+                            objectName: "navQueue"
+                            width: navigation.buttonWidth
+                            label: "Queue"
+                            iconName: "queue"
+                            selected: window.page === label
+                            onClicked: window.page = label
+                        }
+                        NavItem {
+                            objectName: "navSearch"
+                            width: navigation.buttonWidth
+                            label: "Search"
+                            iconName: "search"
+                            selected: window.page === label
+                            onClicked: window.page = label
+                        }
+                        NavItem {
+                            objectName: "navSettings"
+                            width: navigation.buttonWidth
+                            label: "Settings"
+                            iconName: "settings"
+                            selected: window.page === label
+                            onClicked: window.page = label
+                        }
+                    }
+                }
+                IconButton {
+                    id: themeButton
+                    objectName: "themeButton"
+                    anchors.right: parent.right
+                    anchors.rightMargin: 5
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 40
+                    height: 40
+                    iconSize: 21
+                    iconName: Theme.dark ? "sun" : "moon"
+                    hint: Theme.dark ? "Use light theme" : "Use dark theme"
+                    onClicked: themeReveal.start(themeButton)
                 }
             }
 
@@ -337,8 +264,6 @@ ApplicationWindow {
                 readonly property bool isError: app.error.length > 0
                 visible: isError || app.notice.length > 0
                 Layout.fillWidth: true
-                Layout.leftMargin: 30
-                Layout.rightMargin: 30
                 Layout.bottomMargin: 8
                 implicitHeight: bannerRow.implicitHeight + 18
                 radius: Theme.radius
@@ -390,668 +315,212 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
 
-                // Library -----------------------------------------------------
                 Item {
-                    ColumnLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 30
-                        anchors.rightMargin: 30
-                        anchors.topMargin: 8
-                        anchors.bottomMargin: 16
-                        spacing: 12
-
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 58
-                            radius: Theme.radiusLarge
-                            color: Theme.surface
-                            border.color: magnetInput.activeFocus ? Theme.accent : Theme.line
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 8
-                                anchors.rightMargin: 8
-                                spacing: 8
-                                Rectangle {
-                                    Layout.leftMargin: 4
-                                    implicitWidth: 74
-                                    implicitHeight: 30
-                                    radius: Theme.radiusSmall
-                                    color: Theme.accentWash
-                                    Label {
-                                        anchors.centerIn: parent
-                                        text: "MAGNET"
-                                        color: Theme.accent
-                                        font.pixelSize: 12
-                                        font.weight: Font.DemiBold
-                                        font.letterSpacing: 1
-                                    }
-                                }
-                                TextField {
-                                    id: magnetInput
-                                    Layout.fillWidth: true
-                                    Layout.minimumWidth: 120
-                                    implicitHeight: 40
-                                    placeholderText: "Paste a magnet link or info hash…"
-                                    Accessible.name: "Magnet link or info hash"
-                                    placeholderTextColor: Theme.faint
-                                    color: Theme.ink
-                                    selectByMouse: true
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 14
-                                    background: Rectangle { color: "transparent" }
-                                    onAccepted: if (addButton.enabled) addButton.clicked()
-                                }
-                                QuietButton {
-                                    text: "Open .torrent"
-                                    onClicked: torrentDialog.open()
-                                }
-                                QuietButton {
-                                    id: addButton
-                                    text: "Add stream"
-                                    highlighted: true
-                                    enabled: magnetInput.text.trim().length > 0
-                                    onClicked: {
-                                        app.openInput(magnetInput.text.trim())
-                                        magnetInput.clear()
-                                    }
-                                }
-                            }
+                    GridView {
+                        id: libraryScroll
+                        WheelGlide {
+                            view: libraryScroll
+                            onActiveChanged: if (active) libraryScroll.userHasScrolled = true
                         }
-
-                        GridView {
-                            id: libraryScroll
-                            objectName: "libraryRepeater"
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            clip: true
-                            model: window.savedMatches(headerItem?.toolbar)
-                            function revealToolbar() {
-                                if (!headerItem || !headerItem.toolbar.visible) return
-                                userHasScrolled = activeSessions.count > 0
-                                contentY = headerItem.y + headerItem.toolbar.y
-                                returnToBounds()
-                            }
-                            boundsBehavior: Flickable.StopAtBounds
-                            populate: Transition {
-                                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.fastMotion }
-                            }
-                            readonly property int columns: Math.max(2, Math.min(5, Math.floor(width / 218)))
-                            cellWidth: width / columns
-                            cellHeight: Math.ceil((cellWidth - 34) * 9 / 16) + 142
-                            cacheBuffer: cellHeight
-                            reuseItems: true
-                            property bool userHasScrolled: false
-                            onMovementStarted: userHasScrolled = true
-                            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                            header: ColumnLayout {
-                                property alias toolbar: savedTools
-                                width: libraryScroll.width
-                                spacing: 14
-                                onHeightChanged: {
-                                    if (!libraryScroll.userHasScrolled)
-                                        Qt.callLater(function () { libraryScroll.positionViewAtBeginning() })
-                                }
-                                Label {
-                                    visible: activeSessions.count > 0
-                                    Layout.topMargin: 6
-                                    text: "Active sessions (" + activeSessions.count + ")"
-                                    color: Theme.ink
-                                    font.family: Theme.displayFamily
-                                    font.pixelSize: 21
-                                }
-
-                                Item {
-                                    Layout.fillWidth: true
-                                    visible: activeSessions.count > 0
-                                    implicitHeight: activeFlow.childrenRect.height
-                                    Flow {
-                                        id: activeFlow
-                                        width: parent.width
-                                        spacing: 14
-                                        readonly property int columns: Math.max(2, Math.min(3, Math.floor(width / 400)))
-                                        Repeater {
-                                            objectName: "sessionRepeater"
-                                            model: activeSessions
-                                            delegate: SessionCard {
-                                                required property string rowId
-                                                required property var payload
-                                                objectName: "sessionCard_" + rowId
-                                                width: (activeFlow.width - (activeFlow.columns - 1) * activeFlow.spacing) / activeFlow.columns
-                                                session: payload
-                                                autoCapture: app.generatePreviews
-                                                onPlayRequested: (id, fileIndex) => app.play(id, fileIndex)
-                                                onQueueRequested: (id, fileIndex) => app.enqueue(id, fileIndex)
-                                                onPauseRequested: (id, paused) => app.pause(id, paused)
-                                                onArtworkRequested: id => { window.pendingArtworkId = id; artworkDialog.open() }
-                                                onArtworkModeRequested: (id, mode) => app.setArtworkMode(id, mode)
-                                                onResetCoverRequested: id => app.resetLibraryArtwork(id)
-                                                onRefreshRequested: id => app.refreshPreview(id)
-                                                onRevealRequested: id => app.revealSession(id)
-                                                onRemoveRequested: id => {
-                                                    window.pendingRemovalId = id
-                                                    window.pendingRemovalName = window.displayName(payload)
-                                                    window.pendingRemovalIsLibrary = false
-                                                    removeDialog.open()
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Item {
-                                    visible: activeSessions.count === 0 && window.savedRows.length === 0
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: Math.max(284, libraryScroll.height * 0.78)
-                                    ColumnLayout {
-                                        anchors.centerIn: parent
-                                        spacing: 10
-                                        NavIcon {
-                                            name: "library"
-                                            Layout.alignment: Qt.AlignHCenter
-                                            Layout.preferredHeight: 88
-                                            Layout.preferredWidth: 88
-                                            color: Theme.accent
-                                        }
-                                        Label {
-                                            Layout.alignment: Qt.AlignHCenter
-                                            text: "Your first stream"
-                                            color: Theme.ink
-                                            font.family: Theme.displayFamily
-                                            font.pixelSize: 30
-                                        }
-                                        Label {
-                                            Layout.alignment: Qt.AlignHCenter
-                                            text: "Add a magnet link or a .torrent file, then choose a video to play."
-                                            color: Theme.secondary
-                                            font.pixelSize: 15
-                                        }
-                                        RowLayout {
-                                            Layout.topMargin: 8
-                                            Layout.alignment: Qt.AlignHCenter
-                                            spacing: 8
-                                            QuietButton {
-                                                text: "Add a magnet link"
-                                                highlighted: true
-                                                onClicked: magnetInput.forceActiveFocus()
-                                            }
-                                            QuietButton { text: "Open .torrent"; onClicked: torrentDialog.open() }
-                                        }
-                                    }
-                                }
-
-                                LibraryToolbar {
-                                    id: savedTools
-                                    visible: total > 0
-                                    Layout.fillWidth: true
-                                    total: window.savedRows.length
-                                    matches: libraryScroll.count
-                                    onCriteriaChanged: Qt.callLater(libraryScroll.revealToolbar)
-                                }
-                                Rectangle {
-                                    visible: window.savedRows.length > 0 && libraryScroll.count === 0
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 106
-                                    radius: Theme.radiusLarge
-                                    color: Theme.surface
-                                    border.color: Theme.line
-                                    ColumnLayout {
-                                        anchors.centerIn: parent
-                                        spacing: 8
-                                        Label {
-                                            text: "No saved streams match your filters."
-                                            color: Theme.secondary
-                                            font.pixelSize: 15
-                                        }
-                                        QuietButton {
-                                            objectName: "clearLibraryFilters"
-                                            Layout.alignment: Qt.AlignHCenter
-                                            text: "Clear filters"
-                                            onClicked: savedTools.resetFilters()
-                                        }
-                                    }
-                                }
-                            }
-                            delegate: Item {
-                                id: shelfCell
-                                required property var modelData
-                                width: libraryScroll.cellWidth
-                                height: libraryScroll.cellHeight
-                                PosterCard {
-                                    objectName: "libraryCard_" + shelfCell.modelData.id
-                                    anchors.top: parent.top
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.margins: 7
-                                    entry: shelfCell.modelData
-                                    onArtworkModeRequested: (id, mode) => app.setArtworkMode(id, mode)
-                                    onResetCoverRequested: id => app.resetLibraryArtwork(id)
-                                    onPlayRequested: id => app.relaunch(id)
-                                    onArtworkRequested: id => { window.pendingArtworkId = id; artworkDialog.open() }
-                                    onRevealRequested: id => app.revealSession(id)
-                                    onRemoveRequested: id => {
-                                        window.pendingRemovalId = id
-                                        window.pendingRemovalName = window.displayName(shelfCell.modelData)
-                                        window.pendingRemovalIsLibrary = true
-                                        window.pendingHasFiles = shelfCell.modelData.available === true
-                                        removeDialog.open()
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Queue -------------------------------------------------------
-                DeferredPage {
-                    sourceComponent: ColumnLayout {
+                        objectName: "libraryRepeater"
                         anchors.fill: parent
-                        anchors.margins: 30
-                        anchors.topMargin: 8
-                        spacing: 12
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 12
+                        anchors.bottomMargin: magnetDock.height + 18
+                        bottomMargin: 6
+                        maximumFlickVelocity: 3400
+                        flickDeceleration: 2350
+                        clip: true
+                        readonly property var shelfHeader: headerItem
+                        readonly property var tools: shelfHeader?.toolbar ?? null
+                        model: window.savedMatches(tools)
+                        function revealToolbar() {
+                            if (!tools?.visible) return
+                            userHasScrolled = activeSessions.count > 0
+                            contentY = headerItem.y + tools.y
+                            returnToBounds()
+                        }
+                        boundsBehavior: Flickable.StopAtBounds
+                        populate: Transition {
+                            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.fastMotion }
+                        }
+                        readonly property int columns: Math.max(2, Math.min(8, Math.floor(width / 188)))
+                        cellWidth: width / columns
+                        cellHeight: Math.ceil((cellWidth - 14) * 1.5) + 122
+                        cacheBuffer: cellHeight
+                        reuseItems: true
+                        property bool userHasScrolled: false
+                        onMovementStarted: userHasScrolled = true
+                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                        header: ColumnLayout {
+                            property alias toolbar: savedTools
+                            width: libraryScroll.width
+                            spacing: 14
+                            onHeightChanged: {
+                                if (!libraryScroll.userHasScrolled)
+                                    Qt.callLater(function () { libraryScroll.positionViewAtBeginning() })
+                            }
                             Label {
-                                text: "Up next"
+                                visible: activeSessions.count > 0
+                                Layout.topMargin: 6
+                                text: "In progress"
+                                font.weight: Font.DemiBold
                                 color: Theme.ink
                                 font.family: Theme.displayFamily
                                 font.pixelSize: 21
                             }
-                            Label {
-                                text: "Your next file opens when the current player closes."
-                                color: Theme.faint
-                                font.pixelSize: 12
-                            }
-                            Item { Layout.fillWidth: true }
-                            Label {
-                                text: (app.queue ? app.queue.length : 0) + " queued"
-                                color: Theme.faint
-                                font.pixelSize: 12
-                            }
-                        }
 
-                        ScrollView {
-                            id: queueScroll
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            clip: true
-                            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                            ScrollBar.vertical: ScrollBar {
-                                policy: ScrollBar.AsNeeded
-                                background: Rectangle { color: "transparent" }
-                                contentItem: Rectangle { implicitWidth: 6; radius: 3; color: Theme.line }
-                            }
-                            ColumnLayout {
-                                width: queueScroll.availableWidth
-                                spacing: 8
-                                Repeater {
-                                    model: app.queue
-                                    delegate: Rectangle {
-                                        id: queueRow
-                                        required property int index
-                                        required property var modelData
-                                        Layout.fillWidth: true
-                                        implicitHeight: 64
-                                        radius: Theme.radius
-                                        color: Theme.surface
-                                        border.color: queueHover.hovered ? Theme.accent : Theme.line
-                                        Behavior on border.color { ColorAnimation { duration: Theme.fastMotion } }
-                                        RowLayout {
-                                            anchors.fill: parent
-                                            anchors.leftMargin: 10
-                                            anchors.rightMargin: 8
-                                            spacing: 10
-                                            Rectangle {
-                                                implicitWidth: 38
-                                                implicitHeight: 38
-                                                radius: Theme.radiusSmall
-                                                color: queueRow.index === 0 ? Theme.accentWash : Theme.raised
-                                                Label {
-                                                    anchors.centerIn: parent
-                                                    text: (queueRow.index + 1).toString().padStart(2, "0")
-                                                    color: Theme.accent
-                                                    font.pixelSize: 12
-                                                    font.weight: Font.DemiBold
-                                                }
-                                            }
-                                            ColumnLayout {
-                                                Layout.fillWidth: true
-                                                Layout.minimumWidth: 0
-                                                spacing: 2
-                                                Label {
-                                                    Layout.fillWidth: true
-                                                    text: window.displayName(queueRow.modelData)
-                                                    textFormat: Text.PlainText
-                                                    color: Theme.ink
-                                                    font.pixelSize: 14
-                                                    font.weight: Font.DemiBold
-                                                    elide: Text.ElideMiddle
-                                                }
-                                                Label {
-                                                    visible: window.displayFile(queueRow.modelData).length > 0
-                                                    Layout.fillWidth: true
-                                                    text: window.displayFile(queueRow.modelData)
-                                                    textFormat: Text.PlainText
-                                                    color: Theme.secondary
-                                                    font.pixelSize: 12
-                                                    elide: Text.ElideMiddle
-                                                }
-                                            }
-                                            IconButton {
-                                                glyph: "↑"
-                                                hint: "Move up"
-                                                enabled: queueRow.index > 0
-                                                onClicked: app.moveQueue(queueRow.index, queueRow.index - 1)
-                                            }
-                                            IconButton {
-                                                glyph: "↓"
-                                                hint: "Move down"
-                                                enabled: queueRow.index < app.queue.length - 1
-                                                onClicked: app.moveQueue(queueRow.index, queueRow.index + 1)
-                                            }
-                                            IconButton {
-                                                glyph: "✕"
-                                                hint: "Remove from queue"
-                                                destructive: true
-                                                onClicked: app.removeQueue(queueRow.index)
-                                            }
-                                            QuietButton {
-                                                text: "Play"
-                                                highlighted: true
-                                                implicitHeight: 30
-                                                enabled: queueRow.modelData.id !== undefined && queueRow.modelData.fileIndex !== undefined
-                                                onClicked: app.playQueued(queueRow.index)
+                            Item {
+                                Layout.fillWidth: true
+                                visible: activeSessions.count > 0
+                                implicitHeight: activeFlow.childrenRect.height
+                                Flow {
+                                    id: activeFlow
+                                    width: parent.width
+                                    spacing: 14
+                                    readonly property int columns: Math.max(1, Math.min(3, Math.floor(width / 348)))
+                                    Repeater {
+                                        objectName: "sessionRepeater"
+                                        model: activeSessions
+                                        delegate: SessionCard {
+                                            required property string rowId
+                                            required property var payload
+                                            objectName: "sessionCard_" + rowId
+                                            width: (activeFlow.width - (activeFlow.columns - 1) * activeFlow.spacing) / activeFlow.columns
+                                            session: payload
+                                            autoCapture: app.generatePreviews
+                                            onPlayRequested: (id, fileIndex) => app.play(id, fileIndex)
+                                            onQueueRequested: (id, fileIndex) => app.enqueue(id, fileIndex)
+                                            onPauseRequested: (id, paused) => app.pause(id, paused)
+                                            onArtworkRequested: id => { window.pendingArtworkId = id; artworkDialog.open() }
+                                            onArtworkModeRequested: (id, mode) => app.setArtworkMode(id, mode)
+                                            onResetCoverRequested: id => app.resetLibraryArtwork(id)
+                                            onRefreshRequested: id => app.refreshPreview(id)
+                                            onRevealRequested: id => app.revealSession(id)
+                                            onRemoveRequested: id => {
+                                                window.pendingRemovalId = id
+                                                window.pendingRemovalName = window.displayName(payload)
+                                                window.pendingRemovalIsLibrary = false
+                                                removeDialog.open()
                                             }
                                         }
-                                        HoverHandler { id: queueHover }
                                     }
                                 }
-                                Rectangle {
-                                    visible: !app.queue || app.queue.length === 0
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 160
-                                    radius: Theme.radiusLarge
-                                    color: Theme.surface
-                                    border.color: Theme.line
-                                    ColumnLayout {
-                                        anchors.centerIn: parent
-                                        spacing: 5
-                                        Label {
-                                            Layout.alignment: Qt.AlignHCenter
-                                            text: "Nothing queued"
-                                            color: Theme.ink
-                                            font.pixelSize: 14
-                                            font.weight: Font.DemiBold
-                                        }
-                                        Label {
-                                            text: "Use Queue on an active session to line up its next file."
-                                            color: Theme.secondary
-                                            font.pixelSize: 12
-                                        }
+                            }
+
+                            Item {
+                                visible: activeSessions.count === 0 && window.savedRows.length === 0
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: Math.max(210, libraryScroll.height - 20)
+                                Loader {
+                                    width: parent.width
+                                    height: parent.height
+                                    y: -44
+                                    active: parent.visible
+                                    sourceComponent: StreamTrails {
+                                        offset: Qt.point(ambientPointer.hovered ? ambientPointer.point.position.x - window.width / 2 : 0,
+                                                         ambientPointer.hovered ? ambientPointer.point.position.y - window.height / 2 : 0)
                                     }
+                                }
+                                ColumnLayout {
+                                    anchors.centerIn: parent
+                                    spacing: 9
+                                    LaunchReveal {
+                                        Layout.alignment: Qt.AlignHCenter
+                                        Layout.preferredWidth: 68
+                                        Layout.preferredHeight: 68
+                                        Layout.bottomMargin: 11
+                                    }
+                                    Label {
+                                        Layout.alignment: Qt.AlignHCenter
+                                        text: "Ready to stream"
+                                        color: Theme.ink
+                                        font.pixelSize: 29
+                                        font.letterSpacing: -0.7
+                                        font.weight: Font.DemiBold
+                                    }
+                                    Label {
+                                        Layout.alignment: Qt.AlignHCenter
+                                        text: "Paste a magnet link below or open a torrent file."
+                                        color: Theme.secondary
+                                        font.pixelSize: 15
+                                    }
+                                }
+                            }
+
+                            LibraryToolbar {
+                                id: savedTools
+                                visible: total > 0
+                                Layout.fillWidth: true
+                                total: window.savedRows.length
+                                matches: libraryScroll.count
+                                onCriteriaChanged: Qt.callLater(libraryScroll.revealToolbar)
+                            }
+                            Rectangle {
+                                visible: window.savedRows.length > 0 && libraryScroll.count === 0
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 106
+                                radius: Theme.radiusLarge
+                                color: Theme.surface
+                                border.color: Theme.line
+                                ColumnLayout {
+                                    anchors.centerIn: parent
+                                    spacing: 8
+                                    Label {
+                                        text: "No saved streams match your filters."
+                                        color: Theme.secondary
+                                        font.pixelSize: 15
+                                    }
+                                    QuietButton {
+                                        objectName: "clearLibraryFilters"
+                                        Layout.alignment: Qt.AlignHCenter
+                                        text: "Clear filters"
+                                        onClicked: savedTools.resetFilters()
+                                    }
+                                }
+                            }
+                        }
+                        delegate: Item {
+                            id: shelfCell
+                            required property var modelData
+                            width: libraryScroll.cellWidth
+                            height: libraryScroll.cellHeight
+                            PosterCard {
+                                objectName: "libraryCard_" + shelfCell.modelData.id
+                                anchors.top: parent.top
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.margins: 7
+                                entry: shelfCell.modelData
+                                onArtworkModeRequested: (id, mode) => app.setArtworkMode(id, mode)
+                                onResetCoverRequested: id => app.resetLibraryArtwork(id)
+                                onPlayRequested: id => app.relaunch(id)
+                                onArtworkRequested: id => { window.pendingArtworkId = id; artworkDialog.open() }
+                                onRevealRequested: id => app.revealSession(id)
+                                onRemoveRequested: id => {
+                                    window.pendingRemovalId = id
+                                    window.pendingRemovalName = window.displayName(shelfCell.modelData)
+                                    window.pendingRemovalIsLibrary = true
+                                    window.pendingHasFiles = shelfCell.modelData.available === true
+                                    removeDialog.open()
                                 }
                             }
                         }
                     }
+                    MagnetDock {
+                        id: magnetDock
+                        objectName: "magnetDock"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 8
+                        expanded: activeSessions.count === 0 && window.savedRows.length === 0
+                        onSubmit: value => app.openInput(value)
+                        onBrowse: torrentDialog.open()
+                    }
                 }
-
-                // Settings ----------------------------------------------------
+                DeferredPage { sourceComponent: QueuePage {} }
                 DeferredPage {
-                    id: settingsPage
-                    sourceComponent: ScrollView {
-                        id: settingsScroll
-                        readonly property var sections: [storage, streaming, network, discovery,
-                                                         playback, appearance, cloudflare, updates]
-                        function jumpTo(index) {
-                            const viewport = contentItem
-                            viewport.contentY = Math.min(sections[index].y,
-                                Math.max(0, viewport.contentHeight - viewport.height))
-                        }
-                        anchors.fill: parent
-                        anchors.leftMargin: 30
-                        anchors.rightMargin: 30
-                        anchors.topMargin: 8
-                        anchors.bottomMargin: 16
-                        clip: true
-                        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                        ScrollBar.vertical: ScrollBar {
-                            policy: ScrollBar.AsNeeded
-                            background: Rectangle { color: "transparent" }
-                            contentItem: Rectangle { implicitWidth: 6; radius: 3; color: Theme.line }
-                        }
-                        ColumnLayout {
-                            width: Math.min(settingsScroll.availableWidth, 860)
-                            spacing: 10
-
-                            SettingsCard {
-                                id: storage
-                                title: "Storage"
-                                SettingRow {
-                                    title: "Download folder"
-                                    hint: "BitFly writes each session into a managed “torrents” subfolder here. Changing it applies to new sessions immediately; active sessions keep their original folder so playback and cleanup stay consistent."
-                                    detail: app.cachePath
-                                    QuietButton { text: "Choose folder…"; onClicked: cacheDialog.open() }
-                                    IconButton { glyph: "↗"; hint: "Open download folder"; onClicked: app.openStorageFolder() }
-                                }
-                                Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.line }
-                                SettingRow {
-                                    title: "Cache limit"
-                                    hint: "Hard cap on managed data across every download folder. At the cap, background sessions pause and new downloads are refused until space is freed."
-                                    detail: "In use: " + Theme.humanSize(app.cacheBytes)
-                                    SettingSpinBox {
-                                        Accessible.name: "Cache limit in GiB"
-                                        from: 1; to: 1024; stepSize: 1
-                                        value: app.cacheLimitGiB
-                                        editable: true
-                                        onValueModified: app.cacheLimitGiB = value
-                                        textFromValue: value => value + " GiB"
-                                        valueFromText: text => parseInt(text)
-                                    }
-                                }
-                            }
-
-                            SettingsCard {
-                                id: streaming
-                                title: "Streaming"
-                                SettingRow {
-                                    title: "Read-ahead buffer"
-                                    hint: "How much data to prioritise ahead of the current read position. This is not a limit on total downloaded storage."
-                                    SettingSpinBox {
-                                        Accessible.name: "Read-ahead buffer in MiB"
-                                        from: 8; to: 8192; stepSize: 8
-                                        value: app.streamAheadMiB
-                                        editable: true
-                                        onValueModified: app.streamAheadMiB = value
-                                        textFromValue: value => value + " MiB"
-                                        valueFromText: text => parseInt(text)
-                                    }
-                                }
-                                Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.line }
-                                SettingRow {
-                                    title: "Optional seed duration"
-                                    hint: "If you choose Seed after playback, upload for this many minutes before pausing. Zero disables that option. Uploads while downloading are controlled separately by the upload cap."
-                                    SettingSpinBox {
-                                        Accessible.name: "Seed duration in minutes"
-                                        from: 0; to: 1440; stepSize: 5
-                                        value: app.seedMinutes
-                                        editable: true
-                                        onValueModified: app.seedMinutes = value
-                                        textFromValue: value => value === 0 ? "Off" : value + " min"
-                                        valueFromText: text => text === "Off" ? 0 : parseInt(text)
-                                    }
-                                }
-                            }
-
-                            SettingsCard {
-                                id: network
-                                title: "Network"
-                                SettingRow {
-                                    title: "Peer connections"
-                                    hint: "Maximum simultaneous peer connections across all sessions. More peers can raise throughput, but every connection costs memory and sockets."
-                                    SettingSpinBox {
-                                        Accessible.name: "Maximum peer connections"
-                                        from: 20; to: 1000; stepSize: 10
-                                        value: app.connectionLimit
-                                        editable: true
-                                        onValueModified: app.connectionLimit = value
-                                        textFromValue: value => value.toString()
-                                        valueFromText: text => parseInt(text)
-                                    }
-                                }
-                                Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.line }
-                                SettingRow {
-                                    title: "Download cap"
-                                    hint: "Limit download bandwidth when you need to leave room for other apps. Zero means unlimited; actual speed depends on peers and your connection."
-                                    SettingSpinBox {
-                                        Accessible.name: "Download cap in KiB per second"
-                                        from: 0; to: 102400; stepSize: 256
-                                        value: app.downloadLimitKiB
-                                        editable: true
-                                        onValueModified: app.downloadLimitKiB = value
-                                        textFromValue: value => value === 0 ? "Unlimited" : value + " KiB/s"
-                                        valueFromText: text => text === "Unlimited" ? 0 : parseInt(text)
-                                    }
-                                }
-                                SettingRow {
-                                    title: "Upload cap"
-                                    hint: "Limits upload bandwidth while downloading. A small cap keeps downstream traffic prioritised; some upload keeps peers reciprocating. 0 removes the cap."
-                                    SettingSpinBox {
-                                        Accessible.name: "Upload cap in KiB per second"
-                                        from: 0; to: 102400; stepSize: 16
-                                        value: app.uploadLimitKiB
-                                        editable: true
-                                        onValueModified: app.uploadLimitKiB = value
-                                        textFromValue: value => value === 0 ? "Unlimited" : value + " KiB/s"
-                                        valueFromText: text => text === "Unlimited" ? 0 : parseInt(text)
-                                    }
-                                }
-                            }
-
-                            SettingsCard {
-                                id: discovery
-                                title: "Discovery"
-                                SettingRow {
-                                    title: "Find peers with DHT"
-                                    hint: "Find peers through the distributed hash table. Private torrents keep their own tracker rules."
-                                    Switch { checked: app.dhtEnabled; onToggled: app.dhtEnabled = checked; Accessible.name: "DHT peer discovery" }
-                                }
-                                SettingRow {
-                                    title: "Local peer discovery"
-                                    hint: "Look for peers on your local network. Disable this on networks where you do not want to announce torrent activity."
-                                    Switch { checked: app.localDiscoveryEnabled; onToggled: app.localDiscoveryEnabled = checked; Accessible.name: "Local peer discovery" }
-                                }
-                                SettingRow {
-                                    title: "Automatic port mapping"
-                                    hint: "Ask your router to open an incoming peer port using UPnP or NAT-PMP. This is off by default and depends on your router."
-                                    Switch { checked: app.portMappingEnabled; onToggled: app.portMappingEnabled = checked; Accessible.name: "Automatic port mapping" }
-                                }
-                            }
-
-                            SettingsCard {
-                                id: playback
-                                title: "Playback"
-                                SettingRow {
-                                    title: "External player"
-                                    hint: "Choose a media player that supports HTTP streams, such as VLC. BitFly opens it only when you press Play."
-                                    detail: app.playerPath.length ? app.playerPath : "Not selected"
-                                    QuietButton { text: "Choose player…"; onClicked: vlcDialog.open() }
-                                    LinkButton {
-                                        Layout.leftMargin: 4
-                                        text: "Get VLC"
-                                        onClicked: Qt.openUrlExternally("https://www.videolan.org/vlc/")
-                                    }
-                                }
-                                Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.line }
-                                SettingRow {
-                                    title: "Diagnostics"
-                                    hint: "Shows cache, read-ahead, peer, and update details on the Library page. Useful when tuning speed or reporting a problem."
-                                    detail: app.advanced ? "Visible on the Library page" : "Hidden"
-                                    QuietButton {
-                                        text: app.advanced ? "Hide" : "Show"
-                                        onClicked: app.advanced = !app.advanced
-                                    }
-                                }
-                            }
-
-                            SettingsCard {
-                                id: appearance
-                                title: "Look & feel"
-                                SettingRow {
-                                    title: "Reduce motion"
-                                    hint: "Replaces cover unfolding, hover movement, and button springs with immediate state changes."
-                                    Switch { checked: app.reducedMotion; onToggled: app.reducedMotion = checked; Accessible.name: "Reduce motion" }
-                                }
-                                SettingRow {
-                                    title: "Automatic video previews"
-                                    hint: "Use VLC to capture a video frame while streaming. Open the Cover or Frame menu on a stream to switch artwork or capture a new frame. Existing artwork stays saved when this is off."
-                                    Switch { checked: app.generatePreviews; onToggled: app.generatePreviews = checked; Accessible.name: "Generate video previews" }
-                                }
-                            }
-
-                            SettingsCard {
-                                id: cloudflare
-                                title: "Cloudflare connection"
-                                SettingRow {
-                                    title: "Cloudflare One Client"
-                                    hint: "This separate client changes your device's network connection, including other apps. BitFly does not bundle it or enable it automatically."
-                                    detail: app.cloudflareStatus
-                                    QuietButton {
-                                        objectName: "refreshCloudflare"
-                                        text: app.cloudflareBusy ? "Checking…" : "Refresh"
-                                        enabled: !app.cloudflareBusy
-                                        onClicked: app.refreshCloudflare()
-                                    }
-                                    QuietButton { text: app.cloudflareInstalled ? "Open client" : "Get client"; onClicked: app.cloudflareInstalled ? app.openCloudflareClient() : app.openCloudflareDownload() }
-                                }
-                                SettingRow {
-                                    visible: app.cloudflareInstalled
-                                    title: "Connection"
-                                    hint: "Connect or disconnect the installed Cloudflare client. You may need to accept its terms or sign in in its own window first."
-                                    QuietButton { text: "Connect"; enabled: !app.cloudflareBusy; onClicked: app.connectCloudflare() }
-                                    QuietButton { text: "Disconnect"; enabled: !app.cloudflareBusy; onClicked: app.disconnectCloudflare() }
-                                }
-                                SettingRow {
-                                    visible: app.cloudflareInstalled
-                                    title: "Change mode"
-                                    hint: "DNS only encrypts DNS lookups; it does not tunnel torrent traffic. Traffic + DNS routes supported device traffic through Cloudflare. Organisation policies can restrict changes."
-                                    ComboBox {
-                                        id: cloudflareMode
-                                        implicitWidth: 210
-                                        model: ["DNS · HTTPS", "DNS · TLS", "Traffic + DNS · HTTPS", "Traffic + DNS · TLS", "Traffic only"]
-                                        currentIndex: -1
-                                        displayText: currentIndex < 0 ? "Choose a mode…" : currentText
-                                        enabled: !app.cloudflareBusy
-                                        onActivated: index => {
-                                            app.setCloudflareMode(["doh", "dot", "warp+doh", "warp+dot", "tunnel_only"][index])
-                                            cloudflareMode.currentIndex = -1
-                                        }
-                                        Accessible.name: "Cloudflare connection mode"
-                                    }
-                                }
-                            }
-
-                            SettingsCard {
-                                id: updates
-                                title: "Updates"
-                                SettingRow {
-                                    title: "Stable releases"
-                                    hint: "BitFly checks at each app launch and downloads available updates in the background. Installers are verified first. Installing saves sessions, closes BitFly and its players, and updates this app folder. Windows may request permission."
-                                    detail: app.updateMessage.length ? app.updateMessage : "Checks at each app launch"
-                                    QuietButton { text: "Check now"; enabled: !app.updateBusy; onClicked: app.checkUpdates() }
-                                    QuietButton { visible: app.availableVersion.length > 0 && !app.updateReady; text: "Download update"; enabled: !app.updateBusy; highlighted: true; onClicked: app.downloadUpdate() }
-                                    QuietButton { visible: app.updateReady; text: "Install update"; enabled: !app.updateBusy; highlighted: true; onClicked: app.installUpdate() }
-                                }
-                                ProgressBar {
-                                    Layout.fillWidth: true
-                                    visible: app.updateBusy && app.availableVersion.length > 0
-                                    value: app.updateProgress
-                                    Accessible.name: "Update download progress"
-                                }
-                            }
-                            Item { Layout.preferredHeight: 6 }
-                        }
+                    sourceComponent: PreferencesPage {
+                        onChooseFolder: cacheDialog.open()
+                        onChoosePlayer: vlcDialog.open()
                     }
                 }
                 DeferredPage {
@@ -1069,7 +538,7 @@ ApplicationWindow {
         title: "Open torrent file"
         nameFilters: ["Torrent files (*.torrent)"]
         fileMode: FileDialog.OpenFile
-        onAccepted: app.openTorrent(selectedFile)
+        onAccepted: { magnetDock.collapse(); app.openTorrent(selectedFile) }
     }
     FileDialog {
         id: artworkDialog

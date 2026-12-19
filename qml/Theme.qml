@@ -38,7 +38,7 @@ QtObject {
     readonly property int radiusSmall: 8
     readonly property int radiusLarge: 18
     readonly property string fontFamily: "Segoe UI"
-    readonly property string displayFamily: "Segoe UI Semibold"
+    readonly property string displayFamily: fontFamily
     property bool reducedMotion: false
     readonly property int fastMotion: reducedMotion ? 0 : 140
     readonly property int motion: reducedMotion ? 0 : 230
