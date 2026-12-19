@@ -50,6 +50,31 @@ class ControllerTests final : public QObject {
         torrent.write("ee");
     }
   private slots:
+    void timedSeedingDoesNotResumeAfterShutdown() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        seedEpisodes(directory);
+        {
+            ApplicationController controller(nullptr, directory.path());
+            QSignalSpy choose(&controller, &ApplicationController::fileSelectionRequested);
+            controller.openInput(directory.filePath("episodes.torrent"));
+            QTRY_COMPARE_WITH_TIMEOUT(choose.size(), 1, 10000);
+            const auto id = choose.first().first().toString();
+            QVERIFY(controller.submitFiles(id, {2}, true));
+            QTRY_COMPARE_WITH_TIMEOUT(
+                controller.sessions().first().toMap().value("selected").toInt(), 2, 10000);
+            controller.pause(id, true);
+            controller.setSeedMinutes(30);
+            controller.finishSession(id, "seed");
+        }
+        ApplicationController controller(nullptr, directory.path());
+        QTRY_VERIFY_WITH_TIMEOUT(
+            !controller.sessions().isEmpty() &&
+                controller.sessions().first().toMap().value("state").toString() == "paused",
+            10000);
+        QCOMPARE(controller.sessions().first().toMap().value("selected").toInt(), 2);
+    }
+
     void pendingChoiceSurvivesQueueAndRestartWithoutSelectingAPreview() {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());

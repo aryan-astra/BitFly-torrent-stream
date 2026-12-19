@@ -408,10 +408,13 @@ ApplicationController::~ApplicationController() {
         }
     }
     QEventLoop shutdown;
-    QMetaObject::invokeMethod(m_context, [this, &shutdown] {
+    QMetaObject::invokeMethod(m_context, [this, &shutdown, timed = m_timedSeeds.keys()] {
         connect(m_engine, &TorrentEngine::stopped, &shutdown, &QEventLoop::quit,
                 Qt::QueuedConnection);
         m_http->stop();
+        // Timers live on the UI thread and cannot enforce a limit after restart.
+        for (const auto& id : timed)
+            m_engine->pause(id, true);
         m_engine->stop();
     });
     QTimer::singleShot(4000, &shutdown, &QEventLoop::quit);
@@ -768,7 +771,7 @@ bool ApplicationController::submitFiles(QString id, QVariantList indices, bool p
     m_error.clear();
     if (playNow) {
         m_notice.clear();
-        ++m_seedGeneration[id];
+        m_timedSeeds.remove(id);
         m_requested.insert(id, first);
         QMetaObject::invokeMethod(m_context, [this, id, first] { m_engine->select(id, first); });
     } else {
@@ -810,7 +813,6 @@ void ApplicationController::launch(QString id, QUrl url) {
             const bool failed = exitCode != 0 || exitStatus != QProcess::NormalExit;
             if (failed)
                 fail("The media player stopped unexpectedly. Your cached media has been retained.");
-            ++m_seedGeneration[id];
             pause(id, true);
             // Only the last successful player exit can consume the shared queue.
             if (failed || !m_players.isEmpty() || !m_requested.isEmpty() ||
@@ -985,6 +987,7 @@ void ApplicationController::pause(QString id, bool paused) {
         fail("Close the media player for this stream before pausing its torrent.");
         return;
     }
+    m_timedSeeds.remove(id);
     if (paused) {
         m_requested.remove(id);
         cancelPreview(id);
@@ -1005,21 +1008,21 @@ void ApplicationController::remove(QString id, bool deleteData) {
     m_awaitingMetadata.remove(id);
     m_requested.remove(id);
     cancelPreview(id);
-    ++m_seedGeneration[id];
+    m_timedSeeds.remove(id);
     QMetaObject::invokeMethod(m_context,
                               [this, id, deleteData] { m_engine->remove(id, deleteData); });
 }
 void ApplicationController::finishSession(QString id, QString action) {
     if (action == "delete")
         remove(id, true);
-    else if (action == "keep") {
-        ++m_seedGeneration[id];
+    else if (action == "keep" || (action == "seed" && m_seedMinutes <= 0)) {
         pause(id, true);
     } else if (action == "seed") {
         pause(id, false);
-        const auto generation = ++m_seedGeneration[id];
+        const auto generation = ++m_seedSerial;
+        m_timedSeeds.insert(id, generation);
         QTimer::singleShot(m_seedMinutes * 60000, this, [this, id, generation] {
-            if (m_seedGeneration.value(id) == generation && !m_players.contains(id))
+            if (m_timedSeeds.value(id) == generation && !m_players.contains(id))
                 pause(id, true);
         });
     }
@@ -1096,7 +1099,7 @@ void ApplicationController::purgeSaved(const QString& id, Removal action) {
     }
     if (m_removals.contains(id))
         return;
-    ++m_seedGeneration[id];
+    m_timedSeeds.remove(id);
     m_removals.insert(id, action);
     cancelPreview(id);
     if (action == Removal::Forget)

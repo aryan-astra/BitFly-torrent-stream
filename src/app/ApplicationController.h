@@ -265,7 +265,8 @@ class ApplicationController : public QObject {
     QString m_searchFeed, m_searchKey, m_protectedSearchKey;
     bool m_searchUseEnvironment = true;
     QHash<QString, QProcess*> m_players;
-    QHash<QString, int> m_seedGeneration;
+    QHash<QString, quint64> m_timedSeeds;
+    quint64 m_seedSerial = 0;
     QNetworkAccessManager m_network;
 };
 } // namespace bitfly
