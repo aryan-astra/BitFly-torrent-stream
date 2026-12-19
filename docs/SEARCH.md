@@ -1,5 +1,18 @@
 # Search in BitFly
 
+## Find something you already have
+
+Press **Ctrl+3** and enter part of a title or filename. Local matches appear
+as you type, including saved streams, playable files in active torrents and
+queued videos. No indexer is needed and typing sends no query online.
+Use **Play** to start a match. **Play queued** takes that item out of the
+queue when BitFly accepts it for playback.
+
+If a file is both active and queued, its queue match takes priority. Unrelated
+files in the same torrent remain available. With a connected indexer, pressing
+**Enter** also searches online. Editing the query hides the previous online
+results until the matching query is restored or submitted again.
+
 ## Find a title in your browser
 
 In a direct download of BitFly, press **Ctrl+3** to open **Search**, enter a
@@ -15,7 +28,7 @@ may also retain the URL. Typing does not send anything. Submitting a browser
 search puts only your search terms in the link. Results stay in the browser.
 The Microsoft Store edition omits browser search.
 
-## See results inside BitFly
+## Search an online indexer inside BitFly
 
 1. Open **Search → Options**. On first use in the Store edition, choose
    **Connect indexer**.
@@ -27,7 +40,7 @@ The Microsoft Store edition omits browser search.
 
 With a saved connection, **Enter** in the search field uses your own
 indexers. A failed search never redirects your query to EXT. Without a
-saved connection, **Enter** in the search field focuses **Search on EXT**.
+saved connection in a direct build, **Enter** in the search field focuses **Search on EXT**.
 Press **Enter** on that button to open the browser.
 
 On Search, **Ctrl+F** focuses the search field and **Escape** closes options,

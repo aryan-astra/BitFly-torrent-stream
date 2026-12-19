@@ -53,8 +53,9 @@ same area becomes a filter.
 ## Queue, Search and Settings
 
 Queue rows support reordering, removal and playback. The next file plays
-when the current player closes. [Search](SEARCH.md) supports a connected
-Torznab indexer and, outside the Store edition, a separate browser search.
+when the current player closes. [Search](SEARCH.md) matches the library,
+active files and queue locally. Submitting a query searches the connected
+Torznab feed. Direct builds also offer a separate browser search.
 
 | Settings tab | Controls |
 | --- | --- |
@@ -87,6 +88,8 @@ remembers the theme, shelf layout and artwork view.
 
 Settings uses the same short transition as the other pages. Updates shows the
 installed version and only animates progress while the updater is working.
+Expand **Changelog** to read the bundled notes offline. Scroll with the wheel,
+touch or the Page Up and Page Down keys. Home and End jump to either end.
 **Reduce motion** opens pages and switches themes immediately. Sounds remain active.
 
 See [renderer checks](TESTING.md#renderer-checks) for native launch tests.
