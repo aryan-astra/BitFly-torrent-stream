@@ -5,7 +5,7 @@ Item {
     id: root
     required property Item target
     readonly property bool busy: sweep.running
-    readonly property int durationMs: 1850
+    readonly property int durationMs: 1740
     readonly property int flipMs: 160
     readonly property int bitCount: surface.columns * surface.rows
     signal switchRequested()

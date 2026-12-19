@@ -40,9 +40,6 @@ class MockApp final : public QObject {
     Q_PROPERTY(bool searchBusy MEMBER m_searchBusy NOTIFY changed)
     Q_PROPERTY(QString searchMessage MEMBER m_searchMessage NOTIFY changed)
     Q_PROPERTY(QString updateMode MEMBER m_updateMode NOTIFY changed)
-    Q_PROPERTY(bool posterBusy MEMBER m_posterBusy NOTIFY changed)
-    Q_PROPERTY(QString posterStatus MEMBER m_posterStatus NOTIFY changed)
-    Q_PROPERTY(bool onlinePosters MEMBER m_onlinePosters NOTIFY changed)
     Q_PROPERTY(bool updateBusy MEMBER m_updateBusy NOTIFY changed)
     Q_PROPERTY(double updateProgress MEMBER m_updateProgress NOTIFY changed)
     Q_PROPERTY(bool updateReady MEMBER m_updateReady NOTIFY changed)
@@ -53,7 +50,6 @@ class MockApp final : public QObject {
     Q_PROPERTY(QString cloudflareStatus MEMBER m_cloudflareStatus NOTIFY changed)
     Q_PROPERTY(QString cachePath MEMBER m_cachePath NOTIFY changed)
     Q_PROPERTY(qint64 cacheBytes MEMBER m_cacheBytes NOTIFY changed)
-    Q_PROPERTY(int cacheLimitGiB MEMBER m_cacheLimitGiB WRITE setCacheLimitGiB NOTIFY changed)
     Q_PROPERTY(int seedMinutes MEMBER m_seedMinutes WRITE setSeedMinutes NOTIFY changed)
     Q_PROPERTY(int connectionLimit MEMBER m_connectionLimit WRITE setConnectionLimit NOTIFY changed)
     Q_PROPERTY(int uploadLimitKiB MEMBER m_uploadLimitKiB WRITE setUploadLimitKiB NOTIFY changed)
@@ -181,10 +177,14 @@ class MockApp final : public QObject {
     }
 
     QStringList opened;
-    Q_INVOKABLE void findPosters() {
-        m_onlinePosters = true;
-        m_posterStatus = "Checking saved streams";
-        emit changed();
+    int galleryTaps = 0, soundedBits = 0, waveMs = 0;
+    Q_INVOKABLE void step(bool) {
+        ++galleryTaps;
+    }
+    Q_INVOKABLE void stop() {}
+    Q_INVOKABLE void playBits(bool, int count, int duration) {
+        soundedBits = count;
+        waveMs = duration;
     }
     Q_INVOKABLE void openInput(const QString& value) {
         opened.append(value);
@@ -306,10 +306,6 @@ class MockApp final : public QObject {
     }
     Q_INVOKABLE void openStorageFolder() {}
     Q_INVOKABLE void revealSession(const QString&) {}
-    void setCacheLimitGiB(int value) {
-        m_cacheLimitGiB = value;
-        emit changed();
-    }
     void setSeedMinutes(int value) {
         m_seedMinutes = value;
         emit changed();
@@ -343,9 +339,6 @@ class MockApp final : public QObject {
     bool m_reducedMotion = false, m_generatePreviews = true, m_dhtEnabled = true,
          m_localDiscoveryEnabled = true, m_portMappingEnabled = false;
     QString m_updateMode = "portable";
-    QString m_posterStatus;
-    bool m_posterBusy = false;
-    bool m_onlinePosters = false;
     bool m_searchKeySaved = false, m_searchBusy = false, m_updateBusy = false,
          m_updateReady = false, m_cloudflareInstalled = false, m_cloudflareBusy = false;
     int m_downloadLimitKiB = 0;
@@ -354,7 +347,7 @@ class MockApp final : public QObject {
     QString m_notice;
     QString m_vlcPath, m_cachePath, m_updateMessage;
     qint64 m_cacheBytes = 0;
-    int m_cacheLimitGiB = 20, m_seedMinutes = 0;
+    int m_seedMinutes = 0;
     int m_connectionLimit = 200, m_uploadLimitKiB = 64, m_streamAheadMiB = 64;
     bool m_advanced = false;
     QUrl m_releaseUrl;
@@ -408,6 +401,7 @@ int main(int argc, char** argv) {
                              qmlWarnings.append(warning.toString());
                      });
     engine.rootContext()->setContextProperty("app", &controller);
+    engine.rootContext()->setContextProperty("themeChime", &controller);
     engine.rootContext()->setContextProperty("preferencesLocation",
                                              QUrl::fromLocalFile(preferences.filePath("ui.ini")));
     const auto mainUrl = QUrl::fromLocalFile(QStringLiteral(BITFLY_QML_MAIN));
@@ -444,15 +438,20 @@ int main(int argc, char** argv) {
             if (!input || !input->setProperty("text", value) ||
                 !QMetaObject::invokeMethod(input, "textEdited"))
                 return false;
-            QTest::qWait(360);
-            return true;
+            return QTest::qWaitFor(
+                [&] {
+                    return input->property("text").toString().isEmpty() ||
+                           !dock->property("error").toString().isEmpty();
+                },
+                1500);
         };
         const QString hash(40, 'a');
         if (!dock || dock->property("expanded").toBool())
             return 72;
         QTest::keyClick(window, Qt::Key_L, Qt::ControlModifier);
-        if (!dock->property("expanded").toBool() || !paste("magnet:?xt=urn:btih:abc") ||
-            !controller.opened.isEmpty() || dock->property("error").toString().isEmpty())
+        if (!QTest::qWaitFor([&] { return dock->property("expanded").toBool(); }, 800) ||
+            !paste("magnet:?xt=urn:btih:abc") || !controller.opened.isEmpty() ||
+            dock->property("error").toString().isEmpty())
             return 51;
         const QString link = "magnet:?xt=urn:btih:" + hash + "&dn=something";
         if (!paste(link) || controller.opened != QStringList{link} ||
@@ -496,6 +495,11 @@ int main(int argc, char** argv) {
                 },
                 4000))
             return 55;
+        if (controller.soundedBits < 4000 ||
+            controller.soundedBits != reveal->property("bitCount").toInt() ||
+            controller.waveMs != reveal->property("durationMs").toInt() ||
+            controller.waveMs + reveal->property("flipMs").toInt() > 2000)
+            return 73;
     }
     if (scenario == "dense") {
         window->setProperty("page", "Library");
@@ -744,6 +748,8 @@ int main(int argc, char** argv) {
         QCoreApplication::sendEvent(window, &wheel);
         if (!QTest::qWaitFor([&] { return fan->property("currentIndex").toInt() == 1; }, 1000))
             return 60;
+        if (controller.galleryTaps != 1)
+            return 74;
         if (!click(change) || window->property("fanView").toBool())
             return 61;
         QTest::qWait(100);
