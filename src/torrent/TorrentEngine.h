@@ -115,8 +115,10 @@ class TorrentEngine final : public QObject, public ByteSource {
     int m_connectionsLimit = 200;
     int m_uploadLimitKiB = 64;
     int m_downloadLimitKiB = 0;
-    bool m_dhtEnabled = true;
-    bool m_lsdEnabled = true;
+    // The controller applies the saved discovery settings before it restores sessions.
+    // Keep the libtorrent constructor quiet when a user has opted out of discovery.
+    bool m_dhtEnabled = false;
+    bool m_lsdEnabled = false;
     bool m_portMappingEnabled = false;
     int m_resumePending = 0;
     bool m_stopping = false;
