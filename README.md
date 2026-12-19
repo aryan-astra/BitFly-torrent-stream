@@ -37,9 +37,11 @@ Get-Content .\BitFly-1.0.4-windows-x64-SHA256SUMS.txt
 
 ## Try the new interface
 
-The downloads above are the published 1.0.4 release. These instructions describe the local development build. Windows users moving to the first Velopack release will need a [one-time installer migration](docs/RELEASE.md).
+The downloads above are the published 1.0.4 release. These instructions describe the **development build**. Windows users moving to the first Velopack release will need a [one-time installer migration](docs/RELEASE.md).
 
-1. BitFly opens on **Home**. Paste a magnet into the field at the bottom, or use the folder button to open a `.torrent` file. **Ctrl+L** returns here and focuses the field.
+**The development build automatically sends cleaned video titles to FreeAPI.pro** to find missing posters. It checks saved videos at startup and new videos as you add them. Matching images come from Amazon. This can reveal what you watch. There is no off switch. See the [privacy notice](website/privacy.html).
+
+1. BitFly opens on **Home**. Hover over or tap the small magnet field at the bottom to expand it. Paste a magnet or use the folder button to open a `.torrent` file. **Ctrl+L** returns here and focuses the field.
 2. BitFly switches to **Library**. Select the video you want to watch.
 3. Press **Play**. BitFly opens your media player when the first pieces are ready, then downloads ahead as it plays.
 
@@ -47,13 +49,13 @@ BitFly supports **v1, v2 and hybrid torrents**. Playback depends on the swarm: h
 
 ## Library and playback
 
-Use **Ctrl+1** through **Ctrl+4** for Library, Queue, Search and Settings. The sun and moon switch changes the theme. Under **Settings → General**, turn off **Library & theme sounds** to mute both the gallery tick and the theme chime. **Reduce motion** is separate.
+Use **Ctrl+1** through **Ctrl+4** for Library, Queue, Search and Settings. The sun and moon switch changes the theme. **Settings → General → Reduce motion** skips the transition.
 
 - **Active sessions.** File selection, progress, buffer state and player controls in one place.
 - **Saved streams.** Scroll, drag or use the arrow keys to browse cards, or switch to the grid. Choose **Play** even on a saved link. BitFly reconnects and downloads any missing pieces.
 - **Find a stream.** Use the bottom field in Library to filter by title or filename. Narrow the list to **On device** or **Links only**, and sort by date, title or size. **Ctrl+F** opens this filter unless you’re on Search, where it focuses the search field.
-- **Resume in VLC.** BitFly remembers the selected video's position locally and resumes it automatically on the next launch, even when the stream URL changes. Keep BitFly open during playback; mpv and MPC-HC/BE position tracking is not supported yet.
-- **Artwork.** Choose a local cover or video frame with the image button. **Find posters** in Library turns on [online matching](docs/INTEGRATIONS.md#online-posters) for saved and future streams. BitFly sends cleaned titles to FreeAPI.pro and loads matching images from Amazon. Use **Retry posters** for missing covers.
+- **Resume in VLC.** Keep BitFly open while you watch. It saves the video's position locally and resumes it the next time you play that file, even if the stream URL changes. Only VLC supports position tracking.
+- **Artwork.** Switch between **Posters**, **Names** and **Frames** for the whole saved library. Use the image button to choose a local cover or capture a frame from an active video with VLC. Changing views leaves [automatic poster searches](docs/INTEGRATIONS.md#online-posters) running.
 - **Free up space.** Stop an active session to keep its link. On a saved stream with downloaded media, choose the trash icon and **Delete files only** to keep the link and artwork. **Delete stream and files** removes the library entry too.
 - **Queue.** Add and reorder streams, then pick up where you left off after a restart.
 
@@ -61,11 +63,11 @@ Use **Ctrl+1** through **Ctrl+4** for Library, Queue, Search and Settings. The s
 
 | In Settings | What it does |
 | --- | --- |
-| **Player** | Choose VLC, mpv, or MPC-HC/BE. Playback stays in that external app. |
-| **Storage** | Choose a download folder and cache quota. A folder change applies to new sessions. |
-| **Connections** | Set download and upload limits, peer slots, discovery and read-ahead. |
-| **Diagnostics** | Open Advanced to see network and session details. |
-| **Cloudflare** | Control a separately installed compatible client. Nothing is bundled or connected automatically. |
+| **General → Media player** | Click **Choose player…** and select a detected player or **Browse…** for a trusted local `.exe` that accepts an HTTP stream URL. This sets the default for BitFly only. Windows file associations stay unchanged. |
+| **General → Download folder** | Choose where new sessions save files. BitFly manages the cache automatically. Existing files stay in place. |
+| **Network** | Adjust bandwidth, peer limits and discovery. New profiles start with unlimited downloads, a 256 KiB/s upload limit and 100–400 peer slots based on CPU capacity. |
+| **Network → Cloudflare One Client** | Turn on controls for a separately installed client. The integration starts off. Turning it off leaves any existing connection alone. |
+| **Advanced** | Adjust read-ahead (256 MiB by default), choose a seeding duration after playback (off by default) or inspect stream details. BitTorrent can still upload pieces during downloads. |
 | **Updates** | A Velopack installation checks at startup. Choose when to download and restart. The Store manages [Store builds](docs/STORE.md). Replace portable copies manually. |
 
 [Search](docs/SEARCH.md) can show results from your Jackett or Prowlarr feed. Direct builds also offer an explicit **Search on EXT** browser action. EXT may show your query publicly.
@@ -73,7 +75,7 @@ Use **Ctrl+1** through **Ctrl+4** for Library, Queue, Search and Settings. The s
 <details>
 <summary>Can BitFly delete played pieces to save disk space?</summary>
 
-Not currently. Read-ahead controls which pieces receive priority; it does not turn the download into a rolling, self-deleting buffer. Selected media must fit the available disk space and configured quota. A new download folder applies to future sessions.
+No. Read-ahead controls which pieces receive priority. BitFly checks that the selected media fits on the drive with 1 GiB to spare. It keeps downloaded pieces until you remove them. Use **Delete files only** on a saved stream to reclaim space and keep its link.
 
 </details>
 
