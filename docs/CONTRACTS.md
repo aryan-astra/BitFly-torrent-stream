@@ -33,8 +33,8 @@ Known roots are retained without an arbitrary count cap. New folder settings
 are persisted only after worker acceptance; live sessions are not moved.
 
 Network limits are clamped 20..1000 peers and 0..102400 KiB/s per direction;
-0 means unlimited. New defaults are 200peers, 64 KiB/s upload, unlimited download,
-DHT/LSD on and UPnP/NAT-PMP off. Existing stored preferences remain respected.
+0 means unlimited. New defaults are 200 peers, 64 KiB/s upload, unlimited download,
+DHT/LSD on and UPnP/NAT-PMP off. Discovery waits for saved settings at startup.
 Read-ahead is 8 MiB..8 GiB, additionally capped 4096 pieces. It bounds network
 priority, not total disk storage. Requested verified disk reads cover only the
 HTTP/startup demand (up to 2 MiB per scheduling request), not all future deadlines.
@@ -45,9 +45,10 @@ container metadata may be at EOF. Quota/free-space pressure pauses/admission
 rejects data rather than deleting active pieces. Playback time and rolling disk
 eviction are not inferred from byte offsets. Dedicated VLC instances report
 actual playback seconds over a random-port, password-protected loopback HTTP
-interface. BitFly stores progress per magnet identity and selected file every
-two seconds and passes it through `--start-time` on relaunch. The final 5% of a
-video, capped at 15 seconds, clears the saved position. Initial zero readings
+interface. BitFly saves changed positions per magnet identity and file, polling
+every second during playback and every two seconds when paused. Relaunch uses
+`--start-time`. The final 5% of a video, capped at 15 seconds, clears the
+saved position. Initial zero readings
 cannot overwrite a pending resume. Tracking requires BitFly and VLC's HTTP
 interface to remain running; other players retain their existing launch behavior.
 
@@ -68,10 +69,11 @@ authentication, malformed requests, slow/pending reads and torrent integration.
 QML context `app` is `ApplicationController`. Header properties/invokables are
 the authoritative contract; qml_smoke's MockApp must stay synchronized.
 
-`sessions` contains active engine rows. `library` merges those with persisted
-history; `active` and `available` have distinct meanings. `available` means the
-selected file exists with nonzero bytes under its saved root, not that it is
-fully verified or offline-playable. Missing payload is dimmed. History retains
+`sessions` contains active engine rows. `savedStreams` excludes active IDs,
+orders entries by last open time and emits `savedStreamsChanged` on changes.
+`available` means the selected file exists with nonzero bytes under its saved
+root. Complete verification and offline playback remain separate checks.
+The shelf labels each entry **On device** or **Link only**. History retains
 magnet/input, UUID, selected index, title/file path and artwork until explicit
 entry deletion; there is no silent 100/300-entry pruning.
 
@@ -82,60 +84,49 @@ player. VLC, mpv and MPC-HC/BE use dedicated-instance argument lists. Process
 exit pauses the torrent; optional further seeding requires the Seed action and
 is time-bounded. Default seed duration is 0.
 
-Settings persist in transactional SQLite JSON. Corrupt stored values prevent
-writes rather than replacing the damaged database. New keys cover playerPath,
-reducedMotion, generatePreviews, downloadLimitKiB, discovery controls,
-searchFeed and searchKeyProtected. Feed API keys are removed from persisted URLs
-and encrypted with Windows-account DPAPI. Blank API-key input preserves the
-existing key; no secret is prefilled in QML. Reduced motion defaults to the
-Windows client-area animation preference until explicitly set.
+Controller settings persist in transactional SQLite JSON. Corrupt stored
+values block subsequent writes. Reduced motion defaults to the Windows
+animation preference. Feed keys use Windows-account DPAPI. Blank input can
+retain a key only on the same origin. See [key scope](INTEGRATIONS.md#torrent-search).
 
-`--diagnostic-data-dir` isolates validation/benchmark state and disables startup
-network checks; it is used by tooling, not a settings migration mechanism.
+The QML context also supplies `reducedEffects`, `themeChime` and the
+`preferencesLocation` URL for `ui.ini` beside the profile database.
+`--diagnostic-data-dir` isolates the profile and disables startup update and
+Cloudflare checks. Standalone probe, screenshot and timed runs use temporary
+profiles when no explicit directory is given.
 
 ## Artwork
 
-`ownedThumbnailPath(data,id)` hashes IDs before constructing PNG names.
-Legacy UUID artwork is migrated inside the owned thumbnail folder.
-`writeArtworkImage` uses QSaveFile; generated art never overwrites custom/frame
-art just because a title changes. Custom input is limited to 20 MiB, 4096x4096
-and decoded at at most 512px. Output keeps its aspect ratio.
+`thumbnailKind` is `none`, `poster`, `frame` or `custom`. Legacy generated covers
+are retired. `artworkMode` selects `frame` or `cover`. A custom cover takes
+precedence over a cached poster. Separate files use a hashed entry ID and
+suffixes `.frame.png`, `.png` and `.poster.jpg`. Writes use `QSaveFile`.
+Custom input is limited to 20 MiB and 4096 × 4096, scaled to fit 512 × 512.
+[Online posters](INTEGRATIONS.md#online-posters) require opt-in and fit 720 × 1080.
 
-Optional installed-VLC capture uses the existing tokenized HTTP endpoint,
-one owned decoder at a time and at most 16 queued jobs. Metadata arrival can
-select a video for preview preparation without launching a player; paused
-sessions and saved selections are respected. Capture samples 30–90 seconds in,
-rejects blank frames, and falls back to the opening if seeking fails. Each
-attempt has a 45-second deadline. After failure, new downloaded data can trigger
-a retry after 30 seconds, with subsequent delays increasing to five minutes.
-Completed/custom artwork is retained. Preview status is transient model state,
-not a claim that the generated fallback is a decoded movie frame.
-Output is dimension/size validated before atomic replacement. URLs/tokens are
-transient; deletion cancels pending captures. Audio/unsupported/failed captures
-keep local generated artwork. `thumbnailKind` is generated/frame/custom.
+VLC captures one preview at a time through the tokenized loopback stream
+with at most 16 waiting jobs. An initial capture seeks to three seconds.
+Refresh samples 30–90 seconds in. A failed eight-second seek gets a
+twenty-second attempt from the opening. Further downloaded bytes can trigger
+retries with a delay starting at five seconds and capped at five minutes.
+Deleting an entry cancels pending work. Clearing media alone retains artwork.
 
 ## Optional integrations and QML
 
-SearchService, UpdateService and NetworkAssistant have detailed contracts,
-limits, licensing/source references and verification in INTEGRATIONS.md.
-Startup always checks stable updates on normal launches; a newer compatible
-installer is downloaded once per version/run or reused after digest validation.
-Installation is explicit, targets the running app folder and uses normal shutdown
-to persist sessions and close owned players before replacement.
-Cloudflare startup only reads status; connect/disconnect/mode require actions.
+See [search](SEARCH.md) for browser-based EXT and in-app Torznab behavior.
+`updateMode` selects `velopack`, `portable` or `store`. Only installed
+Velopack copies check on launch. Download and **Install and restart** are
+separate explicit actions. Store and ZIP instructions are in
+[application updates](INTEGRATIONS.md#application-updates). Cloudflare
+startup only reads status.
 
-Pages are Library, Queue, Search, Settings. MediaCover starts circular and
-expands across the card on image readiness, with its slot following the image
-height and reduced-motion behavior. Portrait artwork crops square and landscape
-artwork is bounded to 1.85:1. Saved covers and
-results are virtualized; image decoding is bounded. HelpDot works on hover and
-keyboard focus; controls preserve accessible names and visible focus.
-Stable test-facing names include navLibrary/navQueue/navSearch/navSettings,
-libraryEntries/libraryRepeater, sessionCard_<id>,fileChoice_<id>,libraryCard_<id>.
+Navigation uses `navLibrary`, `navQueue`, `navSearch` and `navSettings`.
+Smoke tests address `magnetInput`, `themeButton`, `libraryRepeater`,
+`sessionCard_<id>`, `fileChoice_<id>` and `libraryCard_<id>`.
 
 ## Verification and ownership
 
-CTest covers HTTP, torrent rules, app storage/art, local swarm integration,
+CTest covers HTTP, torrent rules, renderer policy, app storage/art, local swarm integration,
 recovery, lifecycle, services, controller and QML. The optional installed-VLC
 preview target exercises real decoding through HTTP. Native x64/ARM64 packages
 remain architecture-specific; old preview artifacts must not be relabeled v1.

@@ -41,13 +41,15 @@ Each session resolves its `save_path` against the storage root that was
 current when it started; changing the root affects new sessions only, and the
 engine scans every known root for quota and cache accounting.
 
-Library artwork starts as deterministic local fallback art. Optional installed
-VLC scene capture reads the existing tokenized HTTP stream asynchronously, one
-owned decoder at a time. A seek gets eight seconds before a fallback from the
-beginning, which gets twenty seconds. The token is never persisted.
-Local custom artwork is bounded before decoding. The cover and the frame have
-separate hashed PNG paths and a per-entry display preference. Deleting only
-downloaded media preserves these files, the queue and the saved stream.
+Library entries without artwork show a film icon. Custom images, VLC frames
+and downloaded posters have separate local files and a per-entry display
+choice. Clearing downloaded media keeps that artwork. VLC captures frames
+through the tokenized loopback stream, one decoder at a time.
+
+[Online posters](INTEGRATIONS.md#online-posters) are off by default. When
+enabled, `PosterService` sends a cleaned title to FreeAPI.pro, matches results
+locally and fetches eligible JPEGs from Amazon's image host. A worker decodes
+and scales them to fit 720 × 1080 before the controller commits the cache file.
 
 VLC, mpv and MPC-HC/BE are launched by absolute executable path and argument
 list, never a shell. Dedicated-instance options make process exit attributable
@@ -55,12 +57,13 @@ to a session, not proof that its content was watched completely. Downloads pause
 on player exit; additional seeding requires an explicit time-bounded choice.
 Queue entries can reopen retained media through stable library identities.
 
-SQLite uses WAL and transactional JSON values under a versioned schema. Torrent
-resume files are atomically replaced by the engine. Optional Torznab search and
-Cloudflare installed-client controls use bounded Qt network/process services on
-the GUI event loop; the torrent/HTTP worker owns all libtorrent access. Search
-keys are protected with Windows account DPAPI. Users install Cloudflare
-separately. BitFly leaves the connection and configuration alone at startup.
+SQLite uses WAL and transactional JSON values under a versioned schema. Theme
+and chime preferences live in `ui.ini` beside the profile database. The engine
+atomically replaces torrent resume files. Torznab requests stay on the
+configured origin and saved keys use Windows account DPAPI. Direct builds can
+also open [EXT search](SEARCH.md) in the default browser. The Store edition
+omits that action. Cloudflare requires a separate client. BitFly only reads
+its status on startup.
 
 Direct Velopack installations check for updates on startup and on request.
 Users start downloads explicitly. Checks and downloads run on a worker

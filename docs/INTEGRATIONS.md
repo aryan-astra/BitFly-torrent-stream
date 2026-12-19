@@ -1,16 +1,20 @@
-# Search, Cloudflare, and updates
+# Search, posters, Cloudflare, and updates
 
 Search and Cloudflare use Qt's network and process APIs. Direct installations
 use Velopack's native update library. See [validation notes](STATUS.md).
 
 ## Torrent search
 
-`SearchService` accepts a configured Torznab feed from an installed Jackett or
-Prowlarr instance and its API key. The aggregator maintains the individual
-indexers; BitFly reads its standard RSS/XML search response. A user's chosen
-aggregator/feed controls which sites are searched. This cannot search every
-torrent on the Internet or bypass a source's account, availability, or access
-requirements.
+See [Search in BitFly](SEARCH.md) for setup and keyboard controls. Direct
+downloads offer **Search on EXT**. Submitting sends the query in a browser
+URL. EXT.to may display it publicly and the browser may retain it. Results
+stay in the browser. The Store edition omits this option.
+
+In-app search uses a configured Torznab feed. The aggregator chooses which
+indexers to query. BitFly strips `apikey` parameters from the saved URL and
+protects the key with Windows account DPAPI. A blank key preserves the saved
+key only for the same scheme, host and effective port. Changing origins or
+forgetting the connection disables fallback to `BITFLY_SEARCH_API_KEY`.
 
 - Jackett: copy a Torznab feed URL from its dashboard. Its aggregate feed can
   search configured indexers; individual feeds also work.
@@ -30,6 +34,21 @@ requirements.
 Sources: [Jackett API](https://github.com/Jackett/Jackett/wiki/Jackett-API),
 [Jackett project and query syntax](https://github.com/Jackett/Jackett),
 [Prowlarr search documentation](https://wiki.servarr.com/en/prowlarr/search).
+
+## Online posters
+
+**Settings → General → Online posters** is off by default. Enabling it also
+checks eligible saved titles. BitFly sends the cleaned title alone as the
+`q` parameter to [FreeAPI.pro](https://freeapi.pro/movies). It filters out
+recognized paths, magnets and identifiers. A title can still reveal what
+you watch. Matching images load separately from Amazon.
+
+BitFly checks the normalized title, year when known and series hints locally.
+It accepts only HTTPS JPEGs under `m.media-amazon.com/images/M/`, ignores
+playback links and rejects redirects. Requests time out after 15 seconds.
+Metadata is limited to 256 KiB and images to 8 MiB. A worker scales portrait
+images to fit 720 × 1080. Turning the option off cancels pending lookups and
+keeps cached images. A custom cover or selected video frame takes priority.
 
 ## Cloudflare client
 
