@@ -187,6 +187,7 @@ ApplicationWindow {
             anchors.fill: parent
             lightMode: window.lightEffects
             featured: window.page === "Home"
+            beamY: pages.y + pages.height * .5 - 34 + pageOffset.y
             pointer: ambientPointer.point.position
             tracking: ambientPointer.enabled && ambientPointer.hovered
         }
@@ -585,15 +586,18 @@ ApplicationWindow {
                 }
                 Item {
                     objectName: "homePage"
-                    ColumnLayout {
+                    LaunchReveal {
+                        id: bitGate
                         anchors.centerIn: parent
-                        spacing: 9
-                        LaunchReveal {
-                            Layout.alignment: Qt.AlignHCenter
-                            Layout.preferredWidth: 68
-                            Layout.preferredHeight: 68
-                            Layout.bottomMargin: 11
-                        }
+                        anchors.verticalCenterOffset: -34
+                        width: window.height < 610 ? 72 : 86
+                        height: width
+                    }
+                    ColumnLayout {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.top: bitGate.bottom
+                        anchors.topMargin: 20
+                        spacing: 8
                         Label {
                             Layout.alignment: Qt.AlignHCenter
                             text: "Ready to stream"
