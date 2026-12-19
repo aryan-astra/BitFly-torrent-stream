@@ -387,6 +387,7 @@ int main(int argc, char** argv) {
     if (QFileInfo::exists("C:/Windows/Fonts/segoeui.ttf"))
         qputenv("QT_QPA_FONTDIR", "C:/Windows/Fonts");
     QGuiApplication app(argc, argv);
+    app.setApplicationVersion(QStringLiteral(BITFLY_VERSION));
     qInfo() << "Segoe UI available:" << QFontDatabase::families().contains("Segoe UI")
             << "default font:" << QFontInfo(app.font()).family();
     QTemporaryDir preferences;
@@ -419,6 +420,8 @@ int main(int argc, char** argv) {
     auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
     if (!window)
         return 3;
+    if (window->color() != QColor("#fafafa"))
+        return 78;
     if (scenario == "dense" || scenario == "large-library")
         window->setProperty("fanView", false);
     window->setWidth(width);
@@ -495,6 +498,8 @@ int main(int argc, char** argv) {
                 },
                 4000))
             return 55;
+        if (window->color() != QColor("#101010"))
+            return 75;
         if (controller.soundedBits < 4000 ||
             controller.soundedBits != reveal->property("bitCount").toInt() ||
             controller.waveMs != reveal->property("durationMs").toInt() ||
@@ -641,10 +646,28 @@ int main(int argc, char** argv) {
         !QTest::qWaitFor([&] { return refresh->isVisible(); }, 800) || !click(refresh) ||
         !controller.checkedCloudflare)
         return 34;
-    auto* flight = window->findChild<QObject*>("updatesFlight");
-    if (!flight || !tabs->setProperty("currentIndex", 3) ||
-        !QTest::qWaitFor([&] { return flight->property("running").toBool(); }, 1000))
+    auto* version = window->findChild<QQuickItem*>("installedVersion");
+    auto* status = window->findChild<QQuickItem*>("updateStatus");
+    auto* progress = window->findChild<QQuickItem*>("updateProgress");
+    if (!version || !status || !progress || !tabs->setProperty("currentIndex", 3) ||
+        !QTest::qWaitFor([&] { return status->isVisible() && version->isVisible(); }, 1000) ||
+        version->property("text").toString() != "Version " + app.applicationVersion() ||
+        status->property("text").toString() != "Update manually" || progress->isVisible())
         return 71;
+    controller.setProperty("updateMode", "store");
+    if (status->property("text").toString() != "Microsoft Store manages updates." ||
+        progress->isVisible())
+        return 76;
+    controller.setProperty("updateMode", "velopack");
+    controller.setProperty("updateBusy", true);
+    controller.setProperty("availableVersion", "2.0.0");
+    controller.setProperty("updateProgress", 0.5);
+    if (!progress->isVisible() || progress->property("indeterminate").toBool() ||
+        progress->property("value").toDouble() != 0.5)
+        return 77;
+    controller.setProperty("updateBusy", false);
+    controller.setProperty("availableVersion", "");
+    controller.setProperty("updateMode", "portable");
     tabs->setProperty("currentIndex", page == "Updates" ? 3 : 0);
     if (page == "Updates")
         page = "Settings";
