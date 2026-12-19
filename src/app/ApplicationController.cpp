@@ -32,6 +32,7 @@
 #include <QUuid>
 #include <algorithm>
 #include <limits>
+#include <utility>
 
 namespace bitfly {
 static QString dataRoot() {
@@ -61,26 +62,11 @@ static bool videoFile(const QString& name) {
     return extensions.contains(QFileInfo(name).suffix().toLower());
 }
 
-// Link-only entries can predate a file selection. The engine sorts episodes in natural order.
-static int firstMediaFile(const QVariantList& files, const QString& previousName) {
-    int best = -1, bestPriority = -1;
-    for (const auto& value : files) {
-        const auto file = value.toMap();
-        if (!file.value("playable").toBool())
-            continue;
-        const auto name = file.value("name").toString();
-        const int index = file.value("index").toInt();
-        if (!previousName.isEmpty() && name == previousName)
-            return index;
-        const int priority = !videoFile(name)                               ? 0
-                             : name.contains("sample", Qt::CaseInsensitive) ? 1
-                                                                            : 2;
-        if (priority > bestPriority) {
-            best = index;
-            bestPriority = priority;
-        }
-    }
-    return best;
+static constexpr int MaxQueueSize = 200;
+
+// QML provides JavaScript numbers. Reject strings, booleans, overflows and fractions.
+static int fileIndex(const QVariant& value) {
+    return QJsonValue::fromVariant(value).toInt(-1);
 }
 
 static bool needsFrame(const QVariantMap& entry) {
@@ -208,8 +194,7 @@ ApplicationController::ApplicationController(QObject* parent, QString directory,
     m_history = m_store.get("history", QVariantList{}).toList();
     for (auto& value : m_history) {
         auto entry = value.toMap();
-        if (!entry.contains("fileIndex") || entry.value("fileIndex").toInt() < 0)
-            entry["fileIndex"] = entry.value("selected", -1);
+        entry["fileIndex"] = fileIndex(entry.value("fileIndex", entry.value("selected")));
         entry.remove("selected");
         ensureThumbnail(entry);
         value = entry;
@@ -244,41 +229,35 @@ ApplicationController::ApplicationController(QObject* parent, QString directory,
             connect(m_engine, &TorrentEngine::sessionsChanged, this, [this](QVariantList value) {
                 m_sessions = std::move(value);
                 syncHistoryWithSessions();
+                QStringList chooseFiles;
                 for (auto& item : m_sessions) {
                     auto row = item.toMap();
                     const auto id = row.value("id").toString();
                     const auto saved = historyEntry(id);
-                    if (m_requested.contains(id) && m_requested.value(id) < 0 &&
-                        !row.value("files").toList().isEmpty()) {
-                        const auto index = firstMediaFile(row.value("files").toList(),
-                                                          saved.value("fileName").toString());
-                        if (index < 0) {
-                            m_requested.remove(id);
-                            m_notice.clear();
-                            m_error = "This saved torrent has no playable files.";
-                        } else {
-                            m_requested[id] = index;
-                            QMetaObject::invokeMethod(
-                                m_context, [this, id, index] { m_engine->select(id, index); });
+                    // Only new opens and explicit reopens should interrupt the user. Restored
+                    // sessions remain available on their cards, including queue-only entries.
+                    if (!row.value("files").toList().isEmpty() && m_awaitingMetadata.remove(id)) {
+                        if (m_requested.contains(id) && m_requested.value(id) < 0) {
+                            // A saved link can predate any file choice. Only the engine's
+                            // single playable file can be used without an explicit index.
+                            const int index = row.value("selected", -1).toInt();
+                            if (index >= 0 && validPlayer(m_playerPath))
+                                m_requested[id] = index;
+                            else {
+                                m_requested.remove(id);
+                                m_notice.clear();
+                                if (index >= 0)
+                                    m_error = "Choose an installed media player in Settings before "
+                                              "streaming.";
+                                else if (!row.value("needsSelection").toBool())
+                                    m_error = "This saved torrent has no playable files.";
+                            }
                         }
+                        if (row.value("needsSelection").toBool() && !m_requested.contains(id))
+                            chooseFiles.append(id);
                     }
-                    if (m_generatePreviews && needsFrame(saved) && !m_vlcPath.isEmpty() &&
-                        row.value("selected", -1).toInt() < 0 && !m_requested.contains(id) &&
-                        !row.value("state").toString().contains("pause", Qt::CaseInsensitive) &&
-                        saved.value("fileIndex", -1).toInt() < 0 &&
-                        !m_previewSelections.contains(id)) {
-                        for (const auto& value : row.value("files").toList()) {
-                            const auto file = value.toMap();
-                            if (!file.value("playable").toBool() ||
-                                !videoFile(file.value("name").toString()))
-                                continue;
-                            m_previewSelections.insert(id);
-                            const int index = file.value("index").toInt();
-                            QMetaObject::invokeMethod(
-                                m_context, [this, id, index] { m_engine->select(id, index); });
-                            break;
-                        }
-                    }
+                    if (m_requested.value(id, -1) >= 0)
+                        row["needsSelection"] = false;
                     if (m_generatePreviews && m_previewFailedBytes.contains(id) &&
                         QDateTime::currentMSecsSinceEpoch() >= m_previewRetryAfter.value(id) &&
                         row.value("downloaded").toLongLong() > m_previewFailedBytes.value(id) &&
@@ -301,6 +280,9 @@ ApplicationController::ApplicationController(QObject* parent, QString directory,
                     item = row;
                 }
                 emit changed();
+                for (const auto& id : chooseFiles)
+                    if (!m_stopping && !m_removals.contains(id) && !m_requested.contains(id))
+                        emit fileSelectionRequested(id);
             });
             connect(m_engine, &TorrentEngine::cacheBytesChanged, this, [this](qint64 value) {
                 m_cacheBytes = value;
@@ -308,6 +290,17 @@ ApplicationController::ApplicationController(QObject* parent, QString directory,
             });
             connect(m_engine, &TorrentEngine::error, this,
                     [this](QString message) { fail(message); });
+            connect(m_engine, &TorrentEngine::selectionRejected, this,
+                    [this](QString id, int index) {
+                        if (m_requested.value(id, -1) != index)
+                            return;
+                        m_requested.remove(id);
+                        m_notice.clear();
+                        // The next engine snapshot can offer a new choice after a stale saved
+                        // index.
+                        m_awaitingMetadata.insert(id);
+                        emit changed();
+                    });
             connect(
                 m_engine, &TorrentEngine::removalFinished, this,
                 [this](QString id, bool, bool success) {
@@ -349,6 +342,7 @@ ApplicationController::ApplicationController(QObject* parent, QString directory,
                 });
             connect(m_engine, &TorrentEngine::sessionAdded, this,
                     [this](QString id, QString input) {
+                        m_awaitingMetadata.insert(id);
                         const QString key = magnetKey(input);
                         auto pending = m_pendingRelaunch.find(key);
                         if (pending == m_pendingRelaunch.end())
@@ -522,6 +516,7 @@ QVariantMap ApplicationController::updatedEntry(const QVariantMap& row) {
     auto entry = historyEntry(id);
     if (entry.isEmpty()) {
         entry["id"] = id;
+        entry["fileIndex"] = -1;
         // A magnet can advertise a title before we know if it contains video.
         entry["awaitingFileList"] = true;
         entry["opened"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
@@ -555,6 +550,10 @@ QVariantMap ApplicationController::updatedEntry(const QVariantMap& row) {
     const int selected = row.value("selected", -1).toInt();
     if (selected >= 0)
         entry["fileIndex"] = selected;
+    else if (row.value("needsSelection").toBool() && m_requested.value(id, -1) < 0) {
+        entry["fileIndex"] = -1;
+        entry.remove("fileName");
+    }
     if (!row.value("selectedName").toString().isEmpty())
         entry["fileName"] = row.value("selectedName");
     if (needsArtwork)
@@ -699,30 +698,85 @@ void ApplicationController::openTorrent(QUrl url) {
     openInput(url.toLocalFile());
 }
 bool ApplicationController::play(QString id, int index) {
-    if (!validPlayer(m_playerPath)) {
+    if (index < 0 && session(id).value("needsSelection").toBool()) {
+        emit fileSelectionRequested(id);
+        return false;
+    }
+    return submitFiles(id, {index}, true);
+}
+
+bool ApplicationController::submitFiles(QString id, QVariantList indices, bool playNow) {
+    const auto current = session(id);
+    if (m_stopping || id.isEmpty() || current.isEmpty() || m_removals.contains(id)) {
+        fail("This torrent is no longer active. Reopen it before selecting files.");
+        return false;
+    }
+    if (indices.isEmpty() || indices.size() > MaxQueueSize + int(playNow)) {
+        fail("Select at least one file and keep the queue to 200 files.");
+        return false;
+    }
+    if (playNow && !validPlayer(m_playerPath)) {
         fail("Choose an installed media player in Settings before streaming.");
         return false;
     }
-    if (m_players.contains(id)) {
-        fail("This torrent already has an active player session. Close it before switching files.");
+    if (playNow && (m_players.contains(id) || m_requested.contains(id))) {
+        fail("This torrent is already playing or preparing. Close the player or pause it first.");
         return false;
     }
-    const auto current = session(id);
-    bool found = false;
-    for (const auto& file : current.value("files").toList()) {
-        const auto f = file.toMap();
-        if (f.value("index").toInt() == index && f.value("playable").toBool()) {
-            found = true;
-            break;
+
+    QHash<int, QString> playable;
+    for (const auto& value : current.value("files").toList()) {
+        const auto file = value.toMap();
+        if (file.value("playable").toBool())
+            playable.insert(file.value("index", -1).toInt(), file.value("name").toString());
+    }
+    QSet<int> selected;
+    QVariantList ordered;
+    for (const auto& value : indices) {
+        const int index = fileIndex(value);
+        if (index < 0 || !playable.contains(index) || selected.contains(index)) {
+            fail("Select each playable file only once.");
+            return false;
+        }
+        selected.insert(index);
+        ordered.append(QVariantMap{{"id", id}, {"fileIndex", index}, {"name", playable[index]}});
+    }
+
+    // Play moves any already queued choices to their new position. Queue only appends,
+    // so reject a conflict instead of silently changing the user's requested order.
+    QVariantList remaining;
+    for (const auto& value : std::as_const(m_queue)) {
+        const auto entry = value.toMap();
+        if (entry.value("id") != id || !selected.contains(fileIndex(entry.value("fileIndex"))))
+            remaining.append(value);
+        else if (!playNow) {
+            fail("A selected file is already in the queue. Deselect it or move it in Queue.");
+            return false;
         }
     }
-    if (!found) {
-        fail("This media is unavailable. Open the torrent and select a playable file.");
+    const int first = playNow ? ordered.takeFirst().toMap().value("fileIndex").toInt() : -1;
+    if (remaining.size() + ordered.size() > MaxQueueSize) {
+        fail("The playback queue can hold up to 200 files. Remove files or select fewer.");
         return false;
     }
-    ++m_seedGeneration[id];
-    m_requested.insert(id, index);
-    QMetaObject::invokeMethod(m_context, [this, id, index] { m_engine->select(id, index); });
+    auto queue = playNow ? ordered + remaining : remaining + ordered;
+    if (queue != m_queue && !m_store.put("queue", queue)) {
+        fail("Cannot save the playback queue: " + m_store.error());
+        return false;
+    }
+    m_queue = std::move(queue);
+    m_error.clear();
+    if (playNow) {
+        m_notice.clear();
+        ++m_seedGeneration[id];
+        m_requested.insert(id, first);
+        QMetaObject::invokeMethod(m_context, [this, id, first] { m_engine->select(id, first); });
+    } else {
+        setNotice(ordered.size() == 1
+                      ? "Added 1 file to the queue."
+                      : QString("Added %1 files to the queue.").arg(ordered.size()));
+    }
+    emit changed();
     return true;
 }
 
@@ -758,14 +812,9 @@ void ApplicationController::launch(QString id, QUrl url) {
                 fail("The media player stopped unexpectedly. Your cached media has been retained.");
             ++m_seedGeneration[id];
             pause(id, true);
-            bool continuesSameTorrent = false;
-            if (!failed && !m_queue.isEmpty()) {
-                const auto next = m_queue.first().toMap();
-                playQueued(0);
-                continuesSameTorrent =
-                    next.value("id").toString() == id && m_requested.contains(id);
-            }
-            if (!continuesSameTorrent)
+            // Only the last successful player exit can consume the shared queue.
+            if (failed || !m_players.isEmpty() || !m_requested.isEmpty() ||
+                !m_pendingRelaunch.isEmpty() || !startQueued(0))
                 emit playbackEnded(id);
         });
     connect(process, &QProcess::started, this, [this, id] {
@@ -872,15 +921,20 @@ void ApplicationController::launch(QString id, QUrl url) {
     process->start(m_playerPath, arguments);
 }
 void ApplicationController::enqueue(QString id, int index) {
-    if (m_queue.size() >= 200) {
+    if (!session(id).isEmpty()) {
+        submitFiles(id, {index}, false);
+        return;
+    }
+    const auto saved = historyEntry(id);
+    if (saved.isEmpty() || index < 0 || m_removals.contains(id)) {
+        fail("This library file is unavailable.");
+        return;
+    }
+    if (m_queue.size() >= MaxQueueSize) {
         fail("The playback queue is full.");
         return;
     }
-    auto s = session(id);
-    QString title = s.value("name").toString();
-    for (const auto& f : s.value("files").toList())
-        if (f.toMap().value("index").toInt() == index)
-            title = f.toMap().value("name").toString();
+    const auto title = saved.value("name").toString();
     m_queue.append(QVariantMap{{"id", id}, {"fileIndex", index}, {"name", title}});
     persist();
     emit changed();
@@ -900,12 +954,24 @@ void ApplicationController::removeQueue(int index) {
     emit changed();
 }
 void ApplicationController::playQueued(int index) {
+    startQueued(index);
+}
+bool ApplicationController::startQueued(int index) {
     if (index < 0 || index >= m_queue.size())
-        return;
+        return false;
     const auto entry = m_queue[index].toMap();
     const auto id = entry.value("id").toString();
-    if (requestSavedPlayback(id, entry.value("fileIndex", -1).toInt()))
-        removeQueue(index);
+    const int file = fileIndex(entry.value("fileIndex"));
+    if (file < 0) {
+        fail("This queue entry has no valid file. Select a file from the torrent.");
+        return false;
+    }
+    if (!session(id).isEmpty())
+        return play(id, file); // submitFiles also consumes the queued selection.
+    if (!requestSavedPlayback(id, file))
+        return false;
+    removeQueue(index);
+    return true;
 }
 void ApplicationController::pause(QString id, bool paused) {
     if (paused && m_players.contains(id)) {
@@ -929,6 +995,7 @@ void ApplicationController::remove(QString id, bool deleteData) {
         return;
     }
     m_removals.insert(id, Removal::Stop);
+    m_awaitingMetadata.remove(id);
     m_requested.remove(id);
     cancelPreview(id);
     ++m_seedGeneration[id];
@@ -974,11 +1041,11 @@ bool ApplicationController::requestSavedPlayback(QString id, int requestedIndex)
         fail("This entry has no saved magnet link. Open the torrent again to rebuild it.");
         return false;
     }
-    if (!validPlayer(m_playerPath)) {
+    const int index = requestedIndex >= 0 ? requestedIndex : entry.value("fileIndex", -1).toInt();
+    if (index >= 0 && !validPlayer(m_playerPath)) {
         fail("Choose an installed media player in Settings before streaming.");
         return false;
     }
-    const int index = requestedIndex >= 0 ? requestedIndex : entry.value("fileIndex", -1).toInt();
     m_forgotten.remove(id);
     const QString key = magnetKey(input);
     if (m_pendingRelaunch.contains(key)) {
@@ -1280,7 +1347,6 @@ void ApplicationController::cancelPreview(const QString& id) {
     m_previewFailedBytes.remove(id);
     m_previewRetryAfter.remove(id);
     m_previewFailures.remove(id);
-    m_previewSelections.remove(id);
 }
 void ApplicationController::capturePreview(QString id, QUrl url, bool refresh) {
     if (!m_generatePreviews || m_stopping || m_forgotten.contains(id) || m_removals.contains(id))

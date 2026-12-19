@@ -174,6 +174,7 @@ class ApplicationController : public QObject {
     Q_INVOKABLE void openInput(QString input);
     Q_INVOKABLE void openTorrent(QUrl url);
     Q_INVOKABLE bool play(QString id, int index);
+    Q_INVOKABLE bool submitFiles(QString id, QVariantList indices, bool playNow);
     Q_INVOKABLE void enqueue(QString id, int index);
     Q_INVOKABLE void moveQueue(int from, int to);
     Q_INVOKABLE void removeQueue(int index);
@@ -195,6 +196,7 @@ class ApplicationController : public QObject {
     void changed();
     void savedStreamsChanged();
     void posterStatusChanged();
+    void fileSelectionRequested(QString id);
     void playbackEnded(QString id);
     void workerReady();
 
@@ -216,6 +218,7 @@ class ApplicationController : public QObject {
     void applyNetworkSettings();
     void applyDiscoverySettings();
     bool requestSavedPlayback(QString id, int index);
+    bool startQueued(int index);
     QVariantMap session(QString id) const;
     QVariantMap historyEntry(QString id) const;
     QString m_dataRoot;
@@ -255,7 +258,7 @@ class ApplicationController : public QObject {
     enum class Removal { Stop, FilesOnly, Forget };
     void purgeSaved(const QString& id, Removal action);
     QHash<QString, Removal> m_removals;
-    QSet<QString> m_previewSelections;
+    QSet<QString> m_awaitingMetadata;
     QHash<QString, qint64> m_previewFailedBytes, m_previewRetryAfter;
     QHash<QString, int> m_previewFailures;
     QHash<QString, QString> m_previewStatus;

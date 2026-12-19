@@ -29,7 +29,168 @@ class ControllerTests final : public QObject {
         QVERIFY(store.putMany(
             {{"dhtEnabled", false}, {"localDiscoveryEnabled", false}, {"history", history}}));
     }
+    void seedEpisodes(const QTemporaryDir& directory, QVariantList history = {},
+                      QVariantList queue = {}) {
+        seed(directory.path(), history);
+        const auto vlc = directory.filePath("vlc.exe");
+        QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), vlc));
+        SessionStore store(directory.filePath("sessions.sqlite"));
+        QVERIFY(store.putMany({{"playerPath", vlc}, {"vlcPath", vlc}, {"queue", queue}}));
+        // Original torrent indices differ from display order. No peers or payload are
+        // available, so the controller can prepare playback but never run a player.
+        QFile torrent(directory.filePath("episodes.torrent"));
+        QVERIFY(torrent.open(QIODevice::WriteOnly));
+        torrent.write("d4:infod5:filesl"
+                      "d6:lengthi65536e4:pathl5:Z.mkvee"
+                      "d6:lengthi65536e4:pathl5:B.txtee"
+                      "d6:lengthi65536e4:pathl5:A.aviee"
+                      "d6:lengthi65536e4:pathl5:C.mp4ee"
+                      "e4:name6:Season12:piece lengthi262144e6:pieces20:");
+        torrent.write(QByteArray(20, '\0'));
+        torrent.write("ee");
+    }
   private slots:
+    void pendingChoiceSurvivesQueueAndRestartWithoutSelectingAPreview() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QVariantMap other{{"id", "other"}, {"fileIndex", 3}, {"name", "other.mp4"}};
+        seedEpisodes(directory, {}, {other});
+        QString id;
+        {
+            ApplicationController controller(nullptr, directory.path());
+            QSignalSpy choose(&controller, &ApplicationController::fileSelectionRequested);
+            controller.openTorrent(QUrl::fromLocalFile(directory.filePath("episodes.torrent")));
+            QTRY_COMPARE_WITH_TIMEOUT(choose.size(), 1, 10000);
+            id = choose.first().first().toString();
+            QCOMPARE(controller.sessions().first().toMap().value("id").toString(), id);
+            QVERIFY(controller.sessions().first().toMap().value("needsSelection").toBool());
+            QCOMPARE(controller.history().first().toMap().value("fileIndex").toInt(), -1);
+            QVERIFY(controller.submitFiles(id, {3.0, 0}, false));
+            QCOMPARE(controller.queue().size(), 3);
+            QCOMPARE(controller.queue().first().toMap(), other);
+            QCOMPARE(controller.queue().at(1).toMap().value("fileIndex").toInt(), 3);
+            QCOMPARE(controller.queue().last().toMap().value("fileIndex").toInt(), 0);
+            QVERIFY(controller.queue().last().toMap().value("name").toString().endsWith("Z.mkv"));
+            QVERIFY(!controller.notice().isEmpty());
+            controller.setGeneratePreviews(false);
+            controller.setGeneratePreviews(true);
+            QCOMPARE(choose.size(), 1);
+        }
+        ApplicationController controller(nullptr, directory.path());
+        QSignalSpy choose(&controller, &ApplicationController::fileSelectionRequested);
+        QTRY_VERIFY_WITH_TIMEOUT(
+            !controller.sessions().isEmpty() &&
+                controller.sessions().first().toMap().value("needsSelection").toBool(),
+            10000);
+        QCOMPARE(choose.size(), 0);
+        QCOMPARE(controller.sessions().first().toMap().value("selected").toInt(), -1);
+        QCOMPARE(controller.history().first().toMap().value("fileIndex").toInt(), -1);
+        QCOMPARE(controller.queue().size(), 3);
+        controller.relaunch(id);
+        QCOMPARE(choose.size(), 1);
+        controller.playQueued(1);
+        QCOMPARE(controller.queue().size(), 2);
+        QCOMPARE(controller.queue().first().toMap(), other);
+        QCOMPARE(controller.queue().last().toMap().value("fileIndex").toInt(), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.sessions().first().toMap().value("selected").toInt(),
+                                  3, 10000);
+        QCOMPARE(controller.history().first().toMap().value("fileIndex").toInt(), 3);
+        QCOMPARE(choose.size(), 1);
+        QVERIFY(controller.error().isEmpty());
+    }
+    void playFilesPrioritizesOrderedChoicesAndProtectsPendingPlayback() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        const QVariantMap saved{{"id", id},
+                                {"input", directory.filePath("episodes.torrent")},
+                                {"fileIndex", -1},
+                                {"selected", 0}};
+        const QVariantMap other{{"id", "other"}, {"fileIndex", 2}, {"name", "other.mp4"}};
+        seedEpisodes(directory, {saved}, {other});
+        ApplicationController controller(nullptr, directory.path());
+        QSignalSpy choose(&controller, &ApplicationController::fileSelectionRequested);
+        controller.relaunch(id);
+        QTRY_COMPARE_WITH_TIMEOUT(choose.size(), 1, 10000);
+        QCOMPARE(controller.sessions().first().toMap().value("selected").toInt(), -1);
+        QCOMPARE(controller.history().first().toMap().value("fileIndex").toInt(), -1);
+        QVERIFY(controller.submitFiles(id, {0, 2}, false));
+        const auto originalQueue = controller.queue();
+        QVERIFY(!controller.submitFiles(id, {3, 2}, false));
+        QVERIFY(!controller.submitFiles(id, {2, 2}, true));
+        QVERIFY(!controller.submitFiles(id, {}, true));
+        QVERIFY(!controller.submitFiles("missing", {0}, true));
+        for (const auto& invalid : QVariantList{1, -1, 4, 0.25, false, "0", QVariant()}) {
+            QVERIFY(!controller.submitFiles(id, {3, invalid}, true));
+            QCOMPARE(controller.queue(), originalQueue);
+        }
+        controller.clearError();
+        QVERIFY(controller.submitFiles(id, {2, 3, 0}, true));
+        QCOMPARE(controller.queue().size(), 3);
+        QCOMPARE(controller.queue().at(0).toMap().value("fileIndex").toInt(), 3);
+        QCOMPARE(controller.queue().at(1).toMap().value("fileIndex").toInt(), 0);
+        QCOMPARE(controller.queue().last().toMap(), other);
+        const auto upNext = controller.queue();
+        controller.playQueued(0);
+        QVERIFY(!controller.error().isEmpty());
+        QCOMPARE(controller.queue(), upNext);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.sessions().first().toMap().value("selected").toInt(),
+                                  2, 10000);
+        QCOMPARE(controller.history().first().toMap().value("fileIndex").toInt(), 2);
+        QVERIFY(!controller.sessions().first().toMap().value("needsSelection").toBool());
+        QCOMPARE(choose.size(), 1);
+        SessionStore store(directory.filePath("sessions.sqlite"));
+        QCOMPARE(store.get("queue").toList(), upNext);
+    }
+    void batchQueueCapacityIsCheckedBeforePlayback() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QVariantList entries;
+        for (int i = 0; i < 199; ++i)
+            entries.append(QVariantMap{{"id", "other"}, {"fileIndex", i}});
+        seedEpisodes(directory, {}, entries);
+        ApplicationController controller(nullptr, directory.path());
+        QSignalSpy choose(&controller, &ApplicationController::fileSelectionRequested);
+        controller.openInput(directory.filePath("episodes.torrent"));
+        QTRY_COMPARE_WITH_TIMEOUT(choose.size(), 1, 10000);
+        const auto id = choose.first().first().toString();
+        QVERIFY(!controller.submitFiles(id, {3, 2}, false));
+        QVERIFY(!controller.submitFiles(id, {0, 3, 2}, true));
+        QCOMPARE(controller.queue(), entries);
+        QCOMPARE(controller.sessions().first().toMap().value("selected").toInt(), -1);
+        QVERIFY(controller.submitFiles(id, {0, 3}, true));
+        QCOMPARE(controller.queue().size(), 200);
+        QCOMPARE(controller.queue().first().toMap().value("fileIndex").toInt(), 3);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.sessions().first().toMap().value("selected").toInt(),
+                                  0, 10000);
+    }
+    void reopensExplicitQueuedChoiceAndOffersRetryForStaleSelection() {
+        for (const int file : {3, 99}) {
+            QTemporaryDir directory;
+            QVERIFY(directory.isValid());
+            const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            seedEpisodes(directory,
+                         {QVariantMap{{"id", id},
+                                      {"input", directory.filePath("episodes.torrent")},
+                                      {"fileIndex", 0}}},
+                         {QVariantMap{{"id", id}, {"fileIndex", file}}});
+            ApplicationController controller(nullptr, directory.path());
+            QSignalSpy choose(&controller, &ApplicationController::fileSelectionRequested);
+            controller.playQueued(0);
+            QVERIFY(controller.queue().isEmpty());
+            if (file == 99) {
+                QTRY_COMPARE_WITH_TIMEOUT(choose.size(), 1, 10000);
+                QCOMPARE(controller.history().first().toMap().value("fileIndex").toInt(), -1);
+                QVERIFY(controller.submitFiles(id, {3}, true));
+            }
+            QTRY_VERIFY_WITH_TIMEOUT(
+                !controller.sessions().isEmpty() &&
+                    controller.sessions().first().toMap().value("selected").toInt() == 3,
+                10000);
+            QCOMPARE(controller.history().first().toMap().value("fileIndex").toInt(), 3);
+            QCOMPARE(choose.size(), file == 99 ? 1 : 0);
+        }
+    }
     void reopensLinkOnlyEntryBeforeChoosingAFile() {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
