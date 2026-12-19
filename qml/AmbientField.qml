@@ -10,9 +10,9 @@ Rectangle {
     readonly property real dx: tracking ? (pointer.x - width / 2) : 0
     readonly property real dy: tracking ? (pointer.y - height / 2) : 0
     gradient: Gradient {
-        GradientStop { position: 0; color: "#e6f0fb" }
-        GradientStop { position: 0.62; color: "#eef2f7" }
-        GradientStop { position: 1; color: "#f4edea" }
+        GradientStop { position: 0; color: Theme.dark ? "#101824" : "#edf2f8" }
+        GradientStop { position: 0.62; color: Theme.dark ? "#10151e" : "#f4f6f9" }
+        GradientStop { position: 1; color: Theme.dark ? "#191920" : "#f7f3f1" }
     }
 
     component Light: Canvas {
@@ -42,21 +42,21 @@ Rectangle {
             Behavior on driftY { enabled: !Theme.reducedMotion; SmoothedAnimation { velocity: 260; duration: 340 } }
             Light {
                 tint: "#9ac8f6"
-                opacity: 0.65
+                opacity: Theme.dark ? 0.12 : 0.37
                 x: field.width * 0.14 - width / 2 + layer.driftX
                 y: field.height * 0.27 - height / 2 + layer.driftY
                 scale: Math.max(field.width, field.height) * 0.0064
             }
             Light {
                 tint: "#f7b69f"
-                opacity: 0.52
+                opacity: Theme.dark ? 0.09 : 0.28
                 x: field.width * 0.91 - width / 2 - layer.driftX
                 y: field.height * 0.71 - height / 2 - layer.driftY
                 scale: Math.max(field.width, field.height) * 0.0056
             }
             Light {
                 tint: "#beb1f3"
-                opacity: 0.45
+                opacity: Theme.dark ? 0.09 : 0.22
                 x: field.width * 0.35 - width / 2 - layer.driftX
                 y: field.height * 1.06 - height / 2 + layer.driftY
                 scale: Math.max(field.width, field.height) * 0.006
@@ -69,7 +69,7 @@ Rectangle {
         x: field.pointer.x - width / 2
         y: field.pointer.y - height / 2
         scale: field.lightMode ? 1.7 : 3.6
-        opacity: field.tracking ? 0.54 : 0
+        opacity: field.tracking ? (Theme.dark ? 0.07 : 0.66) : 0
         Behavior on opacity { NumberAnimation { duration: Theme.fastMotion } }
     }
 }
