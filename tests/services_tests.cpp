@@ -1,6 +1,10 @@
 #include "../src/app/NetworkAssistant.h"
 #include "../src/app/SearchService.h"
 #include "../src/app/UpdateService.h"
+#ifdef BITFLY_VELOPACK
+#include "../src/app/VelopackUpdate.h"
+#endif
+#include <QCryptographicHash>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -15,20 +19,6 @@
 using namespace bitfly;
 namespace {
 const QString magnet = "magnet:?xt=urn:btih:0123456789012345678901234567890123456789&dn=Example";
-QByteArray release(QJsonObject asset = {}) {
-    if (asset.isEmpty())
-        asset = {{"name", "BitFly-1.2.3-windows-x64-setup.exe"},
-                 {"size", 1234},
-                 {"digest", "sha256:" + QString(64, 'a')},
-                 {"browser_download_url",
-                  "https://github.com/aryan-astra/BitFly-torrent-stream/releases/download/v1.2.3/"
-                  "BitFly-1.2.3-windows-x64-setup.exe"}};
-    return QJsonDocument(QJsonObject{{"tag_name", "v1.2.3"},
-                                     {"prerelease", false},
-                                     {"draft", false},
-                                     {"assets", QJsonArray{asset}}})
-        .toJson();
-}
 QByteArray feed(QString links = {}) {
     if (links.isEmpty())
         links = "<link>" + magnet.toHtmlEscaped() + "</link>";
@@ -63,73 +53,136 @@ class ServicesTests final : public QObject {
         QCOMPARE(rows.first().toMap()["seeders"].toInt(), 20);
         QCOMPARE(rows.last().toMap()["downloadUrl"].toUrl(), endpoint.resolved(QUrl("/torrent/2")));
     }
-    void updateRequiresStableExactInstallerAndDigest() {
-        QString error;
-        auto parsed = UpdateService::parseRelease(release(), "1.0.0", "x64", &error);
-        QVERIFY(parsed);
-        QCOMPARE(parsed->version, "v1.2.3");
-        QCOMPARE(parsed->size, 1234);
-        QCOMPARE(parsed->sha256, QByteArray(32, char(0xaa)));
-        QVERIFY(!UpdateService::parseRelease(release(), "1.2.3", "x64", &error));
-        QVERIFY(!UpdateService::parseRelease(release(), "1.0.0", "arm64", &error));
-        const auto arm64 = UpdateService::parseRelease(
-            release().replace("windows-x64", "windows-arm64"), "1.0.0", "arm64", &error);
-        QVERIFY(arm64);
-        QCOMPARE(arm64->fileName, "BitFly-1.2.3-windows-arm64-setup.exe");
-        auto object = QJsonDocument::fromJson(release()).object();
-        object["prerelease"] = true;
-        QVERIFY(
-            !UpdateService::parseRelease(QJsonDocument(object).toJson(), "1.0.0", "x64", &error));
-        object["prerelease"] = false;
-        object["draft"] = true;
-        QVERIFY(
-            !UpdateService::parseRelease(QJsonDocument(object).toJson(), "1.0.0", "x64", &error));
-        object["draft"] = false;
-        object["tag_name"] = "v1.2.3-rc.1";
-        QVERIFY(
-            !UpdateService::parseRelease(QJsonDocument(object).toJson(), "1.0.0", "x64", &error));
-        const auto valid =
-            QJsonDocument::fromJson(release()).object()["assets"].toArray()[0].toObject();
-        for (const auto& change : QList<QPair<QString, QJsonValue>>{
-                 {"digest", ""},
-                 {"digest", "sha256:bad"},
-                 {"size", -1},
-                 {"size", 1234.5},
-                 {"size", 300 * 1024 * 1024},
-                 {"browser_download_url", "https://evil.example/update.exe"},
-                 {"browser_download_url", "https://github.com/other/project/releases/download/"
-                                          "v1.2.3/BitFly-1.2.3-windows-x64-setup.exe"}}) {
-            auto changed = valid;
-            changed[change.first] = change.second;
-            QVERIFY(!UpdateService::parseRelease(release(changed), "1.0.0", "x64", &error));
+    void offlineCopiesNeverOfferAnUpdate() {
+        UpdateService updates("1.0.4");
+        QVERIFY(updates.mode() == "portable" || updates.mode() == "store");
+        QSignalSpy changes(&updates, &UpdateService::changed);
+        updates.check();
+        updates.download();
+        QVERIFY(!updates.applyAndRestart());
+        QVERIFY(!updates.busy());
+        QVERIFY(!updates.ready());
+        QVERIFY(updates.availableVersion().isEmpty());
+        QCOMPARE(changes.size(), 0);
+    }
+    void updatesRequireStableExactChannelPackagesAndSha256() {
+        UpdatePackage full{
+            "BitFly.Desktop",    "1.2.3", "Full", "BitFly.Desktop-1.2.3-win-x64-full.nupkg",
+            QByteArray(64, 'A'), 100};
+        QVERIFY(full.validFor("1.0.4", "win-x64", false));
+        QVERIFY(!full.validFor("1.0.4", "win-arm64", false));
+        QVERIFY(!full.validFor("1.0.4", "win-x64", true));
+        QVERIFY(!full.validFor("1.2.3", "win-x64", false));
+        QVERIFY(!full.validFor("1.2.4", "win-x64", false));
+        auto delta = full;
+        delta.type = "Delta";
+        delta.fileName = "BitFly.Desktop-1.2.3-win-arm64-delta.nupkg";
+        QVERIFY(delta.validFor("1.0.4", "win-arm64", true));
+        QVERIFY(!delta.validFor("1.0.4", "win-x64", true));
+        for (const auto& version : {"1.2.3-preview.1", "1.2.3+build", "v1.2.3", "1.2", "invalid"}) {
+            auto broken = full;
+            broken.version = version;
+            broken.fileName.replace("1.2.3", version);
+            QVERIFY(!broken.validFor("1.0.4", "win-x64", false));
         }
-        QVERIFY(!UpdateService::parseRelease("not JSON", "1.0.0", "x64", &error));
+        for (const auto& name : {"../Update.exe", "BitFly.Desktop-1.2.3-win-x64-delta.nupkg",
+                                 "Other-1.2.3-win-x64-full.nupkg"}) {
+            auto broken = full;
+            broken.fileName = name;
+            QVERIFY(!broken.validFor("1.0.4", "win-x64", false));
+        }
+        auto broken = full;
+        broken.id = "Other";
+        QVERIFY(!broken.validFor("1.0.4", "win-x64", false));
+        broken = full;
+        broken.size = 0;
+        QVERIFY(!broken.validFor("1.0.4", "win-x64", false));
+        broken.size = 300 * 1024 * 1024;
+        QVERIFY(!broken.validFor("1.0.4", "win-x64", false));
+        broken = full;
+        broken.sha256 = QByteArray(64, 'z');
+        QVERIFY(!broken.validFor("1.0.4", "win-x64", false));
+        broken.sha256.clear();
+        QVERIFY(!broken.validFor("1.0.4", "win-x64", false));
     }
-    void updateRedirectAllowlistRejectsCredentialsAndNonHttps() {
-        QVERIFY(UpdateService::officialUrl(
-            QUrl("https://release-assets.githubusercontent.com/asset?token=example")));
-        for (const auto& url : {"http://github.com/asset", "https://github.com.evil.example/asset",
-                                "https://user:password@github.com/asset",
-                                "https://github.com:8443/asset", "file:///C:/update.exe"})
-            QVERIFY(!UpdateService::officialUrl(QUrl(url)));
-    }
-    void detectsInstallerTamperingWithoutExecutingIt() {
+    void detectsPackageTamperingWithoutExecutingIt() {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
-        const auto path = directory.filePath("installer.exe");
+        const auto path = directory.filePath("release.nupkg");
         QFile file(path);
         QVERIFY(file.open(QIODevice::WriteOnly));
         QCOMPARE(file.write("verified bytes"), 14);
         file.close();
-        const auto digest = QCryptographicHash::hash("verified bytes", QCryptographicHash::Sha256);
-        QVERIFY(UpdateService::verifiedInstaller(path, digest, 14));
-        QVERIFY(!UpdateService::verifiedInstaller(path, digest, 13));
-        QVERIFY(!UpdateService::verifiedInstaller(path, QByteArray(32, 'x'), 14));
+        UpdatePackage asset;
+        asset.sha256 =
+            QCryptographicHash::hash("verified bytes", QCryptographicHash::Sha256).toHex();
+        asset.size = 14;
+        QVERIFY(asset.verified(path));
+        asset.size = 13;
+        QVERIFY(!asset.verified(path));
+        asset.size = 14;
         QVERIFY(file.open(QIODevice::WriteOnly));
         QCOMPARE(file.write("tampered bytes"), 14);
         file.close();
-        QVERIFY(!UpdateService::verifiedInstaller(path, digest, 14));
+        QVERIFY(!asset.verified(path));
     }
+#ifdef BITFLY_VELOPACK
+    void nativeFileSourceChecksDownloadsAndRejectsTampering() {
+        // A local feed and inert bytes exercise the real SDK without installing or contacting
+        // GitHub.
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        auto write = [&](const QString& name, const QByteArray& data) {
+            QFile file(root.filePath(name));
+            return file.open(QIODevice::WriteOnly) && file.write(data) == data.size();
+        };
+        QVERIFY(QDir(root.path()).mkdir("current"));
+        QVERIFY(QDir(root.path()).mkdir("packages"));
+        QVERIFY(write("Update.exe", "inert updater"));
+        QVERIFY(
+            write("current/sq.version",
+                  "<package><metadata><id>BitFly.Desktop</id>"
+                  "<version>1.0.4</version><mainExe>BitFly.exe</mainExe></metadata></package>"));
+        auto path = root.path().toUtf8();
+        auto updater = path + "/Update.exe", packages = path + "/packages",
+             manifest = path + "/current/sq.version", current = path + "/current";
+        vpkc_locator_config_t layout{path.data(),     updater.data(), packages.data(),
+                                     manifest.data(), current.data(), false};
+        const QString channel =
+            QSysInfo::buildCpuArchitecture() == "arm64" ? "win-arm64" : "win-x64";
+        const auto name = "BitFly.Desktop-1.0.5-" + channel + "-full.nupkg";
+        const QByteArray bytes = "inert package";
+        const QJsonObject asset{
+            {"PackageId", "BitFly.Desktop"},
+            {"Version", "1.0.5"},
+            {"Type", "Full"},
+            {"FileName", name},
+            {"Size", bytes.size()},
+            {"SHA1", QString(40, 'a')},
+            {"SHA256", QString::fromLatin1(
+                           QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex())}};
+        QVERIFY(write(name, bytes));
+        QVERIFY(write("releases." + channel + ".json",
+                      QJsonDocument(QJsonObject{{"Assets", QJsonArray{asset}}}).toJson()));
+        VelopackUpdate updates(root.path(), "1.0.4");
+        QVERIFY(updates.open(vpkc_new_source_file(path.constData()), &layout));
+        updates.check();
+        QCOMPARE(updates.version, "1.0.5");
+        QVERIFY(!updates.ready);
+        QVERIFY(!QFile::exists(root.filePath("packages/" + name)));
+        updates.download();
+        QVERIFY2(updates.ready, qPrintable(updates.message));
+        updates.check();
+        QVERIFY(updates.ready);
+        QVERIFY(write("packages/" + name, "broken bytes!"));
+        QVERIFY(!updates.applyAndRestart());
+        QVERIFY(!updates.ready);
+        QVERIFY(updates.message.contains("blocked"));
+        layout.IsPortable = true;
+        VelopackUpdate portable(root.path(), "1.0.4");
+        QVERIFY(!portable.open(vpkc_new_source_file(path.constData()), &layout));
+    }
+#endif
     void parsesTorznabAndRejectsExternalDownloadLinks() {
         QString error;
         const QUrl endpoint("http://127.0.0.1:9117/torznab");

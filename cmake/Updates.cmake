@@ -54,6 +54,11 @@ file(ARCHIVE_EXTRACT INPUT "${archive}" DESTINATION "${sdk}"
   PATTERNS include/Velopack.h "${dll}" "${dll}.lib")
 target_compile_definitions(bitfly_platform PRIVATE BITFLY_VELOPACK)
 target_include_directories(bitfly_platform PRIVATE "${sdk}/include")
+target_sources(bitfly_platform PRIVATE src/app/VelopackUpdate.cpp src/app/VelopackUpdate.h)
+if(TARGET services_tests)
+  target_compile_definitions(services_tests PRIVATE BITFLY_VELOPACK)
+  target_include_directories(services_tests PRIVATE "${sdk}/include")
+endif()
 target_link_libraries(bitfly_platform PRIVATE "${sdk}/${dll}.lib")
 # The import library names the DLL without the SDK archive's platform suffix.
 add_custom_target(bitfly_update_runtime

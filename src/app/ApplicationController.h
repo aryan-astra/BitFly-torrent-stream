@@ -46,6 +46,7 @@ class ApplicationController : public QObject {
     Q_PROPERTY(int streamAheadMiB READ streamAheadMiB WRITE setStreamAheadMiB NOTIFY changed)
     Q_PROPERTY(bool advanced READ advanced WRITE setAdvanced NOTIFY changed)
     Q_PROPERTY(QString updateMessage READ updateMessage NOTIFY changed)
+    Q_PROPERTY(QString updateMode READ updateMode CONSTANT)
     Q_PROPERTY(QUrl releaseUrl READ releaseUrl NOTIFY changed)
     Q_PROPERTY(QString searchFeed MEMBER m_searchFeed NOTIFY changed)
     Q_PROPERTY(bool searchKeySaved READ searchKeySaved NOTIFY changed)
@@ -111,9 +112,8 @@ class ApplicationController : public QObject {
     bool advanced() const {
         return m_advanced;
     }
-    QString updateMessage() const {
-        return m_updateMessage;
-    }
+    QString updateMessage() const;
+    QString updateMode() const;
     QUrl releaseUrl() const {
         return m_releaseUrl;
     }
@@ -219,7 +219,7 @@ class ApplicationController : public QObject {
     QVariantList m_savedStreams;
     QSet<QString> m_savedActiveIds;
     qint64 m_savedRefreshAt = 0;
-    QString m_error, m_notice, m_vlcPath, m_playerPath, m_cachePath, m_updateMessage;
+    QString m_error, m_notice, m_vlcPath, m_playerPath, m_cachePath;
     QStringList m_storageRoots;
     QUrl m_releaseUrl;
     qint64 m_cacheBytes = 0;
@@ -228,7 +228,7 @@ class ApplicationController : public QObject {
         m_streamAheadMiB = 64;
     bool m_reducedMotion = false, m_generatePreviews = true;
     bool m_dhtEnabled = true, m_localDiscoveryEnabled = true, m_portMappingEnabled = false;
-    bool m_advanced = false, m_stopping = false, m_updatePending = false;
+    bool m_advanced = false, m_stopping = false;
     QHash<QString, int> m_requested;
     struct PendingRelaunch {
         int fileIndex;
@@ -244,7 +244,6 @@ class ApplicationController : public QObject {
     QHash<QString, int> m_previewFailures;
     QHash<QString, QString> m_previewStatus;
     QString m_searchFeed, m_searchKey, m_protectedSearchKey;
-    QSet<QString> m_updateAttempts;
     QHash<QString, QProcess*> m_players;
     QHash<QString, int> m_seedGeneration;
     QNetworkAccessManager m_network;

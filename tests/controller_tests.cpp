@@ -304,7 +304,15 @@ class ControllerTests final : public QObject {
             QTRY_COMPARE_WITH_TIMEOUT(controller.sessions().size(), 1, 10000);
             id = controller.sessions().first().toMap().value("id").toString();
             controller.clearError();
+            QVERIFY(controller.updateMode() != "velopack");
+            const auto status = controller.updateMessage();
+            controller.checkUpdates();
+            controller.downloadUpdate();
             controller.installUpdate();
+            QCOMPARE(controller.updateMessage(), status);
+            QVERIFY(!controller.updateBusy());
+            QVERIFY(!controller.updateReady());
+            QVERIFY(controller.availableVersion().isEmpty());
             QVERIFY(controller.error().isEmpty());
             QCOMPARE(controller.sessions().size(), 1);
             controller.pause(id, true);

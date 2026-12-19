@@ -115,20 +115,10 @@ ApplicationController::ApplicationController(QObject* parent, QString directory)
     connect(m_search, &SearchService::changed, this, &ApplicationController::changed);
     connect(m_search, &SearchService::inputReady, this, &ApplicationController::openInput);
     connect(m_search, &SearchService::torrentReady, this, &ApplicationController::openTorrent);
-    m_updates = new UpdateService(BITFLY_VERSION, this);
-    connect(m_updates, &UpdateService::changed, this, [this] {
-        if (m_stopping)
-            return;
-        m_updateMessage = m_updates->message();
-        const QString version = m_updates->availableVersion();
-        if (!version.isEmpty() && !m_updates->busy() && m_updates->installerPath().isEmpty() &&
-            !m_updateAttempts.contains(version)) {
-            m_updateAttempts.insert(version);
-            QTimer::singleShot(0, m_updates, &UpdateService::download);
-        }
-        emit changed();
-    });
-    m_releaseUrl = QUrl("https://github.com/aryan-astra/BitFly-torrent-stream/releases/latest");
+    m_updates = new UpdateService(BITFLY_VERSION, this, !directory.isEmpty());
+    connect(m_updates, &UpdateService::changed, this, &ApplicationController::changed);
+    if (updateMode() != "store")
+        m_releaseUrl = QUrl("https://github.com/aryan-astra/BitFly-torrent-stream/releases/latest");
     m_networkAssistant = new NetworkAssistant(this);
     connect(m_networkAssistant, &NetworkAssistant::changed, this, &ApplicationController::changed);
     m_previews = new PreviewCapture(this);
@@ -320,7 +310,8 @@ ApplicationController::ApplicationController(QObject* parent, QString directory)
     m_worker.setObjectName("BitFly engine and HTTP");
     m_worker.start();
     if (directory.isEmpty()) {
-        QTimer::singleShot(0, this, &ApplicationController::checkUpdates);
+        if (updateMode() == "velopack")
+            QTimer::singleShot(0, this, &ApplicationController::checkUpdates);
         QTimer::singleShot(0, m_networkAssistant, &NetworkAssistant::refresh);
     }
     if (!m_store.error().isEmpty())
@@ -331,7 +322,7 @@ ApplicationController::ApplicationController(QObject* parent, QString directory)
 }
 ApplicationController::~ApplicationController() {
     m_stopping = true;
-    m_updates->cancel();
+    disconnect(m_updates, nullptr, this, nullptr);
     m_search->cancel();
     delete m_previews;
     m_previews = nullptr;
@@ -1291,6 +1282,12 @@ void ApplicationController::cancelSearch() {
 void ApplicationController::openSearchResult(int index) {
     m_search->openResult(index);
 }
+QString ApplicationController::updateMode() const {
+    return m_updates->mode();
+}
+QString ApplicationController::updateMessage() const {
+    return m_updates->message();
+}
 bool ApplicationController::updateBusy() const {
     return m_updates->busy();
 }
@@ -1298,20 +1295,19 @@ double ApplicationController::updateProgress() const {
     return m_updates->progress();
 }
 bool ApplicationController::updateReady() const {
-    return !m_updates->installerPath().isEmpty();
+    return m_updates->ready();
 }
 QString ApplicationController::availableVersion() const {
     return m_updates->availableVersion();
 }
 void ApplicationController::checkUpdates() {
-    m_updateAttempts.clear();
     m_updates->check();
 }
 void ApplicationController::downloadUpdate() {
     m_updates->download();
 }
 void ApplicationController::installUpdate() {
-    if (!m_updates->launchInstaller())
+    if (!m_updates->applyAndRestart())
         return;
     QCoreApplication::quit();
 }
