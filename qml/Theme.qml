@@ -40,7 +40,7 @@ QtObject {
     readonly property string fontFamily: "Segoe UI"
     readonly property string displayFamily: fontFamily
     property bool reducedMotion: false
-    readonly property int fastMotion: reducedMotion ? 0 : 140
-    readonly property int motion: reducedMotion ? 0 : 230
-    readonly property int coverMotion: reducedMotion ? 0 : 420
+    readonly property int fastMotion: reducedMotion ? 0 : 185
+    readonly property int motion: reducedMotion ? 0 : 330
+    readonly property int coverMotion: reducedMotion ? 0 : 540
 }

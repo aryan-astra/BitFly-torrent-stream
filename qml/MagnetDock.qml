@@ -5,6 +5,7 @@ import QtQuick.Layouts
 
 Item {
     id: dock
+    required property AmbientField sky
     property bool expanded: true
     property string error: ""
     signal submit(string value)
@@ -12,7 +13,7 @@ Item {
     width: expanded ? Math.min(494, parent.width - 48) : 54
     height: 54
     Behavior on width {
-        NumberAnimation { duration: Theme.motion; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: Theme.reducedMotion ? 0 : 525; easing.type: Easing.InOutCubic }
     }
     function activate() {
         expanded = true
@@ -74,23 +75,22 @@ Item {
             font.pixelSize: 13
         }
     }
-    Repeater {
-        model: Theme.glass ? 4 : 1
-        Rectangle {
-            required property int index
-            anchors.fill: parent
-            anchors.margins: -index * 2 - 1
-            anchors.topMargin: 2 - index
-            anchors.bottomMargin: -4 - index * 3
-            radius: height / 2
-            color: Qt.alpha("#0f2037", Theme.dark ? 0.07 : 0.032)
-        }
-    }
-    Rectangle {
+    GlassPill {
         anchors.fill: parent
-        radius: height / 2
-        color: dock.expanded ? Qt.alpha(Theme.surface, Theme.glass ? 0.98 : 1) : Theme.ink
-        border.color: input.activeFocus ? Theme.accent : (dock.expanded ? Theme.line : "transparent")
+        sky: dock.sky
+        frosting: dock.expanded ? 0.86 : 0.45
+        pressure: input.activeFocus || dockHover.hovered ? 1 : 0
+        fallback: Theme.surface
+        HoverHandler { id: dockHover; blocking: false }
+        Rectangle {
+            anchors.fill: parent
+            radius: height / 2
+            color: "transparent"
+            border.width: 1
+            border.color: Theme.accent
+            opacity: input.activeFocus ? 0.78 : 0
+            Behavior on opacity { NumberAnimation { duration: Theme.fastMotion } }
+        }
         // Keep clicks on the space around the controls away from the shelf beneath.
         MouseArea {
             anchors.fill: parent
@@ -100,7 +100,9 @@ Item {
             anchors.fill: parent
             anchors.margins: 7
             spacing: 4
-            visible: dock.expanded && dock.width > 304
+            visible: dock.width > 284
+            opacity: Math.max(0,Math.min(1,(dock.width - 284) / 194))
+            enabled: dock.expanded
             NavIcon {
                 name: "magnet"
                 color: Theme.accent
@@ -121,7 +123,7 @@ Item {
                 Accessible.name: "Magnet link or info hash"
                 background: null
                 property string previous: ""
-                onVisibleChanged: if (visible && dock.expanded && dock.width > 304 && dock.activeFocus) forceActiveFocus()
+                onVisibleChanged: if (visible && dock.expanded && dock.activeFocus) forceActiveFocus()
                 onTextEdited: {
                     dock.error = ""
                     validate.stop()
@@ -147,7 +149,9 @@ Item {
         AbstractButton {
             id: expandButton
             anchors.fill: parent
-            visible: !dock.expanded
+            visible: dock.width < 300
+            opacity: Math.max(0,Math.min(1,(300 - dock.width) / 230))
+            enabled: !dock.expanded
             objectName: "expandMagnet"
             Accessible.name: "Add a magnet link or torrent file"
             hoverEnabled: true
@@ -161,7 +165,7 @@ Item {
                 border.width: expandButton.visualFocus ? 2 : 0
             }
             contentItem: Item {
-                NavIcon { anchors.centerIn: parent; name: "add"; color: Theme.surface; width: 24; height: 24 }
+                NavIcon { anchors.centerIn: parent; name: "add"; color: Theme.ink; width: 24; height: 24 }
             }
             onClicked: dock.activate()
         }
