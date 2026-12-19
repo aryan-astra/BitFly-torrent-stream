@@ -15,7 +15,7 @@ ToolButton {
     implicitHeight: 30
     padding: 0
     hoverEnabled: true
-    opacity: enabled ? 1 : 0.46
+    opacity: enabled ? 1 : 0.60
     Accessible.name: root.hint
     scale: root.down && !Theme.reducedMotion ? 0.93 : 1
     Behavior on scale { NumberAnimation { duration: Theme.fastMotion; easing.type: Easing.OutCubic } }
@@ -41,7 +41,7 @@ ToolButton {
     }
 
     background: Rectangle {
-        radius: height / 2
+        radius: Theme.radiusSmall
         color: root.checked ? Theme.accentWash : root.destructive ? Theme.dangerWash : Theme.raisedHover
         opacity: root.checked || root.hovered || root.down || root.visualFocus ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.fastMotion } }
@@ -56,8 +56,12 @@ ToolButton {
         horizontalPadding: 10
         verticalPadding: 6
         font.family: Theme.fontFamily
-        font.pixelSize: 12
-        palette.toolTipText: Theme.surface
-        background: Rectangle { radius: Theme.radiusSmall; color: Theme.ink }
+        font.pixelSize: 13
+        palette.toolTipText: Theme.dark ? Theme.ink : Theme.surface
+        background: Rectangle {
+            radius: Theme.radiusSmall
+            color: Theme.dark ? Theme.raisedHover : Theme.ink
+            border.color: Qt.alpha(Theme.ink, 0.14)
+        }
     }
 }

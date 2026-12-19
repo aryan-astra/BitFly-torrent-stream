@@ -15,10 +15,9 @@ ComboBox {
     rightPadding: compact ? 26 : 30
     verticalPadding: 0
     hoverEnabled: true
-    opacity: enabled ? 1 : 0.5
     font.family: Theme.fontFamily
-    font.pixelSize: 13
-    font.weight: Font.Medium
+    font.pixelSize: compact ? 13 : 14
+    font.weight: compact ? Font.DemiBold : Font.Medium
 
     NavIcon {
         visible: !!root.iconName
@@ -35,23 +34,24 @@ ComboBox {
         height: 14
         x: root.width - width - (root.compact ? 8 : 10)
         y: (root.height - height) / 2
-        color: root.down ? Theme.accent : Theme.faint
+        color: root.down ? Theme.accent : Theme.secondary
+        opacity: root.enabled ? 1 : 0.6
         rotation: root.popup.visible ? 180 : 0
         Behavior on rotation { NumberAnimation { duration: Theme.fastMotion; easing.type: Easing.OutCubic } }
     }
     contentItem: Text {
         text: root.displayText || root.placeholderText
         textFormat: Text.PlainText
-        color: root.displayText ? Theme.ink : Theme.faint
+        color: root.enabled && root.displayText ? Theme.ink : Theme.faint
         font: root.font
         verticalAlignment: Text.AlignVCenter
         elide: root.elide
     }
     background: Rectangle {
-        radius: root.compact ? height / 2 : Theme.radiusSmall
-        color: root.compact ? "transparent" : Theme.raised
-        border.width: root.visualFocus ? 2 : 0
-        border.color: Theme.accent
+        radius: Theme.radiusSmall
+        color: root.compact ? "transparent" : root.enabled ? Theme.raised : Qt.alpha(Theme.raised, 0.62)
+        border.width: root.visualFocus ? 2 : root.compact || !root.enabled ? 0 : 1
+        border.color: root.visualFocus ? Theme.accent : Theme.line
         Rectangle {
             anchors.fill: parent
             anchors.margins: parent.border.width

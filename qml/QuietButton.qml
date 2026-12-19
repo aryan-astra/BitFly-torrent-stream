@@ -5,16 +5,16 @@ Button {
     id: root
     property string iconName
     property bool destructive: false
-    property color foreground: destructive ? Theme.danger : highlighted ? Theme.accentInk : Theme.ink
+    property color foreground: !enabled ? Theme.faint : destructive ? Theme.danger
+                               : highlighted ? Theme.accentInk : Theme.ink
     implicitHeight: 32
-    leftPadding: iconName ? 11 : 14
-    rightPadding: 14
+    leftPadding: iconName ? 10 : 12
+    rightPadding: 12
     verticalPadding: 0
     spacing: 6
     hoverEnabled: true
-    opacity: enabled ? 1 : 0.46
     font.family: Theme.fontFamily
-    font.pixelSize: 13
+    font.pixelSize: 14
     font.weight: Font.DemiBold
 
     contentItem: Item {
@@ -49,18 +49,20 @@ Button {
     Behavior on scale { NumberAnimation { duration: Theme.fastMotion; easing.type: Easing.OutCubic } }
 
     background: Rectangle {
-        radius: height / 2
-        color: root.destructive ? Theme.dangerWash
+        radius: Theme.radiusSmall
+        color: !root.enabled ? (root.flat ? "transparent" : Qt.alpha(Theme.raised, 0.62))
+             : root.destructive ? Theme.dangerWash
              : root.highlighted ? Theme.accent : root.flat ? "transparent" : Theme.raised
-        border.width: root.visualFocus ? 2 : 0
-        border.color: root.highlighted ? Theme.ink : Theme.accent
+        border.width: root.visualFocus ? 2
+                    : !root.enabled || root.flat || root.destructive || root.highlighted ? 0 : 1
+        border.color: root.visualFocus ? (root.highlighted ? Theme.ink : Theme.accent) : Theme.line
 
         Rectangle {
             anchors.fill: parent
             anchors.margins: parent.border.width
-            radius: height / 2
+            radius: parent.radius - parent.border.width
             color: root.highlighted ? Theme.accentHover : Theme.raisedHover
-            opacity: !root.destructive && (root.hovered || root.down) ? 1 : 0
+            opacity: root.enabled && !root.destructive && (root.hovered || root.down) ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.fastMotion } }
         }
         Rectangle {

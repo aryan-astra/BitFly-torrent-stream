@@ -7,17 +7,16 @@ Button {
     horizontalPadding: 5
     verticalPadding: 0
     hoverEnabled: true
-    opacity: enabled ? 1 : 0.46
     font.family: Theme.fontFamily
     font.pixelSize: 13
-    font.weight: Font.Medium
+    font.weight: Font.DemiBold
     font.underline: hovered || visualFocus
     Accessible.role: Accessible.Link
 
     contentItem: Text {
         text: root.text
         textFormat: Text.PlainText
-        color: root.hovered || root.down ? Theme.accentHover : Theme.accent
+        color: !root.enabled ? Theme.faint : root.hovered || root.down ? Theme.accentHover : Theme.accent
         font: root.font
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
