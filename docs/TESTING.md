@@ -16,6 +16,7 @@ the installed-VLC preview group.
 | `qml_smoke`, `qml_search`, `qml_large_library` | Real QML, help, player selection, Cloudflare controls, search forwarding and virtualized 1000-entry shelf |
 | `qml_fan` | Artwork views, saved shelf navigation and layout switching |
 | `qml_dock_theme` | Magnet field and theme controls at minimum window size |
+| `qml_files` | Playback order, one-file play, filter, retry, queue and keyboard focus at minimum window size |
 | `lifecycle` | Stable-ID reopen, original-root restore, safe retained purge |
 | `services` | Torznab, API/redirect limits, update digests/tampering, CLI allowlist |
 | `controller` | Library retention, artwork, protected keys, network defaults, player arguments and folder acknowledgement |
@@ -97,7 +98,8 @@ use an isolated profile and media you have permission to share.
 - Start on Home. Hover over the magnet field and move away. Confirm that
   **Ctrl+L** opens the field without a mouse and that typed text stays visible.
 - Check Home in both themes and renderers. Follow the digits into the logo
-  from the left and check for one straight white beam on the right. Move the pointer and check
+  from the left and check for one straight beam on the right, blue in light mode
+  and white in dark mode. Move the pointer and check
   that the logo stays sharp and the input remains readable. Verify the native
   Windows caption matches the background on startup and after switching
   themes. A QML content capture omits the native title bar.

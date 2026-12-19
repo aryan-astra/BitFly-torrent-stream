@@ -42,8 +42,10 @@ The downloads above are the published 1.0.4 release. These instructions describe
 **The development build automatically sends cleaned video titles to FreeAPI.pro** to find missing posters. It checks saved videos at startup and new videos as you add them. Matching images come from Amazon. This can reveal what you watch. There is no off switch. See the [privacy notice](website/privacy.html).
 
 1. BitFly opens on **Home**. Hover over or tap the small magnet field at the bottom to expand it. Paste a magnet or use the folder button to open a `.torrent` file. **Ctrl+L** returns here and focuses the field.
-2. BitFly switches to **Library**. Select the video you want to watch.
-3. Press **Play**. BitFly opens your media player when the first pieces are ready, then downloads ahead as it plays.
+2. With multiple playable files, **Choose files** opens before media downloads start. Play a single file directly, or select several and use the arrows to set the order. **Ctrl+F** finds a filename in the picker. You can reopen it from Library.
+3. **Play now** starts the first selection and queues the rest. **Add to queue** saves the order for later. A torrent with one playable file starts buffering automatically. Press **Play** on its Library card when ready.
+
+BitFly gives your current file priority. Seeking in the player moves that priority to the new position. A piece crossing a file boundary can contain a small part of an adjacent file.
 
 BitFly supports **v1, v2 and hybrid torrents**. Playback depends on the swarm: healthy peers help; a quiet or unavailable swarm can leave you waiting.
 
@@ -58,7 +60,7 @@ Use **Ctrl+1** through **Ctrl+4** for Library, Queue, Search and Settings. The s
 - **Resume in VLC.** Keep BitFly open while you watch. It saves the video's position locally and resumes it the next time you play that file, even if the stream URL changes. Only VLC supports position tracking.
 - **Artwork.** Switch between **Posters**, **Names** and **Frames** for the whole saved library. Use the image button to choose a local cover or capture a frame from an active video with VLC. Changing views leaves [automatic poster searches](docs/INTEGRATIONS.md#online-posters) running.
 - **Free up space.** Stop an active session to keep its link. On a saved stream with downloaded media, choose the trash icon and **Delete files only** to keep the link and artwork. **Delete stream and files** removes the library entry too.
-- **Queue.** Add and reorder streams, then pick up where you left off after a restart.
+- **Queue.** Move a focused entry with **Alt+↑** or **Alt+↓**. The order survives a restart. A normal player exit can advance the queue, even when you closed the player manually.
 
 ## Make it yours
 

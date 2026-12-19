@@ -16,9 +16,18 @@ canonical managed `<base>/torrents` root and must be read on the worker thread.
 
 Snapshots include id/name/state/progress/rate/uploadRate/uploaded/peers,
 downloaded/total/buffer/error/files, selected/input/magnet/savePath,
-selectedName/selectedSize and the configured network limits. File entries expose
+selectedName/selectedSize, needsSelection and the configured network limits. File entries expose
 index/name/size/playable. IDs are UUIDs; stream IDs are opaque `id/index` values.
 The canonical magnet includes trackers and is cached after validated metadata.
+
+New torrents start in upload mode for metadata discovery. With more than one
+playable file, payload priorities stay at zero until a selection is made.
+The UI receives `fileSelectionRequested(id)` after publication. A restored
+pending session waits on its Library card. `submitFiles(id, indices, playNow)`
+validates the entire order by original file index. Queue-only saves up to
+200 entries. Play starts the first file and places the rest before prior
+unrelated entries. Only the current file is requested. A boundary piece can
+span two files.
 
 `streamReady(id,streamId)` follows a snapshot exposing the selected file.
 `sessionAdded(id,input)` supports matching a queued saved selection. `reopen`
@@ -39,7 +48,10 @@ DHT and local discovery start on. UPnP and NAT-PMP start off. The controller
 loads saved limits and discovery settings before starting the session.
 
 Read-ahead defaults to 256 MiB and ranges from 8 MiB to 8 GiB with an
-additional cap of 4096 pieces. It bounds network priority. Verified disk
+additional cap of 256 foreground deadlines. The window targets about eight
+seconds at the observed transfer rate, bounded by the configured limit and
+the file's end. A jump replaces old deadlines. Up to two background heads
+can progress without moving the playhead. Verified disk
 reads follow HTTP/startup demand (up to 2 MiB per scheduling request).
 The verified RAM cache remains 64 MiB. Pending reads from concurrent HTTP clients
 are coalesced in a bounded set; completed verified replies survive priority-window
@@ -56,8 +68,8 @@ loopback HTTP interface on a random port. BitFly saves changed positions per
 magnet identity and file. It polls once a second during playback and every
 two seconds when paused. Relaunch uses
 `--start-time`. The final 5% of a video, capped at 15 seconds, clears the
-saved position. Initial zero readings
-cannot overwrite a pending resume. Tracking requires BitFly and VLC's HTTP
+saved position. The first two unexpectedly low position reports are ignored
+while VLC applies a resume. Subsequent backward seeks are saved. Tracking requires BitFly and VLC's HTTP
 interface to remain running; other players retain their existing launch behavior.
 
 Resume state and magnet fallback are atomic. Original .torrent metadata is
@@ -67,7 +79,10 @@ session-owned alert batch. `stopped()` completes owned teardown.
 
 ## HTTP
 
-`HttpServer(ByteSource*)`: start(), stop(), url(streamId). Loopback-only random
+`HttpServer(ByteSource*)` exposes start(), stop(), url(streamId) and previewUrl(streamId).
+Separate tokens give playback precedence over preview requests. A verified
+piece wakes waiting readers directly. The newest playback range leads even
+while an old connection is still open. The server uses a loopback-only random
 port, unpredictable token, bounded range buffering and nonblocking verified
 reads. It exposes no filesystem endpoint. Tests exercise full/range/seek,
 authentication, malformed requests, slow/pending reads and torrent integration.
@@ -92,7 +107,9 @@ player. The selected local `.exe` is BitFly's default only. The picker leaves
 Windows file associations untouched. VLC, mpv and MPC-HC/BE use dedicated
 argument lists. Other players receive only the loopback HTTP URL. Exiting
 the launched process pauses the torrent and can advance the queue. Further
-seeding requires the Seed action and is time-bounded. Default duration is 0.
+seeding requires the Seed action and is time-bounded. Quitting ends timed
+seeding so a normal restart cannot turn it into an indefinite transfer.
+Default duration is 0.
 
 Controller settings persist in transactional SQLite JSON. Corrupt stored
 values block subsequent writes. Reduced motion defaults to the Windows

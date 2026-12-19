@@ -32,14 +32,14 @@ same area becomes a filter.
 
 ## Library
 
+- The **Choose files** panel lists playable files and their sizes on the left and the chosen order on the right. Search and season filters keep the current selection. Season, episode and extra labels are inferred from filenames. Samples and extras stay individually selectable.
 - Active streams show file choice, transfer progress and buffer status.
   Select Play to launch the external player. Adjacent controls pause or
   resume downloads, queue a file, change artwork, open the folder or stop
   the session.
 - Filter by **On device** or **Links only** and sort by recency, title or
   size. **Play** reconnects a saved link and downloads missing pieces.
-  If no file was selected, BitFly looks for a playable video and prefers
-  the main feature over a sample.
+  If the link has several playable files and no saved selection, BitFly asks which to play.
 - The saved shelf opens as a fan. Scroll, drag, use the arrow keys or select a
   neighboring card to move through it. The fan reuses up to seven cards.
   The grid button switches to a virtualized shelf.
@@ -75,22 +75,23 @@ Windows uses the same color for the title bar where supported. High contrast
 mode keeps the system caption colors.
 
 On Home, upright digits flow in from the left, meet the original mark and
-emerge as a single straight beam of white light. The pointer bends only the
+emerge as a single straight beam. The digits, strands and beam are blue on
+the light background and white on the dark background. The pointer bends only the
 incoming digits. The GPU
 animation pauses when the window loses focus or Home is hidden. Software
 rendering redraws the artwork only when its geometry, theme or pointer input
 changes. The navigation bar and bottom field keep a matte, frosted finish.
 
-The theme switch reveals the next theme behind a thin edge of monochrome digits.
-The number of bits grows exponentially. Each flip has a short click, and
-moving between gallery cards produces a separate tap. The profile’s `ui.ini`
+The dark surface expands from the outline of the mark. Switching back to
+light expands a glow from the beam. A second press reverses the transition.
+Moving between gallery cards produces a separate tap. The profile’s `ui.ini`
 remembers the theme, shelf layout and artwork view.
 
 Settings uses the same short transition as the other pages. Updates shows the
 installed version and only animates progress while the updater is working.
 Expand **Changelog** to read the bundled notes offline. Scroll with the wheel,
 touch or the Page Up and Page Down keys. Home and End jump to either end.
-**Reduce motion** opens pages and switches themes immediately. Sounds remain active.
+**Reduce motion** opens pages and switches themes immediately, skipping the theme sound.
 
 See [renderer checks](TESTING.md#renderer-checks) for native launch tests.
 The offscreen QML harness checks navigation, magnet validation, theme

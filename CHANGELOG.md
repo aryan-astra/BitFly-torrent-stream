@@ -11,7 +11,9 @@ All notable user-visible changes are recorded here. The format follows
 
 > - Browse your library by poster, title or video frame. Missing posters are found automatically using FreeAPI.pro.
 > - Search your library, active videos and queue together as you type.
-> - Choose an installed media player. Home now shows a single white beam in both themes.
+> - Play one file or arrange several episodes before downloading. Search by filename, filter seasons and skip extras.
+> - Seeking prioritizes the new position over older requests and video previews.
+> - Choose an installed media player. Switch themes with a glow from the beam or a reveal from the logo.
 
 ## 1.0.4 — Pick up where you left off
 
