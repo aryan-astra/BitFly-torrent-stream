@@ -1,5 +1,6 @@
 #include "app/ApplicationController.h"
 #include "app/GraphicsDevice.h"
+#include "app/ReleaseHistory.h"
 #include "app/ThemeChime.h"
 #include "app/UpdateService.h"
 #include "app/WindowCaption.h"
@@ -77,6 +78,7 @@ int runInterface(QGuiApplication& application, const QStringList& args, const QS
     bitfly::ThemeChime themeChime;
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("app", &controller);
+    engine.rootContext()->setContextProperty("releaseHistory", bitfly::releaseHistory());
     engine.rootContext()->setContextProperty(
         "preferencesLocation", QUrl::fromLocalFile(profile.absoluteFilePath("ui.ini")));
     engine.rootContext()->setContextProperty("reducedEffects", !renderer.accelerated);

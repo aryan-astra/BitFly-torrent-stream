@@ -4,7 +4,24 @@ All notable user-visible changes are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Stable release builds are published from verified version tags.
 
-## 1.0.3 — preview layout and update fixes
+<!-- Settings shows the quoted bullets below each "## version — title"
+     heading. Keep each bullet on one line and use plain text. -->
+
+## Unreleased — New in this build
+
+> - Browse your library by poster, title or video frame. Missing posters are found automatically using FreeAPI.pro.
+> - Choose an installed media player and switch between light and dark themes.
+> - Home combines incoming bits into one beam of light. You can read this changelog offline.
+
+## 1.0.4 — Pick up where you left off
+
+> - VLC resumes the selected video at your saved position, even when its stream address changes.
+> - Video previews appear sooner while the download is still in progress.
+
+## 1.0.3 — Larger previews
+
+> - Preview images fill the card and adapt to square or landscape artwork.
+> - Open sessions are saved when you close BitFly for an update.
 
 - Expand previews across the card and resize their layout with square/landscape
   artwork, retaining the circle transition and reduced-motion preference.
@@ -60,9 +77,12 @@ All notable user-visible changes are recorded here. The format follows
   history and preferences instead of overwriting them with fallback values.
 - Preserve the SQLite schema version when database initialization fails.
 
-## 0.1.0-preview.1 - 2026-10-23
+## 0.1.0-preview.1 — First Windows preview
 
-First public development preview, published as a GitHub prerelease for Windows
+> - Start a stream from a magnet link or torrent file and play it in VLC.
+> - Queue more videos and restore unfinished downloads after restarting BitFly.
+
+First public development preview, published on 2026-10-23 as a GitHub prerelease for Windows
 x64 and Windows 11 ARM64. Binaries are unsigned.
 
 ### Added

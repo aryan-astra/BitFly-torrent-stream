@@ -1,3 +1,4 @@
+#include "ReleaseHistory.h"
 #include "ThumbnailArt.h"
 #include <QDir>
 #include <QFileInfo>
@@ -15,6 +16,7 @@
 #include <QUrl>
 #include <QVariantMap>
 #include <QWheelEvent>
+#include <algorithm>
 #include <cstdio>
 #include <functional>
 
@@ -402,6 +404,14 @@ int main(int argc, char** argv) {
                              qmlWarnings.append(warning.toString());
                      });
     engine.rootContext()->setContextProperty("app", &controller);
+    const auto history = bitfly::releaseHistory();
+    if (history.size() < 3 ||
+        std::none_of(history.cbegin(), history.cend(), [](const QVariant& entry) {
+            return entry.toMap().value("version").toString() ==
+                   QCoreApplication::applicationVersion();
+        }))
+        return 79;
+    engine.rootContext()->setContextProperty("releaseHistory", history);
     engine.rootContext()->setContextProperty("themeChime", &controller);
     engine.rootContext()->setContextProperty("preferencesLocation",
                                              QUrl::fromLocalFile(preferences.filePath("ui.ini")));
@@ -668,6 +678,43 @@ int main(int argc, char** argv) {
     controller.setProperty("updateBusy", false);
     controller.setProperty("availableVersion", "");
     controller.setProperty("updateMode", "portable");
+    if (scenario == "empty" || page == "Changelog") {
+        auto* toggle = window->findChild<QQuickItem*>("changelogToggle");
+        auto* body = window->findChild<QQuickItem*>("changelogBody");
+        auto* section = window->findChild<QQuickItem*>("updateSection");
+        auto* view = section ? section->property("contentItem").value<QQuickItem*>() : nullptr;
+        if (!toggle || !toggle->isVisible() || !body || body->isVisible() || !view)
+            return 80;
+        toggle->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(window, Qt::Key_Space);
+        if (!QTest::qWaitFor(
+                [&] {
+                    return body->isVisible() && body->height() > 0 &&
+                           view->property("contentHeight").toReal() > view->height();
+                },
+                1500))
+            return 81;
+        QTest::keyClick(window, Qt::Key_End);
+        if (!QTest::qWaitFor([&] { return view->property("atYEnd").toBool(); }, 1500))
+            return 82;
+        const auto end = view->property("contentY").toReal();
+        const auto point = view->mapToScene(QPointF(view->width() / 2, view->height() / 2));
+        QWheelEvent wheel(point, window->mapToGlobal(point.toPoint()), {}, QPoint(0, 120),
+                          Qt::NoButton, Qt::NoModifier, Qt::ScrollUpdate, false);
+        QCoreApplication::sendEvent(window, &wheel);
+        if (!QTest::qWaitFor([&] { return view->property("contentY").toReal() < end; }, 1200))
+            return 83;
+        if (!click(toggle) ||
+            !QTest::qWaitFor(
+                [&] { return !body->isVisible() && view->property("atYBeginning").toBool(); },
+                1500))
+            return 84;
+        if (page == "Changelog") {
+            if (!click(toggle))
+                return 85;
+            page = "Updates";
+        }
+    }
     tabs->setProperty("currentIndex", page == "Updates" ? 3 : 0);
     if (page == "Updates")
         page = "Settings";
