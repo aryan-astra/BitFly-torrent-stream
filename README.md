@@ -39,20 +39,21 @@ Get-Content .\BitFly-1.0.4-windows-x64-SHA256SUMS.txt
 
 The downloads above are the published 1.0.4 release. These instructions describe the local development build. Windows users moving to the first Velopack release will need a [one-time installer migration](docs/RELEASE.md).
 
-1. Press **Ctrl+L** or select **+** in Library. Paste a magnet link to add it automatically, or select the folder icon for a local torrent file.
-2. Select the video file you want to watch.
+1. BitFly opens on **Home**. Paste a magnet into the field at the bottom, or use the folder button to open a `.torrent` file. **Ctrl+L** returns here and focuses the field.
+2. BitFly switches to **Library**. Select the video you want to watch.
 3. Press **Play**. BitFly opens your media player when the first pieces are ready, then downloads ahead as it plays.
 
 BitFly supports **v1, v2 and hybrid torrents**. Playback depends on the swarm: healthy peers help; a quiet or unavailable swarm can leave you waiting.
 
 ## Library and playback
 
-Choose Library, Queue, Search or Settings from the top bar with **Ctrl+1** through **Ctrl+4**. The sun or moon button changes the theme. Under **Settings → General**, you can mute the sound and reduce motion.
+Use **Ctrl+1** through **Ctrl+4** for Library, Queue, Search and Settings. The sun and moon switch changes the theme. Under **Settings → General**, turn off **Library & theme sounds** to mute both the gallery tick and the theme chime. **Reduce motion** is separate.
 
 - **Active sessions.** File selection, progress, buffer state and player controls in one place.
-- **Saved streams.** Scroll through the cards, drag, or use the arrow keys. The grid button switches to a full shelf. Press **Ctrl+F** to find a title or filename. Filter by **On device** or **Links only**, then sort by date, title or size. Press **Ctrl+L** to paste a new magnet.
+- **Saved streams.** Scroll, drag or use the arrow keys to browse cards, or switch to the grid. Choose **Play** even on a saved link. BitFly reconnects and downloads any missing pieces.
+- **Find a stream.** Use the bottom field in Library to filter by title or filename. Narrow the list to **On device** or **Links only**, and sort by date, title or size. **Ctrl+F** opens this filter unless you’re on Search, where it focuses the search field.
 - **Resume in VLC.** BitFly remembers the selected video's position locally and resumes it automatically on the next launch, even when the stream URL changes. Keep BitFly open during playback; mpv and MPC-HC/BE position tracking is not supported yet.
-- **Artwork.** Use the image button for a local cover or video frame. Enable **Settings → General → Online posters** for automatic movie and series matching. BitFly sends a cleaned title to [FreeAPI.pro](https://freeapi.pro/movies) and loads matching posters from Amazon. It keeps a local copy up to 720 × 1080. Custom covers and selected frames take priority.
+- **Artwork.** Choose a local cover or video frame with the image button. **Find posters** in Library turns on [online matching](docs/INTEGRATIONS.md#online-posters) for saved and future streams. BitFly sends cleaned titles to FreeAPI.pro and loads matching images from Amazon. Use **Retry posters** for missing covers.
 - **Free up space.** Stop an active session to keep its link. On a saved stream with downloaded media, choose the trash icon and **Delete files only** to keep the link and artwork. **Delete stream and files** removes the library entry too.
 - **Queue.** Add and reorder streams, then pick up where you left off after a restart.
 
@@ -85,7 +86,7 @@ Local development uses MinGW 13.1. GitHub Actions builds and tests native MSVC p
 <details>
 <summary>Build locally with the MinGW Qt kit</summary>
 
-Install the matching Qt kit and dependencies first, then adjust these paths:
+Install the matching Qt kit with [Qt Shader Tools](docs/BUILD.md) and other dependencies first, then adjust these paths.
 
 ```powershell
 git clone https://github.com/aryan-astra/BitFly-torrent-stream.git

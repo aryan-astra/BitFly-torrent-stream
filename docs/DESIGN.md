@@ -9,30 +9,40 @@ reachable at the top left.
 
 Use the unmodified `qml/assets/bitfly-mark.png` in both themes and in design previews. Keep `packaging/BitFly.ico` as the Windows icon. Never redraw or recolor the logo.
 
-The header places the original B mark on the left, four tabs in the center
-and the light/dark switch on the right. Ctrl+1 through Ctrl+4 select Library,
-Queue, Search and Settings. Segoe UI, rounded controls and a coral accent
-carry through both themes. Icons have accessible names. Help opens on hover
-or keyboard focus and closes with Escape.
+BitFly opens on **Home**. The header puts the original B mark on the left,
+five tabs in the center and a light/dark switch on the right. **Ctrl+1**
+through **Ctrl+4** select Library, Queue, Search and Settings. Icons have
+accessible names. Help opens on hover or keyboard focus and closes with Escape.
+
+## Adding and finding streams
+
+Home and Library share a frosted field at the bottom. It changes width
+and slides the controls into place as you switch tabs.
+
+- **Ctrl+L** opens Home and focuses the magnet field. Paste a magnet or
+  v1 info hash to submit after validation. Press Enter for typed input,
+  use the folder button for a torrent file or press Escape to clear the
+  field. Adding a stream takes you to Library.
+- **Ctrl+F** opens Library and focuses the title and filename filter.
+  Escape clears the filter text. On the [Search](SEARCH.md) tab, **Ctrl+F**
+  focuses the search field instead.
 
 ## Library
 
-- Ctrl+L focuses the floating add field. Paste a magnet or v1 info hash
-  to submit after validation. Press Enter for typed input, use the folder
-  button for a torrent file, or press Escape to collapse the field.
 - Active streams show file choice, transfer progress and buffer status.
   Select Play to launch the external player. Adjacent controls pause or
   resume downloads, queue a file, change artwork, open the folder or stop
   the session.
-- Ctrl+F finds saved titles or files. Filter by availability and sort by
-  recency, title or size. **On device** indicates local data. **Link only**
-  offers a fresh download. Clearing downloaded data keeps the saved entry.
+- Filter by **On device** or **Links only** and sort by recency, title or
+  size. **Play** reconnects a saved link and downloads missing pieces.
+  If no file was selected, BitFly looks for a playable video and prefers
+  the main feature over a sample.
 - The saved shelf opens as a fan. Scroll, drag, use the arrow keys or select a
   neighboring card to move through it. The fan reuses up to seven cards.
   The grid button switches to a virtualized shelf of 2:3 images. Missing art
-  shows a film icon. The artwork menu offers local images, video frames and
-  cached posters when available. [Online posters](INTEGRATIONS.md#online-posters)
-  require opt-in. BitFly no longer generates replacement covers.
+  leaves the title visible. Choose local images or video frames from the
+  artwork menu. **Find posters** enables [online matching](INTEGRATIONS.md#online-posters).
+  **Retry posters** checks for missing images again.
 
 ## Queue, Search and Settings
 
@@ -42,23 +52,23 @@ Torznab indexer and, outside the Store edition, a separate browser search.
 
 | Settings tab | Controls |
 | --- | --- |
-| General | Player, download folder, cache limit, video previews, online posters, theme sound and reduced motion |
+| General | Player, download folder, cache limit, video previews, online posters, library and theme sounds, reduced motion |
 | Network | Speed limits, peer connections, discovery, port mapping and the separately installed Cloudflare client |
 | Advanced | Read-ahead, seeding duration and stream diagnostics |
 | Updates | [Update controls](INTEGRATIONS.md#application-updates) for the installed edition |
 
 ## Theme and motion
 
-The pointer shifts the sun, moon and distant ridges. Qt Shader Tools compiles
-the sky and glass shaders when the app is built. The GPU draws the sky into
-one texture capped at 1280 × 800. The navigation bar and magnet field sample
-it with curved edges, highlights and refraction. Both controls bend only
-their backdrop so text remains sharp. The software path keeps a simpler
-gradient, a moving sun or moon and opaque controls.
-Changing theme starts a reveal from the switch and can play a synthesized
-chime. Theme, shelf layout and sound preferences persist in the profile’s `ui.ini`.
-**Reduce motion** disables pointer tracking and skips the animated reveal.
-Sound has its own switch.
+A stream of dots responds to the pointer. BitFly draws it procedurally.
+The navigation bar and bottom field have a matte, frosted finish. Text
+and icons stay sharp over the softened background.
+
+The theme switch sends a wave of flipping zeros and ones across the window.
+Red, green and blue dots form each digit. **Reduce motion** changes the
+theme immediately.
+Turn off **Settings → General → Library & theme sounds** to mute the theme
+chime and the tick when moving between cards. Theme, shelf layout and sound
+preferences persist in the profile’s `ui.ini`.
 
 See [renderer checks](TESTING.md#renderer-checks) for native launch tests.
 The offscreen QML harness checks navigation, magnet validation, theme

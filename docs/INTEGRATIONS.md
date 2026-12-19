@@ -37,18 +37,24 @@ Sources: [Jackett API](https://github.com/Jackett/Jackett/wiki/Jackett-API),
 
 ## Online posters
 
-**Settings → General → Online posters** is off by default. Enabling it also
-checks eligible saved titles. BitFly sends the cleaned title alone as the
-`q` parameter to [FreeAPI.pro](https://freeapi.pro/movies). It filters out
+Online posters are off by default. **Library → Find posters** turns on the
+same setting as **Settings → General → Online posters**. BitFly checks
+eligible saved streams and remembers your choice for future streams.
+The Library shows progress and results. Use **Retry posters** to check
+missing covers again. Custom covers and selected frames take priority.
+
+BitFly sends the cleaned title as the only query parameter,
+`q`, to [FreeAPI.pro](https://freeapi.pro/movies). It filters out
 recognized paths, magnets and identifiers. A title can still reveal what
 you watch. Matching images load separately from Amazon.
 
 BitFly checks the normalized title, year when known and series hints locally.
 It accepts only HTTPS JPEGs under `m.media-amazon.com/images/M/`, ignores
 playback links and rejects redirects. Requests time out after 15 seconds.
+BitFly can retry a temporary failure once, waiting a minute if rate limited.
 Metadata is limited to 256 KiB and images to 8 MiB. A worker scales portrait
-images to fit 720 × 1080. Turning the option off cancels pending lookups and
-keeps cached images. A custom cover or selected video frame takes priority.
+images to fit 720 × 1080. Turn off **Online posters** in General to cancel
+pending lookups and stop future requests. Cached posters remain available offline.
 
 ## Cloudflare client
 
