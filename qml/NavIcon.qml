@@ -27,6 +27,10 @@ Item {
             PathSvg {
                 path: {
                     switch (root.name) {
+                    case "grid":
+                        return "M3 3 H9 V9 H3 Z M15 3 H21 V9 H15 Z M3 15 H9 V21 H3 Z M15 15 H21 V21 H15 Z"
+                    case "cards":
+                        return "M8 4 H16 V20 H8 Z M5 7 L2 8 L4 18 H5 M19 7 L22 8 L20 18 H19"
                     case "library":
                         return "M3 5 Q3 4 4 4 H7 V20 H4 Q3 20 3 19 Z M11 4 V20 M15 5 L18 4 L21 19 L18 20 Z"
                     case "queue":

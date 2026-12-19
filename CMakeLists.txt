@@ -16,7 +16,7 @@ foreach(policy CMP0144 CMP0183)
   endif()
 endforeach()
 include(CTest)
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Quick QuickControls2 Network Sql Test)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Quick QuickControls2 Network Sql Test ShaderTools)
 qt_standard_project_setup(REQUIRES 6.8)
 
 set(BITFLY_LIBTORRENT_SOURCE "" CACHE PATH "Optional libtorrent 2.0.11 source checkout")
@@ -88,6 +88,9 @@ file(GLOB BITFLY_QML CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "q
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(BitFly URI BitFly VERSION 1.0 QML_FILES ${BITFLY_QML}
     RESOURCES qml/assets/bitfly-mark.png)
+qt_add_shaders(BitFly "bitfly_glass"
+    PREFIX "/"
+    FILES shaders/sky.frag shaders/glass.frag)
 # Shared Qt loads plugins at runtime. package.ps1 scans qml/ with windeployqt.
 get_target_property(qt_core_type Qt6::Core TYPE)
 if(qt_core_type STREQUAL "SHARED_LIBRARY")
@@ -169,8 +172,9 @@ if(BUILD_TESTING)
   set_tests_properties(qml_smoke PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   add_test(NAME qml_search COMMAND qml_smoke --scenario=search --page=Search)
   add_test(NAME qml_large_library COMMAND qml_smoke --scenario=large-library)
+  add_test(NAME qml_fan COMMAND qml_smoke --scenario=shelf --dark)
   add_test(NAME qml_dock_theme COMMAND qml_smoke --scenario=empty --dark --width=800 --height=520)
-  set_tests_properties(qml_search qml_large_library qml_dock_theme PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  set_tests_properties(qml_search qml_large_library qml_dock_theme qml_fan PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   set_target_properties(services_tests controller_tests preview_tests qml_smoke
     PROPERTIES WIN32_EXECUTABLE FALSE)
 endif()

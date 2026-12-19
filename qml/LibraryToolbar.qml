@@ -5,6 +5,8 @@ import QtQuick.Layouts
 
 Item {
     id: root
+    required property bool fanView
+    signal switchView()
     required property int total
     required property int matches
     readonly property string query: search.text.trim().toLowerCase()
@@ -95,7 +97,7 @@ Item {
 
         Label {
             Layout.leftMargin: 6
-            visible: root.width >= 594
+            visible: !root.fanView && root.width >= 594
             text: root.filtered ? root.matches + " of " + root.total : root.total + " saved"
             font.family: Theme.fontFamily
             font.pixelSize: 13
@@ -122,6 +124,12 @@ Item {
             Layout.preferredWidth: 145
             model: ["Recent first", "Title A–Z", "Largest first"]
             onActivated: root.criteriaChanged()
+        }
+        IconButton {
+            objectName: "switchShelf"
+            iconName: root.fanView ? "grid" : "cards"
+            hint: root.fanView ? "Show grid" : "Show card fan"
+            onClicked: root.switchView()
         }
     }
 }

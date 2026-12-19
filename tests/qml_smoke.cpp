@@ -401,6 +401,8 @@ int main(int argc, char** argv) {
     auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
     if (!window)
         return 3;
+    if (scenario == "dense" || scenario == "large-library")
+        window->setProperty("fanView", false);
     window->setWidth(width);
     window->setHeight(height);
     window->setProperty("page", page);
@@ -654,6 +656,25 @@ int main(int argc, char** argv) {
             !click(window->findChild<QObject*>("confirmRemoval")) ||
             controller.removedEntry != "shelf-1")
             return 41;
+    }
+    if (scenario == "shelf") {
+        window->setProperty("page", "Library");
+        QTest::qWait(350);
+        auto* fan = window->findChild<QQuickItem*>("driftShelf");
+        auto* change = window->findChild<QObject*>("switchShelf");
+        if (!fan || !change || fan->property("count").toInt() != 12)
+            return 59;
+        const auto pos = fan->mapToScene(QPointF(fan->width() / 2, fan->height() / 3));
+        QWheelEvent wheel(pos, window->mapToGlobal(pos.toPoint()), {}, QPoint(0, -120),
+                          Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(window, &wheel);
+        if (!QTest::qWaitFor([&] { return fan->property("currentIndex").toInt() == 1; }, 1000))
+            return 60;
+        if (!click(change) || window->property("fanView").toBool())
+            return 61;
+        QTest::qWait(100);
+        if (!click(change) || !window->property("fanView").toBool())
+            return 62;
     }
     if (scenario == "search") {
         window->setProperty("page", "Search");

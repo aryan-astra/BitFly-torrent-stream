@@ -74,7 +74,7 @@ Control {
         id: slide
         target: root
         property: "position"
-        duration: 295
+        duration: 460
         easing.type: Easing.OutCubic
     }
 

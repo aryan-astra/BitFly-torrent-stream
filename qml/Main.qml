@@ -28,6 +28,8 @@ ApplicationWindow {
     palette.base: Theme.surface
 
     property string page: "Library"
+    property bool fanView: true
+    onFanViewChanged: if (settingsStore.item) settingsStore.item.fanView = fanView
     property string pendingRemovalId: ""
     property bool pendingRemovalIsLibrary: false
     property bool pendingHasFiles: false
@@ -40,6 +42,13 @@ ApplicationWindow {
     }
     function displayFile(item) {
         return item.fileName || item.media || ""
+    }
+    function requestSavedRemoval(entry) {
+        pendingRemovalId = entry.id
+        pendingRemovalName = displayName(entry)
+        pendingRemovalIsLibrary = true
+        pendingHasFiles = entry.available === true
+        removeDialog.open()
     }
     function syncRows(model, incoming) {
         const ids = new Set()
@@ -122,8 +131,10 @@ ApplicationWindow {
         sourceComponent: Core.Settings {
             location: preferencesLocation
             property bool dark: false
+            property bool fanView: true
             property bool soundEnabled: true
             Component.onCompleted: {
+                window.fanView = fanView
                 Theme.dark = dark
                 Theme.soundEnabled = soundEnabled
             }
@@ -157,6 +168,7 @@ ApplicationWindow {
             enabled: !Theme.reducedMotion && window.active
         }
         AmbientField {
+            id: skyField
             objectName: "ambientField"
             anchors.fill: parent
             lightMode: window.lightEffects
@@ -188,25 +200,26 @@ ApplicationWindow {
                         color: Theme.ink
                     }
                 }
-                Rectangle {
+                GlassPill {
                     id: navigation
+                    sky: skyField
+                    fallback: Theme.raised
+                    pressure: navHover.hovered ? 1 : 0
+                    HoverHandler { id: navHover; blocking: false }
                     readonly property real buttonWidth: Math.min(117, Math.floor((parent.width - 270) / 4))
                     readonly property int selection: ["Library", "Queue", "Search", "Settings"].indexOf(window.page)
                     anchors.centerIn: parent
                     height: 48
                     width: 4 * buttonWidth + 10
-                    radius: 24
-                    color: Theme.glass ? Qt.alpha(Theme.surface, 0.48) : Theme.raised
-                    border.color: Theme.edge
                     Rectangle {
                         x: 5 + navigation.buttonWidth * navigation.selection
                         y: 5
                         height: 38
                         width: navigation.buttonWidth
                         radius: 19
-                        color: Theme.surface
-                        border.color: Theme.dark ? Theme.line : Qt.alpha(Theme.ink, 0.055)
-                        Behavior on x { NumberAnimation { duration: Theme.motion; easing.type: Easing.OutCubic } }
+                        color: Theme.glass ? Qt.alpha(Theme.surface, 0.80) : Theme.surface
+                        border.color: Theme.glass ? Qt.alpha("white", Theme.dark ? 0.17 : 0.90) : Theme.line
+                        Behavior on x { NumberAnimation { duration: Theme.reducedMotion ? 0 : 440; easing.type: Easing.InOutCubic } }
                     }
                     Row {
                         anchors.centerIn: parent
@@ -320,6 +333,9 @@ ApplicationWindow {
                         id: libraryScroll
                         WheelGlide {
                             view: libraryScroll
+                            enabled: !Theme.reducedMotion && libraryScroll.visible
+                                     && libraryScroll.contentHeight > libraryScroll.height
+                                     && !libraryScroll.shelfHeader?.overFan
                             onActiveChanged: if (active) libraryScroll.userHasScrolled = true
                         }
                         objectName: "libraryRepeater"
@@ -331,7 +347,8 @@ ApplicationWindow {
                         clip: true
                         readonly property var shelfHeader: headerItem
                         readonly property var tools: shelfHeader?.toolbar ?? null
-                        model: window.savedMatches(tools)
+                        readonly property var filteredRows: window.savedMatches(tools)
+                        model: window.fanView ? [] : filteredRows
                         function revealToolbar() {
                             if (!tools?.visible) return
                             userHasScrolled = activeSessions.count > 0
@@ -352,6 +369,7 @@ ApplicationWindow {
                         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                         header: ColumnLayout {
                             property alias toolbar: savedTools
+                            readonly property bool overFan: shelfLoader.active && fanPointer.hovered
                             width: libraryScroll.width
                             spacing: 14
                             onHeightChanged: {
@@ -410,16 +428,6 @@ ApplicationWindow {
                                 visible: activeSessions.count === 0 && window.savedRows.length === 0
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: Math.max(210, libraryScroll.height - 20)
-                                Loader {
-                                    width: parent.width
-                                    height: parent.height
-                                    y: -44
-                                    active: parent.visible
-                                    sourceComponent: StreamTrails {
-                                        offset: Qt.point(ambientPointer.hovered ? ambientPointer.point.position.x - window.width / 2 : 0,
-                                                         ambientPointer.hovered ? ambientPointer.point.position.y - window.height / 2 : 0)
-                                    }
-                                }
                                 ColumnLayout {
                                     anchors.centerIn: parent
                                     spacing: 9
@@ -451,11 +459,35 @@ ApplicationWindow {
                                 visible: total > 0
                                 Layout.fillWidth: true
                                 total: window.savedRows.length
-                                matches: libraryScroll.count
+                                matches: libraryScroll.filteredRows.length
+                                fanView: window.fanView
+                                onSwitchView: {
+                                    window.fanView = !window.fanView
+                                    Qt.callLater(libraryScroll.revealToolbar)
+                                }
                                 onCriteriaChanged: Qt.callLater(libraryScroll.revealToolbar)
                             }
+                            Loader {
+                                id: shelfLoader
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: Math.max(288, Math.min(630, libraryScroll.height - savedTools.height - 20))
+                                visible: active
+                                active: window.fanView && libraryScroll.filteredRows.length > 0
+                                HoverHandler { id: fanPointer; blocking: false }
+                                sourceComponent: DriftShelf {
+                                    id: fan
+                                    objectName: "driftShelf"
+                                    entries: libraryScroll.filteredRows
+                                    onArtworkModeRequested: (id, mode) => app.setArtworkMode(id, mode)
+                                    onResetCoverRequested: id => app.resetLibraryArtwork(id)
+                                    onPlayRequested: id => app.relaunch(id)
+                                    onArtworkRequested: id => { window.pendingArtworkId = id; artworkDialog.open() }
+                                    onRevealRequested: id => app.revealSession(id)
+                                    onRemoveRequested: id => window.requestSavedRemoval(fan.currentEntry)
+                                }
+                            }
                             Rectangle {
-                                visible: window.savedRows.length > 0 && libraryScroll.count === 0
+                                visible: window.savedRows.length > 0 && libraryScroll.filteredRows.length === 0
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 106
                                 radius: Theme.radiusLarge
@@ -495,18 +527,13 @@ ApplicationWindow {
                                 onPlayRequested: id => app.relaunch(id)
                                 onArtworkRequested: id => { window.pendingArtworkId = id; artworkDialog.open() }
                                 onRevealRequested: id => app.revealSession(id)
-                                onRemoveRequested: id => {
-                                    window.pendingRemovalId = id
-                                    window.pendingRemovalName = window.displayName(shelfCell.modelData)
-                                    window.pendingRemovalIsLibrary = true
-                                    window.pendingHasFiles = shelfCell.modelData.available === true
-                                    removeDialog.open()
-                                }
+                                onRemoveRequested: id => window.requestSavedRemoval(shelfCell.modelData)
                             }
                         }
                     }
                     MagnetDock {
                         id: magnetDock
+                        sky: skyField
                         objectName: "magnetDock"
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.bottom: parent.bottom
