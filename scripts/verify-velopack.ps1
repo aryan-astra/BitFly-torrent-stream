@@ -11,7 +11,7 @@ function Assert-VelopackFeed {
     $feed = Get-Content -LiteralPath (Join-Path $Directory "releases.$channel.json") -Raw | ConvertFrom-Json
     $full = @( $feed.Assets | Where-Object Type -CEQ Full )
     $delta = @( $feed.Assets | Where-Object Type -CEQ Delta )
-    if ($full.Count -ne 1 -or $delta.Count -gt 1 -or $feed.Assets.Count -ne (1 + $delta.Count) -or
+    if ($feed.Assets -isnot [array] -or $full.Count -ne 1 -or $delta.Count -gt 1 -or $feed.Assets.Count -ne (1 + $delta.Count) -or
         ($RequireDelta -and !$delta.Count)) {
         throw "Expected one full package and at most one delta for $channel (delta required: $RequireDelta)."
     }
@@ -27,6 +27,21 @@ function Assert-VelopackFeed {
         if ($file.Length -ne $asset.Size -or (Get-FileHash -LiteralPath $file.FullName).Hash -ne $asset.SHA256) {
             throw "Package does not match its feed entry: $name"
         }
+        # Renaming an ARM64 package and recomputing a manifest must not make it an x64 release.
+        $zip = [IO.Compression.ZipFile]::OpenRead($file.FullName)
+        try {
+            $reader = [IO.StreamReader]::new($zip.GetEntry('BitFly.Desktop.nuspec').Open())
+            try { $metadata = ([xml]$reader.ReadToEnd()).package.metadata } finally { $reader.Dispose() }
+            if ($metadata.id -cne 'BitFly.Desktop' -or $metadata.version -cne $Version -or
+                $metadata.channel -cne $channel -or $metadata.rid -cne $channel -or $metadata.mainExe -cne 'BitFly.exe') {
+                throw "Unexpected package identity, runtime or version in $name."
+            }
+            if ($asset.Type -ceq 'Full') {
+                foreach ($entry in 'BitFly.exe', 'velopack_libc.dll', 'Squirrel.exe', 'sq.version') {
+                    if (!$zip.GetEntry("lib/app/$entry").Length) { throw "Missing $entry in $name." }
+                }
+            }
+        } finally { $zip.Dispose() }
     }
 }
 
@@ -56,4 +71,10 @@ function Assert-BitFlyRelease {
             throw "Invalid release asset or checksum: $name"
         }
     }
+    $setup = Get-Item -LiteralPath (Join-Path $Directory "BitFly.Desktop-$channel-Setup.exe")
+    $machine = if ($Architecture -eq 'x64') { 'Amd64' } else { 'Arm64' }
+    $pe = [Reflection.PortableExecutable.PEReader]::new($setup.OpenRead())
+    try {
+        if ($pe.PEHeaders.CoffHeader.Machine.ToString() -ne $machine) { throw "Expected $Architecture installer." }
+    } finally { $pe.Dispose() }
 }

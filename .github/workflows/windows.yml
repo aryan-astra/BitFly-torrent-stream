@@ -7,6 +7,12 @@ on:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      distribution:
+        description: Build direct releases or prepare unsigned Store artifacts only
+        type: choice
+        default: direct
+        options: [direct, store]
 
 permissions:
   contents: read
@@ -16,6 +22,9 @@ jobs:
     uses: ./.github/workflows/source-checks.yml
   build:
     name: ${{ matrix.arch }} build and package
+    outputs:
+      base_x64: ${{ steps.history.outputs.base_x64 }}
+      base_arm64: ${{ steps.history.outputs.base_arm64 }}
     strategy:
       fail-fast: false
       matrix:
@@ -38,6 +47,7 @@ jobs:
     env:
       VCPKG_DISABLE_METRICS: 1
       QT_COMMAND_LINE_PARSER_NO_GUI_MESSAGE_BOXES: 1
+      BITFLY_DISTRIBUTION: ${{ inputs.distribution || 'direct' }}
     steps:
       - name: Checkout BitFly
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -50,10 +60,25 @@ jobs:
           $cmake = Get-Content CMakeLists.txt -Raw
           if ($cmake -notmatch 'project\(BitFly VERSION ([0-9]+\.[0-9]+\.[0-9]+)') { throw 'Missing application version.' }
           $version = $Matches[1]
-          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -notmatch "^v$([regex]::Escape($version))(-[0-9A-Za-z.-]+)?$") {
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cnotmatch "^v$([regex]::Escape($version))(-[0-9A-Za-z.-]+)?$") {
             throw "Release tag $env:GITHUB_REF_NAME does not match application version $version."
           }
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { $version = $env:GITHUB_REF_NAME.Substring(1) }
           "BITFLY_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Verify the previous stable Velopack package for deltas
+        id: history
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') && inputs.distribution != 'store'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $latest = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read the latest stable release.' }
+          $prior = & scripts/get-previous-velopack.ps1 -Architecture '${{ matrix.arch }}' -Version $env:BITFLY_VERSION `
+            -OutputDir (Join-Path $env:RUNNER_TEMP 'previous') -Release $latest
+          "base_${{ matrix.arch }}=$($latest.tag_name)" >> $env:GITHUB_OUTPUT
+          if ($prior) { "BITFLY_PREVIOUS_DIR=$prior" >> $env:GITHUB_ENV }
 
       - name: Checkout pinned vcpkg baseline
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -123,22 +148,6 @@ jobs:
           path: ${{ steps.vcpkg-archive.outputs.path }}
           key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
 
-      - name: Install signed Inno Setup 6.4.3
-        shell: pwsh
-        run: |
-          $installer = Join-Path $env:RUNNER_TEMP 'innosetup-6.4.3.exe'
-          Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-6_4_3/innosetup-6.4.3.exe' -OutFile $installer
-          $signature = Get-AuthenticodeSignature -LiteralPath $installer
-          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Pyrsys B\.V\.') {
-            throw "Inno Setup installer signature was not valid for the expected publisher: $($signature.Status) $($signature.SignerCertificate.Subject)"
-          }
-          $installDir = Join-Path $env:GITHUB_WORKSPACE '.tools/InnoSetup'
-          $install = Start-Process -FilePath $installer -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', "/DIR=$installDir") -WindowStyle Hidden -Wait -PassThru
-          if ($install.ExitCode -ne 0) { throw "Inno Setup installer failed with exit code $($install.ExitCode)" }
-          $compiler = Join-Path $installDir 'ISCC.exe'
-          if (!(Test-Path -LiteralPath $compiler -PathType Leaf)) { throw 'Signed Inno Setup installation did not provide ISCC.exe.' }
-          $installDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-
       - name: Configure, build, test, and package
         shell: pwsh
         run: |
@@ -171,13 +180,15 @@ jobs:
           $msvcRedistDir = $redistCandidates[0]
           "VCINSTALLDIR=$env:VCINSTALLDIR" | Write-Host
           "Selected MSVC redist: $msvcRedistDir" | Write-Host
-          $build = Join-Path $env:GITHUB_WORKSPACE 'build/release'
+          $build = Join-Path $env:GITHUB_WORKSPACE 'build-release'
           $stage = Join-Path $build 'stage'
           $dist = Join-Path $env:GITHUB_WORKSPACE 'dist'
           $triplet = '${{ matrix.vcpkg_triplet }}'
           $toolchain = Join-Path $env:GITHUB_WORKSPACE '.tools/vcpkg/scripts/buildsystems/vcpkg.cmake'
           $overlayTriplets = Join-Path $env:GITHUB_WORKSPACE 'scripts/vcpkg-triplets'
+          $store = $env:BITFLY_DISTRIBUTION -eq 'store'
           cmake -S . -B $build -G $cmakeGenerator -A '${{ matrix.cmake_arch }}' -T v143 `
+            -DBITFLY_STORE="$store" -DBITFLY_VELOPACK="$(!$store)" `
             -DCMAKE_PREFIX_PATH="$env:QT_ROOT" `
             -DCMAKE_TOOLCHAIN_FILE="$toolchain" `
             -DVCPKG_TARGET_TRIPLET="$triplet" `
@@ -192,9 +203,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'QtTest suite failed.' }
           cmake --install $build --config Release --prefix $stage
           if ($LASTEXITCODE -ne 0) { throw 'Install staging failed.' }
-          & scripts/package.ps1 -Architecture '${{ matrix.arch }}' -StagePath $stage -QtRoot $env:QT_ROOT `
-            -VcpkgRoot (Join-Path $env:GITHUB_WORKSPACE '.tools/vcpkg') -MsvcRedistDir $msvcRedistDir `
-            -OutputDir $dist -RequireInstaller
+          $deploy = @{
+            Architecture = '${{ matrix.arch }}'
+            StagePath = $stage
+            QtRoot = $env:QT_ROOT
+            VcpkgRoot = Join-Path $env:GITHUB_WORKSPACE '.tools/vcpkg'
+            MsvcRedistDir = $msvcRedistDir
+          }
+          if ($store) {
+            & scripts/package.ps1 @deploy -StageOnly
+          } else {
+            & scripts/package.ps1 @deploy -Version $env:BITFLY_VERSION -OutputDir $dist -RequireInstaller `
+              -PreviousReleaseDir $env:BITFLY_PREVIOUS_DIR
+          }
           if ($LASTEXITCODE -ne 0) { throw 'Packaging failed.' }
 
       - name: Upload failed test diagnostics
@@ -203,24 +224,18 @@ jobs:
         with:
           name: BitFly-${{ matrix.arch }}-test-diagnostics
           path: |
-            build/release/test-results/*.txt
-            build/release/Testing/Temporary/LastTest.log
-            build/release/Testing/Temporary/LastTestsFailed.log
+            build-release/test-results/*.txt
+            build-release/Testing/Temporary/LastTest.log
+            build-release/Testing/Temporary/LastTestsFailed.log
           if-no-files-found: warn
           retention-days: 14
 
       - name: Verify and smoke-test portable package
+        if: inputs.distribution != 'store'
         shell: pwsh
         run: |
           $dist = Join-Path $env:GITHUB_WORKSPACE 'dist'
           $base = "BitFly-$env:BITFLY_VERSION-windows-${{ matrix.arch }}"
-          $manifest = @(Get-Content -LiteralPath (Join-Path $dist "$base-SHA256SUMS.txt"))
-          if ($manifest.Count -ne 2) { throw 'Expected installer and ZIP checksums.' }
-          foreach ($name in @("$base.zip", "$base-setup.exe")) {
-            $expected = @($manifest | Where-Object { $_ -match "^[A-Fa-f0-9]{64}  $([regex]::Escape($name))$" })
-            if ($expected.Count -ne 1) { throw "Missing or duplicate checksum for $name." }
-            if ((Get-FileHash -LiteralPath (Join-Path $dist $name) -Algorithm SHA256).Hash -ne $expected[0].Substring(0, 64)) { throw "Checksum mismatch for $name." }
-          }
           $portable = Join-Path $env:RUNNER_TEMP 'bitfly-portable'
           Expand-Archive -LiteralPath (Join-Path $dist "$base.zip") -DestinationPath $portable
           $exe = Join-Path $portable 'BitFly.exe'
@@ -253,22 +268,47 @@ jobs:
           if ($process.ExitCode -ne 0 -or !(Test-Path -LiteralPath $screenshot -PathType Leaf) -or (Get-Item -LiteralPath $screenshot).Length -lt 1024) {
             throw "Portable render failed: $(Get-Content -LiteralPath $stderr -Raw)"
           }
-          'Verified both checksums; extracted portable native boot and offscreen render passed using packaged DLLs.'
+          'Extracted portable native boot and offscreen render passed using packaged DLLs.'
+
+      - name: Validate isolated Store packaging and prepare unsigned MSIX
+        if: inputs.distribution == 'store'
+        id: store
+        shell: pwsh
+        env:
+          IDENTITY_NAME: ${{ vars.BITFLY_STORE_IDENTITY_NAME }}
+          PUBLISHER: ${{ vars.BITFLY_STORE_PUBLISHER }}
+          PUBLISHER_NAME: ${{ vars.BITFLY_STORE_PUBLISHER_DISPLAY_NAME }}
+          DISPLAY_NAME: ${{ vars.BITFLY_STORE_DISPLAY_NAME }}
+        run: |
+          $stage = Join-Path $env:GITHUB_WORKSPACE 'build-release/stage'
+          & tests/package-store.tests.ps1 -Architecture '${{ matrix.arch }}' -StagePath $stage
+          if (!$env:IDENTITY_NAME -and !$env:PUBLISHER -and !$env:PUBLISHER_NAME) {
+            Write-Warning 'Store identity absent. Only the disposable MSIX packaging test ran.'
+            return
+          }
+          $display = if ($env:DISPLAY_NAME) { $env:DISPLAY_NAME } else { 'BitFly' }
+          & scripts/package-store.ps1 -Architecture '${{ matrix.arch }}' -StagePath $stage -OutputDir dist `
+            -IdentityName $env:IDENTITY_NAME -Publisher $env:PUBLISHER `
+            -PublisherDisplayName $env:PUBLISHER_NAME -DisplayName $display
+          'ready=true' >> $env:GITHUB_OUTPUT
 
       - name: Upload architecture artifacts
+        if: inputs.distribution != 'store' || steps.store.outputs.ready == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: BitFly-${{ matrix.arch }}
+          name: BitFly-${{ inputs.distribution == 'store' && 'Store-' || '' }}${{ matrix.arch }}
           path: dist/*
           if-no-files-found: error
           retention-days: 14
 
   release:
     name: Publish verified Windows assets
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') && inputs.distribution != 'store'
+    concurrency: bitfly-windows-publication
     needs: [build, quality]
     runs-on: windows-2022
     permissions:
+      actions: read
       contents: write
     steps:
       - name: Checkout release tag
@@ -281,26 +321,24 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          BASE_X64: ${{ needs.build.outputs.base_x64 }}
+          BASE_ARM64: ${{ needs.build.outputs.base_arm64 }}
         run: |
-          gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY --name BitFly-x64 --dir release/x64
-          if ($LASTEXITCODE -ne 0) { throw 'Could not download x64 artifacts.' }
-          gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY --name BitFly-arm64 --dir release/arm64
-          if ($LASTEXITCODE -ne 0) { throw 'Could not download ARM64 artifacts.' }
-          $assets = @(Get-ChildItem release -Recurse -File)
-          if ($assets.Count -ne 6) { throw 'Both architectures must provide exactly a ZIP, installer, and SHA-256 file.' }
-          $cmake = Get-Content CMakeLists.txt -Raw
-          if ($cmake -notmatch 'project\(BitFly VERSION ([0-9]+\.[0-9]+\.[0-9]+)') { throw 'Missing application version.' }
-          $version = $Matches[1]
-          foreach ($arch in @('x64', 'arm64')) {
-            $base = "BitFly-$version-windows-$arch"
-            $directory = Join-Path release $arch
-            $manifest = @(Get-Content -LiteralPath (Join-Path $directory "$base-SHA256SUMS.txt"))
-            if ($manifest.Count -ne 2) { throw "Expected installer and ZIP checksums for $arch." }
-            foreach ($name in @("$base.zip", "$base-setup.exe")) {
-              $expected = @($manifest | Where-Object { $_ -match "^[A-Fa-f0-9]{64}  $([regex]::Escape($name))$" })
-              if ($expected.Count -ne 1) { throw "Missing or duplicate checksum for $name." }
-              if ((Get-FileHash -LiteralPath (Join-Path $directory $name) -Algorithm SHA256).Hash -ne $expected[0].Substring(0, 64)) { throw "Checksum mismatch for $name." }
+          . ./scripts/verify-velopack.ps1
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          $requireDelta = $false
+          if (!$version.Contains('-')) {
+            $latest = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name
+            if ($LASTEXITCODE -ne 0 -or !$latest -or $latest -cne $env:BASE_X64 -or $latest -cne $env:BASE_ARM64) {
+              throw 'The stable release changed during the builds. Rebuild both architectures against the same base.'
             }
+            $requireDelta = $latest -cne 'v1.0.4'
+          }
+          foreach ($arch in @('x64', 'arm64')) {
+            $directory = Join-Path release $arch
+            gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY --name "BitFly-$arch" --dir $directory
+            if ($LASTEXITCODE -ne 0) { throw "Could not download $arch artifacts." }
+            Assert-BitFlyRelease -Directory $directory -Version $version -Architecture $arch -RequireDelta:$requireDelta
           }
 
       - name: Publish GitHub Release
@@ -308,8 +346,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $assets = @(Get-ChildItem release -Recurse -File | ForEach-Object FullName)
-          $releaseArgs = @('release', 'create', $env:GITHUB_REF_NAME) + $assets + @('--repo', $env:GITHUB_REPOSITORY, '--verify-tag', '--generate-notes')
+          $tags = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name'
+          if ($LASTEXITCODE -ne 0 -or $tags -contains $env:GITHUB_REF_NAME) {
+            throw 'Cannot confirm that this tag has no existing release or draft.'
+          }
+          $assets = @(Get-ChildItem release/x64, release/arm64 -File | ForEach-Object FullName)
+          $notes = 'Choose BitFly.Desktop-win-x64-Setup.exe or BitFly.Desktop-win-arm64-Setup.exe. From v1.0.4 or earlier, close BitFly, uninstall the old app and run the new setup once. Keep your data directory. Portable users can extract the matching ZIP into a fresh directory.'
+          $releaseArgs = @('release', 'create', $env:GITHUB_REF_NAME) + $assets + @('--repo', $env:GITHUB_REPOSITORY, '--verify-tag', '--generate-notes', '--notes', $notes)
           if ($env:GITHUB_REF_NAME.Contains('-')) { $releaseArgs += '--prerelease' }
           gh @releaseArgs
           if ($LASTEXITCODE -ne 0) { throw 'GitHub Release creation failed.' }
