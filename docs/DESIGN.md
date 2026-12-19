@@ -74,7 +74,8 @@ Windows uses the same color for the title bar where supported. High contrast
 mode keeps the system caption colors.
 
 On Home, upright digits flow in from the left, meet the original mark and
-emerge as a ribbon of fine lines. The pointer bends the stream. The GPU
+emerge as a single straight beam of white light. The pointer bends only the
+incoming digits. The GPU
 animation pauses when the window loses focus or Home is hidden. Software
 rendering redraws the artwork only when its geometry, theme or pointer input
 changes. The navigation bar and bottom field keep a matte, frosted finish.

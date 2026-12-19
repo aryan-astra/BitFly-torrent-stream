@@ -65,22 +65,15 @@ float inputField(float x, float y, float s, float t) {
     return visible*(face*show*packet+stroke);
 }
 
-// A twist in a bundle of fine, translucent fibres. Sampling one curve for
-// each face of the twist avoids a loop over every strand.
-float film(float y, float a, float b, float count, float travel) {
-    float width = max(abs(b-a),1.);
-    float v = abs(y-.5*(a+b))/width;
-    float across = (y-a)/(b>=a ? width : -width);
-    float edge = abs(y-a);
-    float pitch = width/count;
-    float f = abs(fract(across*count+.5)-.5)*pitch;
-    float fade = 1.-smoothstep(.47,.51,v);
-    float ridge = exp(-edge*.42);
-    float line = (1.-smoothstep(.0,1.1,f))*smoothstep(1.5,4.,pitch);
-    float pulse = .65+.35*sin(travel+across*6.);
-    float veil = exp(-max(0.,across)*3.);
-    return fade*(.075+.16*veil+line*(.15+.38*veil))*pulse
-         + ridge*.52 + .073*exp(-edge*.06);
+// The outgoing signal has a level, constant-width white core. A contrast
+// edge keeps the same white light visible on the near-white canvas.
+vec3 beam(float y, float focus) {
+    float radius = clamp(extent.y / 175., 3., 5.);
+    float d = abs(y)-radius;
+    float glow = max(0.,d);
+    float rim = .48*exp(-glow*.42)+.21*exp(-glow*.069);
+    vec3 halo = mix(baseColor.rgb, vec3(night), rim*(.72+.28*night+.18*focus));
+    return mix(halo,vec3(1.),1.-smoothstep(-.65,.65,d));
 }
 
 void main() {
@@ -95,26 +88,17 @@ void main() {
     float t = clockTime;
     vec2 delta = (uv-gaze)*extent;
     float focus = proximity*exp(-dot(delta,delta)/32000.);
-    float y = p.y-smoothstep(28.,180.,abs(p.x))*
-        (delta.y*.29*focus+proximity*(gaze.y-.5)*18.);
-    float h = extent.y;
-    float value;
-    if (p.x < 0.) {
-        value = inputField(p.x,y,s,t);
+    vec3 signalColor;
+    if (p.x >= 0.) {
+        signalColor = beam(p.y,focus);
     } else {
-        float k = s*h;
-        float bend = .022*sin(t*.34+s*3.);
-        float a = k*(.140*sin(5.25*s-.42)+bend);
-        float b = k*(.149*sin(5.25*s+2.2)+bend);
-        float c = k*(.188*sin(4.7*s+3.44)-bend*.68);
-        value = .79*film(y,a,b,25.,s*7.-t*.55)
-              + .64*film(y,b,c,21.,s*8.-t*.48)
-              + .45*film(y,c,a,32.,s*5.-t*.73);
-        value *= .97-.3*s;
+        float y = p.y-smoothstep(28.,180.,abs(p.x))*
+            (delta.y*.29*focus+proximity*(gaze.y-.5)*18.);
+        float value = inputField(p.x,y,s,t);
+        float top = smoothstep(54.,116.,uv.y*extent.y);
+        float bottom = smoothstep(22.,100.,(1.-uv.y)*extent.y);
+        float density = clamp(value*(.91+.37*focus)*top*bottom,0.,.95);
+        signalColor = mix(base,vec3(night),density);
     }
-    float top = smoothstep(54.,116.,uv.y*h);
-    float bottom = smoothstep(22.,100.,(1.-uv.y)*h);
-    float density = clamp(value*(.91+.37*focus)*top*bottom,0.,.95);
-    vec3 ink = vec3(night);
-    fragColor = vec4(mix(base,ink,density*emphasis),1.)*qt_Opacity;
+    fragColor = vec4(mix(base,signalColor,emphasis),1.)*qt_Opacity;
 }

@@ -97,7 +97,7 @@ use an isolated profile and media you have permission to share.
 - Start on Home. Hover over the magnet field and move away. Confirm that
   **Ctrl+L** opens the field without a mouse and that typed text stays visible.
 - Check Home in both themes and renderers. Follow the digits into the logo
-  from the left and the ribbon out to the right. Move the pointer and check
+  from the left and check for one straight white beam on the right. Move the pointer and check
   that the logo stays sharp and the input remains readable. Verify the native
   Windows caption matches the background on startup and after switching
   themes. A QML content capture omits the native title bar.

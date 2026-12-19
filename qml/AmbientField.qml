@@ -74,26 +74,24 @@ Item {
                     c.globalAlpha = (.06 + .18 * seed) * edge
                     c.stroke()
                 }
-                // Subdivide the same three edges as the GPU ribbon. A small
-                // number of fine strokes keeps the fold visible at low DPI.
-                for (let face = 0; face < 3; ++face) {
-                    for (let j = 0; j < 24; ++j) {
-                        const v = j / 24
-                        c.beginPath()
-                        c.moveTo(mid, axis)
-                        for (let i = 1; i <= 56; ++i) {
-                            const s = i / 56
-                            const a = .14 * Math.sin(5.25 * s - .42)
-                            const b = .149 * Math.sin(5.25 * s + 2.2)
-                            const d = .188 * Math.sin(4.7 * s + 3.44)
-                            const start = face === 0 ? a : face === 1 ? b : d
-                            const end = face === 0 ? b : face === 1 ? d : a
-                            c.lineTo(mid * (1 + s), axis + s * (height * (start + (end - start) * v) + bend))
-                        }
-                        c.globalAlpha = (.055 + .31 * Math.exp(-v * 5)) * (1 - .19 * face)
-                        c.stroke()
+                // A single gradient spans the beam. Its core stays white in
+                // both themes, with a neutral shadow on the light canvas.
+                const radius = Math.max(3, Math.min(5, height / 175))
+                const glow = c.createLinearGradient(0, axis - 72, 0, axis + 72)
+                const halo = Theme.dark ? "#ffffff" : "#000000"
+                for (const edge of [-1, 1]) {
+                    for (const d of [0, 1, 2, 4, 7, 12, 20, 33, 48, 66]) {
+                        const opacity = (.48 * Math.exp(-d * .42) + .21 * Math.exp(-d * .069))
+                                      * (Theme.dark ? 1 : .72)
+                        glow.addColorStop(.5 + edge * (radius + d) / 144, Qt.alpha(halo, opacity))
                     }
+                    glow.addColorStop(.5 + edge * .5, "transparent")
                 }
+                c.globalAlpha = 1
+                c.fillStyle = glow
+                c.fillRect(mid, axis - 72, mid, 144)
+                c.fillStyle = "#ffffff"
+                c.fillRect(mid, axis - radius, mid, 2 * radius)
             }
         }
     }
