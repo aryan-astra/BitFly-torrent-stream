@@ -1,4 +1,5 @@
 #include <QDir>
+#include <QDirIterator>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
@@ -310,6 +311,21 @@ class IntegrationTests final : public QObject {
         QTRY_COMPARE_WITH_TIMEOUT(removed.count(), 2, 5000);
         engine.purge(id);
         QVERIFY(!QFileInfo::exists(retainedDir));
+
+        // A rejected input must leave the download root empty and the saved ID reusable.
+        QFile malformed(temp.filePath("malformed.torrent"));
+        QVERIFY(malformed.open(QIODevice::WriteOnly));
+        QVERIFY(malformed.write("invalid metadata") > 0);
+        malformed.close();
+        QSignalSpy errors(&engine, &bitfly::TorrentEngine::error);
+        engine.add("magnet:?xt=urn:btih:invalid");
+        engine.add(temp.filePath("missing.torrent"));
+        engine.reopen(id, malformed.fileName());
+        QCOMPARE(errors.count(), 3);
+        QCOMPARE(added.count(), 2);
+        QDirIterator entries(engine.storageRoot(), QDir::AllEntries | QDir::NoDotAndDotDot);
+        QVERIFY(!entries.hasNext());
+
         engine.reopen(id, magnet);
         QTRY_VERIFY_WITH_TIMEOUT(!findSession(sessions, id).isEmpty(), 5000);
         QCOMPARE(added.count(), 3);

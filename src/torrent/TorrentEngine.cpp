@@ -402,6 +402,31 @@ void TorrentEngine::addTorrent(const QString& id, const QString& input, bool res
     }
     if (restoring && !retained && !hasOwnershipMarker(dir, id))
         return;
+
+    // Parse new inputs before claiming a storage ID. A failed reopen must leave it reusable.
+    const bool magnetInput = input.startsWith("magnet:", Qt::CaseInsensitive);
+    params.storage_mode = lt::storage_mode_sparse;
+    if (!restoring && magnetInput) {
+        lt::error_code ec;
+        lt::parse_magnet_uri(input.toStdString(), params, ec);
+        if (ec) {
+            emit error(QString::fromStdString(ec.message()));
+            return;
+        }
+    } else if (!restoring) {
+        const QFileInfo info(input);
+        if (!info.isFile() || info.size() <= 0 || info.size() > MaxTorrentBytes) {
+            emit error("Torrent file must be between 1 byte and 32 MiB.");
+            return;
+        }
+        try {
+            params = lt::load_torrent_file(info.absoluteFilePath().toStdString());
+        } catch (const lt::system_error& e) {
+            emit error(QString::fromStdString(e.what()));
+            return;
+        }
+    }
+
     if (!restoring && !retained && QFileInfo::exists(dir)) {
         emit error("Generated torrent storage ID already exists; refusing to reuse it.");
         return;
@@ -428,22 +453,8 @@ void TorrentEngine::addTorrent(const QString& id, const QString& input, bool res
         return;
     }
     params.save_path = QDir::toNativeSeparators(dataDir).toStdString();
-    const bool magnetInput = input.startsWith("magnet:", Qt::CaseInsensitive);
-    // A magnet has no file metadata yet. Marking every future file as dont_download makes
-    // libtorrent consider the torrent an upload-only seed as soon as metadata arrives, which
-    // drops peers and ignores piece deadlines before configureFiles can select a file. Only
-    // paused inputs (.torrent, resume) keep the flag until they are configured.
-    if (!magnetInput)
-        params.flags |= lt::torrent_flags::default_dont_download;
-    params.storage_mode = lt::storage_mode_sparse;
     bool hadResume = false;
     if (magnetInput && !restoring) {
-        lt::error_code ec;
-        lt::parse_magnet_uri(input.toStdString(), params, ec);
-        if (ec) {
-            emit error(QString::fromStdString(ec.message()));
-            return;
-        }
         writeAtomic(QDir(dir).filePath(".magnet"), input.toUtf8());
     } else if (restoring) {
         params.flags |= lt::torrent_flags::paused | lt::torrent_flags::default_dont_download;
@@ -501,21 +512,8 @@ void TorrentEngine::addTorrent(const QString& id, const QString& input, bool res
             params.flags |= lt::torrent_flags::default_dont_download | lt::torrent_flags::paused;
         }
     } else {
-        params.flags |= lt::torrent_flags::paused;
-        QFileInfo info(input);
-        if (!info.isFile() || info.size() <= 0 || info.size() > MaxTorrentBytes) {
-            emit error("Torrent file must be between 1 byte and 32 MiB.");
-            return;
-        }
-        try {
-            params = lt::load_torrent_file(info.absoluteFilePath().toStdString());
-        } catch (const lt::system_error& e) {
-            emit error(QString::fromStdString(e.what()));
-            return;
-        }
-        params.save_path = QDir::toNativeSeparators(dataDir).toStdString();
         params.flags |= lt::torrent_flags::default_dont_download | lt::torrent_flags::paused;
-        QFile source(info.absoluteFilePath());
+        QFile source(input);
         if (source.open(QIODevice::ReadOnly))
             writeAtomic(QDir(dir).filePath(".torrent"), source.read(MaxTorrentBytes + 1));
     }
@@ -526,7 +524,8 @@ void TorrentEngine::addTorrent(const QString& id, const QString& input, bool res
     params.flags &= ~lt::torrent_flags::auto_managed;
     params.flags |= lt::torrent_flags::duplicate_is_error;
     if (needsMetadata) {
-        // A restored magnet must be able to reacquire metadata before selecting a file.
+        // Until a magnet has metadata, default_dont_download can make libtorrent drop
+        // peers as if already seeding, before configureFiles can select a file.
         params.flags &= ~lt::torrent_flags::default_dont_download;
         if (!resumeWasPaused || notifyAdded)
             params.flags &= ~lt::torrent_flags::paused;
