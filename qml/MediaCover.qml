@@ -26,16 +26,13 @@ Item {
         opacity: root.dimmed ? 0.79 : 1
         Behavior on width { NumberAnimation { duration: Theme.coverMotion; easing.type: Easing.OutCubic } }
         Behavior on radius { NumberAnimation { duration: Theme.coverMotion; easing.type: Easing.OutCubic } }
-        Image {
+        Loader {
             anchors.centerIn: parent
             width: 48
             height: 48
-            source: "assets/bitfly-mark.png"
-            sourceSize.width: 84
-            sourceSize.height: 84
-            fillMode: Image.PreserveAspectFit
-            visible: !root.ready
-            Accessible.ignored: true
+            opacity: 1 - artwork.opacity
+            active: opacity > 0
+            sourceComponent: FlightMark {}
         }
         Image {
             id: artwork
