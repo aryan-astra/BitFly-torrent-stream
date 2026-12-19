@@ -27,6 +27,7 @@ AbstractButton {
             width: height
             radius: height / 2
             color: Theme.dark ? Theme.raisedHover : Theme.surface
+            border.color: control.hovered ? Theme.accent : Theme.controlEdge
             Behavior on x { NumberAnimation { duration: Theme.motion; easing.type: Easing.InOutCubic } }
         }
         NavIcon {

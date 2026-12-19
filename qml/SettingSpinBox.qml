@@ -29,7 +29,7 @@ SpinBox {
     background: Rectangle {
         radius: Theme.radiusSmall
         color: Theme.raised
-        border.color: root.activeFocus ? Theme.accent : Theme.line
+        border.color: root.activeFocus ? Theme.accent : root.hovered ? Theme.controlEdge : Theme.line
         border.width: root.activeFocus ? 2 : 1
     }
 
@@ -52,8 +52,7 @@ SpinBox {
         NavIcon {
             anchors.centerIn: parent
             name: button.increase ? "add" : "minus"
-            color: button.pressed ? Theme.accent : Theme.ink
-            opacity: button.enabled ? 1 : 0.52
+            color: !button.enabled ? Theme.controlEdge : button.pressed ? Theme.accent : Theme.ink
             width: 16
             height: 16
         }

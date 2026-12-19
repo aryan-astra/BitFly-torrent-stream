@@ -10,7 +10,7 @@ Button {
     font.family: Theme.fontFamily
     font.pixelSize: 13
     font.weight: Font.DemiBold
-    font.underline: hovered || visualFocus
+    font.underline: enabled
     Accessible.role: Accessible.Link
 
     contentItem: Text {

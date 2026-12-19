@@ -22,6 +22,8 @@ QtObject {
     readonly property color secondary: dark ? "#d2d2d2" : "#414141"
     readonly property color faint: dark ? "#b0b0b0" : "#5c5c5c"
     readonly property color line: dark ? "#3b3b3b" : "#dddddd"
+    // Interactive outlines stay distinct even against a hovered control.
+    readonly property color controlEdge: dark ? "#8d8d8d" : "#7c7c7c"
     readonly property color accent: dark ? "#ffffff" : "#080808"
     readonly property color accentHover: dark ? "#e2e2e2" : "#303030"
     readonly property color accentWash: dark ? "#313131" : "#e8e8e8"

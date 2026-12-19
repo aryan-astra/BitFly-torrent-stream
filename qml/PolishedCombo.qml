@@ -8,6 +8,7 @@ ComboBox {
     property string iconName
     property string placeholderText
     property int elide: Text.ElideRight
+    readonly property color symbolColor: !enabled ? Theme.controlEdge : down ? Theme.accent : Theme.secondary
 
     implicitWidth: 154
     implicitHeight: compact ? 30 : 34
@@ -24,7 +25,7 @@ ComboBox {
         name: root.iconName
         x: root.leftPadding - 22
         anchors.verticalCenter: parent.verticalCenter
-        color: root.down ? Theme.accent : Theme.secondary
+        color: root.symbolColor
         width: 16
         height: 16
     }
@@ -34,8 +35,7 @@ ComboBox {
         height: 14
         x: root.width - width - (root.compact ? 8 : 10)
         y: (root.height - height) / 2
-        color: root.down ? Theme.accent : Theme.secondary
-        opacity: root.enabled ? 1 : 0.6
+        color: root.symbolColor
         rotation: root.popup.visible ? 180 : 0
         Behavior on rotation { NumberAnimation { duration: Theme.fastMotion; easing.type: Easing.OutCubic } }
     }
@@ -51,7 +51,7 @@ ComboBox {
         radius: Theme.radiusSmall
         color: root.compact ? "transparent" : root.enabled ? Theme.raised : Qt.alpha(Theme.raised, 0.62)
         border.width: root.visualFocus ? 2 : root.compact || !root.enabled ? 0 : 1
-        border.color: root.visualFocus ? Theme.accent : Theme.line
+        border.color: root.visualFocus ? Theme.accent : root.hovered ? Theme.controlEdge : Theme.line
         Rectangle {
             anchors.fill: parent
             anchors.margins: parent.border.width
@@ -94,6 +94,8 @@ ComboBox {
         background: Rectangle {
             radius: Theme.radiusSmall
             color: option.highlighted ? Theme.accentWash : "transparent"
+            border.color: Theme.controlEdge
+            border.width: option.highlighted ? 1 : 0
         }
     }
 

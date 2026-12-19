@@ -32,8 +32,9 @@ AbstractButton {
             Label {
                 id: caption
                 text: root.label
+                font.family: Theme.fontFamily
                 font.pixelSize: root.width < 100 ? 13 : 14
-                font.weight: Font.DemiBold
+                font.weight: root.selected ? Font.Bold : Font.DemiBold
                 color: root.selected ? Theme.accent : (root.hovered ? Theme.ink : Theme.secondary)
             }
         }

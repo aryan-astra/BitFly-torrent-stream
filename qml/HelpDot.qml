@@ -25,7 +25,8 @@ ToolButton {
             height: 18
             radius: width / 2
             color: root.hovered || root.visualFocus ? Theme.accentWash : Theme.raised
-            border.color: root.hovered || root.visualFocus ? Theme.accent : Theme.line
+            border.color: root.hovered || root.visualFocus ? Theme.accent : Theme.controlEdge
+            border.width: root.visualFocus ? 2 : 1
             Behavior on color { ColorAnimation { duration: Theme.fastMotion } }
         }
     }
@@ -33,7 +34,7 @@ ToolButton {
         text: "?"
         color: root.hovered || root.visualFocus ? Theme.accent : Theme.secondary
         font.family: Theme.fontFamily
-        font.pixelSize: 12
+        font.pixelSize: 13
         font.weight: Font.DemiBold
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
