@@ -70,7 +70,7 @@ Sources: [official client architecture and CLI](https://developers.cloudflare.co
 
 | Installation | How to update |
 | --- | --- |
-| Direct Velopack install | BitFly checks for a stable release on startup. Download it, then choose **Apply and restart**. |
+| Direct Velopack install | BitFly checks for a stable release on startup. Download it, then choose **Install and restart**. |
 | Microsoft Store | Use the Store's update controls. BitFly disables its direct updater for packaged copies. |
 | Portable ZIP | Close BitFly and replace the extracted application folder with the new version. |
 
@@ -102,7 +102,7 @@ and records its local SHA-256 in memory. A later process can only reuse a
 package matching the published full digest. Otherwise a new download request
 replaces the stale archive with a full package.
 
-Before **Apply and restart**, BitFly checks the package again
+Before **Install and restart**, BitFly checks the package again
 and compares the updater's current SHA-256 digest with the one recorded when
 the package became ready. A change blocks installation. When the checks pass,
 BitFly asks the updater to wait for process exit, quits normally to persist

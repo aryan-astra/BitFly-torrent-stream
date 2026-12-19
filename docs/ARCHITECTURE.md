@@ -64,7 +64,7 @@ separately. BitFly leaves the connection and configuration alone at startup.
 
 Direct Velopack installations check for updates on startup and on request.
 Users start downloads explicitly. Checks and downloads run on a worker
-thread. Applying a verified package requires an explicit **Apply and restart**
+thread. Applying a verified package requires an explicit **Install and restart**
 action. Microsoft Store installations rely on Store updates. ZIP users replace
 the extracted application folder manually. See [application updates](INTEGRATIONS.md#application-updates)
 for the trust model and package checks.
