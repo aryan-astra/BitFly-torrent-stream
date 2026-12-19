@@ -35,6 +35,11 @@ ApplicationWindow {
 
     property string page: "Home"
     property bool fanView: true
+    property string artworkView: "poster"
+    onArtworkViewChanged: if (settingsStore.item) settingsStore.item.artworkView = artworkView
+    function useSavedArtwork(mode: string) {
+        artworkView = mode === "frame" ? "frame" : "poster"
+    }
     onFanViewChanged: if (settingsStore.item) settingsStore.item.fanView = fanView
     property string pendingRemovalId: ""
     property bool pendingRemovalIsLibrary: false
@@ -142,18 +147,17 @@ ApplicationWindow {
             location: preferencesLocation
             property bool dark: false
             property bool fanView: true
-            property bool soundEnabled: true
+            property string artworkView: "poster"
             Component.onCompleted: {
                 window.fanView = fanView
                 Theme.dark = dark
-                Theme.soundEnabled = soundEnabled
+                window.artworkView = ["poster", "frame", "title"].includes(artworkView) ? artworkView : "poster"
             }
         }
     }
     Connections {
         target: Theme
         function onDarkChanged() { if (settingsStore.item) settingsStore.item.dark = Theme.dark }
-        function onSoundEnabledChanged() { if (settingsStore.item) settingsStore.item.soundEnabled = Theme.soundEnabled }
     }
     Shortcut { sequence: "Ctrl+1"; onActivated: window.page = "Library" }
     Shortcut { sequence: "Ctrl+2"; onActivated: window.page = "Queue" }
@@ -212,7 +216,7 @@ ApplicationWindow {
                     }
                 }
                 GlassPill {
-                    id: navigation
+                    id: navigationBar
                     sky: skyField
                     fallback: Theme.raised
                     pressure: navHover.hovered ? 1 : 0
@@ -223,10 +227,10 @@ ApplicationWindow {
                     height: 48
                     width: 5 * buttonWidth + 10
                     Rectangle {
-                        x: 5 + navigation.buttonWidth * navigation.selection
+                        x: 5 + navigationBar.buttonWidth * navigationBar.selection
                         y: 5
                         height: 38
-                        width: navigation.buttonWidth
+                        width: navigationBar.buttonWidth
                         radius: 19
                         color: Theme.dark ? Theme.raisedHover : Theme.surface
                         border.color: Theme.glass ? Qt.alpha(Theme.ink, 0.07) : Theme.line
@@ -236,7 +240,7 @@ ApplicationWindow {
                         anchors.centerIn: parent
                         NavItem {
                             objectName: "navHome"
-                            width: navigation.buttonWidth
+                            width: navigationBar.buttonWidth
                             label: "Home"
                             iconName: "home"
                             selected: window.page === label
@@ -244,7 +248,7 @@ ApplicationWindow {
                         }
                         NavItem {
                             objectName: "navLibrary"
-                            width: navigation.buttonWidth
+                            width: navigationBar.buttonWidth
                             label: "Library"
                             iconName: "library"
                             selected: window.page === label
@@ -252,7 +256,7 @@ ApplicationWindow {
                         }
                         NavItem {
                             objectName: "navQueue"
-                            width: navigation.buttonWidth
+                            width: navigationBar.buttonWidth
                             label: "Queue"
                             iconName: "queue"
                             selected: window.page === label
@@ -260,7 +264,7 @@ ApplicationWindow {
                         }
                         NavItem {
                             objectName: "navSearch"
-                            width: navigation.buttonWidth
+                            width: navigationBar.buttonWidth
                             label: "Search"
                             iconName: "search"
                             selected: window.page === label
@@ -268,7 +272,7 @@ ApplicationWindow {
                         }
                         NavItem {
                             objectName: "navSettings"
-                            width: navigation.buttonWidth
+                            width: navigationBar.buttonWidth
                             label: "Settings"
                             iconName: "settings"
                             selected: window.page === label
@@ -288,6 +292,7 @@ ApplicationWindow {
 
             Rectangle {
                 id: banner
+                z: 1
                 readonly property bool isError: app.error.length > 0
                 visible: isError || app.notice.length > 0
                 Layout.fillWidth: true
@@ -325,7 +330,15 @@ ApplicationWindow {
 
             StackLayout {
                 id: pages
-                onCurrentIndexChanged: if (!Theme.reducedMotion) pageArrival.restart()
+                onCurrentIndexChanged: {
+                    if (window.page === "Settings" || Theme.reducedMotion) {
+                        pageArrival.stop()
+                        pageOffset.y = 0
+                        pages.opacity = 1
+                    } else {
+                        pageArrival.restart()
+                    }
+                }
                 transform: Translate { id: pageOffset }
                 ParallelAnimation {
                     id: pageArrival
@@ -375,7 +388,8 @@ ApplicationWindow {
                         }
                         readonly property int columns: Math.max(2, Math.min(8, Math.floor(width / 188)))
                         cellWidth: width / columns
-                        cellHeight: Math.ceil((cellWidth - 14) * 1.5) + 122
+                        cellHeight: 122 + (window.artworkView === "title" ? 0 :
+                            Math.ceil((cellWidth - 14) * (window.artworkView === "frame" ? 9 / 16 : 1.5)))
                         cacheBuffer: cellHeight
                         reuseItems: true
                         property bool userHasScrolled: false
@@ -471,11 +485,11 @@ ApplicationWindow {
                             LibraryToolbar {
                                 id: savedTools
                                 query: magnetDock.query
-                                postersEnabled: app.onlinePosters
-                                allCovered: window.savedRows.every(row => row.hasPoster || row.hasCustomCover)
-                                posterStatus: app.posterStatus
-                                posterBusy: app.posterBusy
-                                onFindPosters: app.findPosters()
+                                artworkView: window.artworkView
+                                onArtworkViewRequested: mode => {
+                                    window.artworkView = mode
+                                    Qt.callLater(libraryScroll.revealToolbar)
+                                }
                                 onClearQuery: magnetDock.resetSearch()
                                 visible: total > 0
                                 Layout.fillWidth: true
@@ -499,8 +513,9 @@ ApplicationWindow {
                                     id: fan
                                     objectName: "driftShelf"
                                     entries: libraryScroll.filteredRows
-                                    onArtworkModeRequested: (id, mode) => app.setArtworkMode(id, mode)
-                                    onResetCoverRequested: id => app.resetLibraryArtwork(id)
+                                    artworkView: window.artworkView
+                                    onArtworkModeRequested: (id, mode) => window.useSavedArtwork(mode)
+                                    onResetCoverRequested: id => { app.resetLibraryArtwork(id); window.artworkView = "poster" }
                                     onPlayRequested: id => app.relaunch(id)
                                     onArtworkRequested: id => { window.pendingArtworkId = id; artworkDialog.open() }
                                     onRevealRequested: id => app.revealSession(id)
@@ -543,8 +558,9 @@ ApplicationWindow {
                                 anchors.right: parent.right
                                 anchors.margins: 7
                                 entry: shelfCell.modelData
-                                onArtworkModeRequested: (id, mode) => app.setArtworkMode(id, mode)
-                                onResetCoverRequested: id => app.resetLibraryArtwork(id)
+                                artworkView: window.artworkView
+                                onArtworkModeRequested: (id, mode) => window.useSavedArtwork(mode)
+                                onResetCoverRequested: id => { app.resetLibraryArtwork(id); window.artworkView = "poster" }
                                 onPlayRequested: id => app.relaunch(id)
                                 onArtworkRequested: id => { window.pendingArtworkId = id; artworkDialog.open() }
                                 onRevealRequested: id => app.revealSession(id)
@@ -555,9 +571,10 @@ ApplicationWindow {
                 }
                 DeferredPage { sourceComponent: QueuePage {} }
                 DeferredPage {
-                    sourceComponent: PreferencesPage {
+                    sourceComponent: SettingsSuspension {
+                        navigation: navigationBar
                         onChooseFolder: cacheDialog.open()
-                        onChoosePlayer: vlcDialog.open()
+                        onChoosePlayer: playerChooser.open()
                     }
                 }
                 DeferredPage {
@@ -632,11 +649,20 @@ ApplicationWindow {
         title: "Choose library artwork"
         nameFilters: ["Images (*.png *.jpg *.jpeg *.webp)"]
         fileMode: FileDialog.OpenFile
-        onAccepted: app.setLibraryArtwork(window.pendingArtworkId, selectedFile)
+        onAccepted: {
+            if (app.setLibraryArtwork(window.pendingArtworkId, selectedFile))
+                window.artworkView = "poster"
+        }
+    }
+    PlayerChooser {
+        id: playerChooser
+        objectName: "playerChooser"
+        controller: app
+        onBrowse: playerFile.open()
     }
     FileDialog {
-        id: vlcDialog
-        title: "Select media player executable"
+        id: playerFile
+        title: "Choose a trusted media player for BitFly"
         nameFilters: ["Applications (*.exe)"]
         fileMode: FileDialog.OpenFile
         onAccepted: app.setPlayerPath(selectedFile)

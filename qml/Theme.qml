@@ -12,7 +12,6 @@ QtObject {
 
     property bool dark: false
     property bool glass: false
-    property bool soundEnabled: true
     readonly property color window: dark ? "#141714" : "#f5f6f1"
     readonly property color rail: dark ? "#1c201c" : "#eef0e9"
     readonly property color surface: dark ? "#232723" : "#ffffff"

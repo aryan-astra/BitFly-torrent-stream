@@ -47,6 +47,7 @@ class MockApp final : public QObject {
     Q_PROPERTY(double updateProgress MEMBER m_updateProgress NOTIFY changed)
     Q_PROPERTY(bool updateReady MEMBER m_updateReady NOTIFY changed)
     Q_PROPERTY(QString availableVersion MEMBER m_availableVersion NOTIFY changed)
+    Q_PROPERTY(bool cloudflareEnabled MEMBER m_cloudflareEnabled NOTIFY changed)
     Q_PROPERTY(bool cloudflareInstalled MEMBER m_cloudflareInstalled NOTIFY changed)
     Q_PROPERTY(bool cloudflareBusy MEMBER m_cloudflareBusy NOTIFY changed)
     Q_PROPERTY(QString cloudflareStatus MEMBER m_cloudflareStatus NOTIFY changed)
@@ -214,14 +215,25 @@ class MockApp final : public QObject {
         return "VLC";
     }
     QString lastSearch;
-    Q_INVOKABLE void setPlayerPath(const QUrl&) {}
+    Q_INVOKABLE QVariantList installedPlayers() const {
+        return {QVariantMap{{"name", "VLC"},
+                            {"path", m_vlcPath},
+                            {"url", QUrl::fromLocalFile(m_vlcPath)},
+                            {"current", true}}};
+    }
+    Q_INVOKABLE void setPlayerPath(const QUrl& file) {
+        selectedPlayer = file;
+    }
+    QUrl selectedPlayer;
     Q_INVOKABLE void refreshPreview(const QString&) {}
     Q_INVOKABLE void setArtworkMode(const QString& id, const QString& mode) {
         artworkId = id;
         artworkMode = mode;
     }
     Q_INVOKABLE void resetLibraryArtwork(const QString&) {}
-    Q_INVOKABLE void setLibraryArtwork(const QString&, const QUrl&) {}
+    Q_INVOKABLE bool setLibraryArtwork(const QString&, const QUrl&) {
+        return true;
+    }
     Q_INVOKABLE bool configureSearch(const QString& feed, const QString& key) {
         m_searchFeed = feed;
         if (!key.isEmpty())
@@ -326,6 +338,7 @@ class MockApp final : public QObject {
   private:
     QVariantList m_sessions, m_savedStreams, m_queue, m_searchResults;
     QString m_searchFeed, m_searchMessage, m_availableVersion;
+    bool m_cloudflareEnabled = false;
     QString m_cloudflareStatus = "Cloudflare One Client is not installed.";
     bool m_reducedMotion = false, m_generatePreviews = true, m_dhtEnabled = true,
          m_localDiscoveryEnabled = true, m_portMappingEnabled = false;
@@ -435,8 +448,11 @@ int main(int argc, char** argv) {
             return true;
         };
         const QString hash(40, 'a');
-        if (!dock || !paste("magnet:?xt=urn:btih:abc") || !controller.opened.isEmpty() ||
-            dock->property("error").toString().isEmpty())
+        if (!dock || dock->property("expanded").toBool())
+            return 72;
+        QTest::keyClick(window, Qt::Key_L, Qt::ControlModifier);
+        if (!dock->property("expanded").toBool() || !paste("magnet:?xt=urn:btih:abc") ||
+            !controller.opened.isEmpty() || dock->property("error").toString().isEmpty())
             return 51;
         const QString link = "magnet:?xt=urn:btih:" + hash + "&dn=something";
         if (!paste(link) || controller.opened != QStringList{link} ||
@@ -598,7 +614,7 @@ int main(int argc, char** argv) {
     if (window->property("page").toString() != "Queue")
         return 22;
     window->setProperty("page", "Settings");
-    auto* help = window->findChild<QQuickItem*>("help_Cache limit");
+    auto* help = window->findChild<QQuickItem*>("help_Download folder");
     auto* tooltip = help ? help->findChild<QObject*>("helpTooltip") : nullptr;
     if (!help || !tooltip)
         return 23;
@@ -606,8 +622,28 @@ int main(int argc, char** argv) {
     if (!QTest::qWaitFor([tooltip] { return tooltip->property("visible").toBool(); }, 1500))
         return 24;
     queueNavigation->forceActiveFocus(Qt::TabFocusReason);
-    if (!click(window->findChild<QObject*>("refreshCloudflare")) || !controller.checkedCloudflare)
+    auto* choices = window->findChild<QObject*>("playerChooser");
+    if (!choices || !click(window->findChild<QObject*>("choosePlayerButton")) ||
+        !QTest::qWaitFor([&] { return choices->property("opened").toBool(); }, 1000))
+        return 69;
+    QTest::keyClick(window, Qt::Key_Return);
+    if (controller.selectedPlayer !=
+        QUrl::fromLocalFile(controller.property("playerPath").toString()))
+        return 70;
+    auto* tabs = window->findChild<QObject*>("settingsTabs");
+    auto* refresh = window->findChild<QQuickItem*>("refreshCloudflare");
+    if (!tabs || !refresh || !tabs->setProperty("currentIndex", 1) || refresh->isVisible() ||
+        !click(window->findChild<QObject*>("cloudflareToggle")) ||
+        !QTest::qWaitFor([&] { return refresh->isVisible(); }, 800) || !click(refresh) ||
+        !controller.checkedCloudflare)
         return 34;
+    auto* flight = window->findChild<QObject*>("updatesFlight");
+    if (!flight || !tabs->setProperty("currentIndex", 3) ||
+        !QTest::qWaitFor([&] { return flight->property("running").toBool(); }, 1000))
+        return 71;
+    tabs->setProperty("currentIndex", page == "Updates" ? 3 : 0);
+    if (page == "Updates")
+        page = "Settings";
     if (scenario == "large-library") {
         window->setProperty("page", "Library");
         QTest::qWait(100);
@@ -691,9 +727,12 @@ int main(int argc, char** argv) {
     }
     if (scenario == "shelf") {
         window->setProperty("page", "Library");
-        if (!click(window->findChild<QObject*>("findPosters")) ||
-            !controller.property("onlinePosters").toBool())
-            return 63;
+        for (const auto& mode : {"title", "frame", "poster"}) {
+            const auto button = QStringLiteral("artworkView_") + QLatin1String(mode);
+            if (!click(window->findChild<QObject*>(button)) ||
+                window->property("artworkView").toString() != QLatin1String(mode))
+                return 63;
+        }
         QTest::qWait(350);
         auto* fan = window->findChild<QQuickItem*>("driftShelf");
         auto* change = window->findChild<QObject*>("switchShelf");
