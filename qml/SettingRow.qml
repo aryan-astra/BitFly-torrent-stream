@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 
 Item {
@@ -8,45 +7,58 @@ Item {
     property string hint
     property string detail
     default property alias content: slot.data
-    implicitHeight: Math.max(labels.implicitHeight, slot.implicitHeight) + 8
+    readonly property bool stacked: slot.implicitWidth > 0 && width < slot.implicitWidth + 208
+    implicitHeight: 12 + (stacked ? labels.height + 8 + slot.height : Math.max(labels.height, slot.height))
     Layout.fillWidth: true
 
-    ColumnLayout {
+    Column {
         id: labels
-        anchors.left: parent.left
-        anchors.right: slot.left
-        anchors.rightMargin: 12
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: 1
-        RowLayout {
-            spacing: 7
-            Label {
+        y: root.stacked ? 6 : Math.round((root.height - height) / 2)
+        width: root.stacked || !slot.width ? root.width : Math.max(0, root.width - slot.width - 20)
+        spacing: 2
+
+        Row {
+            width: labels.width
+            height: Math.max(titleLabel.implicitHeight, help.height)
+            spacing: 4
+            Text {
+                id: titleLabel
+                width: Math.min(implicitWidth, Math.max(0, parent.width - (help.visible ? help.width + parent.spacing : 0)))
+                anchors.verticalCenter: parent.verticalCenter
                 text: root.title
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
                 color: Theme.ink
                 font.family: Theme.fontFamily
                 font.pixelSize: 14
-                font.weight: Font.DemiBold
+                font.weight: Font.Medium
             }
             HelpDot {
+                id: help
+                anchors.verticalCenter: parent.verticalCenter
                 objectName: "help_" + root.title
-                visible: root.hint.length > 0
+                visible: !!root.hint
                 hint: root.hint
+                Accessible.name: "Help for " + root.title
             }
         }
-        Label {
-            visible: root.detail.length > 0
-            Layout.fillWidth: true
+        Text {
+            visible: !!root.detail
+            width: labels.width
             text: root.detail
-            color: Theme.secondary
+            textFormat: Text.PlainText
+            color: Theme.faint
             font.family: Theme.fontFamily
-            font.pixelSize: 12
+            font.pixelSize: 13
             wrapMode: Text.Wrap
         }
     }
+
     RowLayout {
         id: slot
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: 6
+        width: Math.min(root.width, implicitWidth)
+        x: root.stacked ? 0 : root.width - width
+        y: root.stacked ? labels.y + labels.height + 8 : Math.round((root.height - height) / 2)
+        spacing: 8
     }
 }
