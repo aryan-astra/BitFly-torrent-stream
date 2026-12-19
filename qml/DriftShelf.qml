@@ -89,11 +89,10 @@ Control {
         id: counter
         anchors.horizontalCenter: parent.horizontalCenter
         visible: root.count > 0
-        text: (root.currentIndex + 1) + "  OF  " + root.count
+        text: (root.currentIndex + 1) + " of " + root.count
         font.family: Theme.fontFamily
-        font.pixelSize: 11
-        font.letterSpacing: 1.7
-        font.weight: Font.Bold
+        font.pixelSize: 13
+        font.weight: Font.DemiBold
         color: Theme.dark ? Theme.ink : Theme.secondary
     }
 
@@ -178,7 +177,7 @@ Control {
                 Rectangle {
                     anchors.fill: parent
                     radius: cover.currentCornerRadius
-                    opacity: cover.ready ? card.emphasis : 0
+                    opacity: cover.ready && card.entry.thumbnailKind !== "poster" ? card.emphasis : 0
                     gradient: Gradient {
                         GradientStop { position: 0.46; color: "#0010130d" }
                         GradientStop { position: 0.75; color: "#bd10130d" }
@@ -294,7 +293,11 @@ Control {
         font.pixelSize: 14
         visible: root.count > 0
         text: {
-            const parts = [root.available ? "On device" : "Link only"]
+            const parts = []
+            // A real poster already has its own typography. Keep our caption off the artwork.
+            if (root.currentEntry.thumbnailKind === "poster")
+                parts.push(root.titleOf(root.currentEntry))
+            parts.push(root.available ? "On device" : "Link only")
             if (root.currentEntry.total > 0) parts.push(Theme.humanSize(root.currentEntry.total))
             const file = String(root.currentEntry.fileName || root.currentEntry.name || "")
             const extension = file.match(/\.(mp4|mkv|webm|avi|mov|m4v|mp3|flac|m4a|ogg)$/i)

@@ -228,7 +228,7 @@ ApplicationWindow {
                         height: 38
                         width: navigation.buttonWidth
                         radius: 19
-                        color: Theme.glass ? Qt.alpha(Theme.surface, 0.90) : Theme.surface
+                        color: Theme.dark ? Theme.raisedHover : Theme.surface
                         border.color: Theme.glass ? Qt.alpha(Theme.ink, 0.07) : Theme.line
                         Behavior on x { NumberAnimation { duration: Theme.reducedMotion ? 0 : 440; easing.type: Easing.InOutCubic } }
                     }
@@ -472,6 +472,7 @@ ApplicationWindow {
                                 id: savedTools
                                 query: magnetDock.query
                                 postersEnabled: app.onlinePosters
+                                allCovered: window.savedRows.every(row => row.hasPoster || row.hasCustomCover)
                                 posterStatus: app.posterStatus
                                 posterBusy: app.posterBusy
                                 onFindPosters: app.findPosters()

@@ -10,6 +10,7 @@ Item {
     required property int total
     required property int matches
     required property string query
+    required property bool allCovered
     required property bool posterBusy
     required property bool postersEnabled
     required property string posterStatus
@@ -35,8 +36,8 @@ Item {
         QuietButton {
             objectName: "findPosters"
             iconName: "image"
-            enabled: !root.posterBusy
-            text: root.posterBusy ? "Finding posters..." : (root.postersEnabled ? "Retry posters" : "Find posters")
+            visible: !root.allCovered && !root.posterBusy
+            text: root.postersEnabled ? "Retry posters" : "Find posters"
             onClicked: root.findPosters()
             ToolTip.visible: hovered || visualFocus
             ToolTip.delay: 400
@@ -48,8 +49,10 @@ Item {
             Layout.leftMargin: 2
             font.pixelSize: 13
             font.weight: Font.Medium
-            text: root.postersEnabled ? (root.posterStatus || "Online posters on")
-                                      : "Send titles to FreeAPI.pro"
+            text: root.allCovered && !root.posterBusy
+                ? (root.filtered ? root.matches + " of " + root.total + " streams" : "")
+                : root.postersEnabled ? (root.posterStatus || "Online posters on")
+                : "Send titles to FreeAPI.pro"
             textFormat: Text.PlainText
             color: Theme.secondary
             elide: Text.ElideRight
