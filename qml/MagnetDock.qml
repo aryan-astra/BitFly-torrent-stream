@@ -7,20 +7,35 @@ Item {
     required property AmbientField sky
     required property bool library
     readonly property string query: search.text.trim().toLowerCase()
-    readonly property bool expanded: !library
+    readonly property bool expanded: !library && (dockHover.hovered || input.activeFocus
+                                    || file.activeFocus || input.length > 0 || error.length > 0)
     property real fraction: library ? 1 : 0
+    // One animated footprint keeps the glass and its hit area together, even
+    // when switching to Library halfway through a hover transition.
+    readonly property int compactWidth: Math.ceil(prompt.advanceWidth) + 71
+    property size footprint: library ? Qt.size(470, 52)
+                           : expanded ? Qt.size(556, 58) : Qt.size(compactWidth, 44)
+    readonly property real reveal: Math.max(0, Math.min(1, (footprint.width - compactWidth) / 160))
     property string error: ""
     signal submit(string value)
     signal browse()
     signal criteriaChanged()
-    width: Math.min(556 - 86 * fraction, parent.width - 58)
-    height: 58 - 6 * fraction
+    width: Math.min(footprint.width, parent.width - 58)
+    height: footprint.height
+    Behavior on footprint {
+        enabled: !Theme.reducedMotion
+        PropertyAnimation {
+            readonly property bool switching: dock.library || dock.fraction > 0
+            duration: switching ? Theme.coverMotion : Theme.motion
+            easing.type: switching ? Easing.InOutCubic : Easing.OutCubic
+        }
+    }
     Behavior on fraction {
         enabled: !Theme.reducedMotion
-        NumberAnimation { duration: 540; easing.type: Easing.InOutCubic }
+        NumberAnimation { duration: Theme.coverMotion; easing.type: Easing.InOutCubic }
     }
     function activate() {
-        input.forceActiveFocus()
+        input.forceActiveFocus(Qt.ShortcutFocusReason)
         input.selectAll()
     }
     function focusSearch() {
@@ -35,6 +50,7 @@ Item {
         validate.stop()
         error = ""
         input.focus = false
+        file.focus = false
     }
     onVisibleChanged: if (!visible) cancel()
     onLibraryChanged: {
@@ -71,6 +87,11 @@ Item {
     }
 
     Timer { id: validate; interval: 260; onTriggered: dock.accept() }
+    TextMetrics {
+        id: prompt
+        font: input.font
+        text: input.placeholderText
+    }
     Rectangle {
         visible: dock.error.length > 0 && dock.expanded
         anchors.bottom: parent.top
@@ -94,7 +115,15 @@ Item {
         frosting: 0.75
         pressure: input.activeFocus || search.activeFocus || dockHover.hovered ? 1 : 0
         fallback: Theme.surface
-        HoverHandler { id: dockHover; blocking: false }
+        HoverHandler {
+            id: dockHover
+            blocking: false
+            onHoveredChanged: {
+                if (!hovered && input.focusReason === Qt.MouseFocusReason &&
+                    !input.length && !input.inputMethodComposing && !dock.error)
+                    input.focus = false
+            }
+        }
         Rectangle {
             anchors.fill: parent
             radius: height / 2
@@ -109,11 +138,19 @@ Item {
             enabled: !dock.library
             visible: enabled || opacity > 0
             transform: Translate { y: -10 * dock.fraction }
+            // The glyph and padding are part of the target on touch screens.
+            Item {
+                anchors.fill: parent
+                TapHandler {
+                    onTapped: point => input.forceActiveFocus(
+                        point.device.type === PointerDevice.TouchScreen ? Qt.OtherFocusReason : Qt.MouseFocusReason)
+                }
+            }
             NavIcon {
                 name: "magnet"
                 color: Theme.accent
                 anchors.left: parent.left
-                anchors.leftMargin: 21
+                anchors.leftMargin: 17 + 4 * dock.reveal
                 anchors.verticalCenter: parent.verticalCenter
                 width: 21
                 height: width
@@ -122,8 +159,9 @@ Item {
                 id: input
                 objectName: "magnetInput"
                 anchors.fill: parent
-                anchors.leftMargin: 52
-                anchors.rightMargin: 65
+                anchors.leftMargin: 39 + 13 * dock.reveal
+                anchors.rightMargin: 12 + 53 * dock.reveal
+                font.family: Theme.fontFamily
                 font.pixelSize: 16
                 color: Theme.ink
                 placeholderText: "Paste a magnet link"
@@ -131,6 +169,10 @@ Item {
                 Accessible.name: "Magnet link or info hash"
                 selectByMouse: true
                 background: null
+                TapHandler {
+                    acceptedDevices: PointerDevice.TouchScreen
+                    onTapped: input.forceActiveFocus()
+                }
                 property string previous: ""
                 onTextEdited: {
                     dock.error = ""
@@ -152,6 +194,7 @@ Item {
                 width: 1
                 height: 20
                 color: Theme.line
+                opacity: file.opacity
             }
             IconButton {
                 id: file
@@ -162,6 +205,9 @@ Item {
                 height: width
                 iconName: "folder"
                 iconSize: 21
+                opacity: dock.reveal
+                enabled: dock.expanded && dock.reveal > 0.5
+                visible: enabled || opacity > 0
                 hint: "Open a torrent file"
                 objectName: "openTorrentFile"
                 onClicked: { dock.cancel(); dock.browse() }
