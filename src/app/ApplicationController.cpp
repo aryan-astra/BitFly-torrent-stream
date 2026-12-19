@@ -260,7 +260,7 @@ ApplicationController::ApplicationController(QObject* parent, QString directory,
                                 m_context, [this, id, index] { m_engine->select(id, index); });
                         }
                     }
-                    if (m_generatePreviews && needsFrame(saved) && validVlc(m_vlcPath) &&
+                    if (m_generatePreviews && needsFrame(saved) && !m_vlcPath.isEmpty() &&
                         row.value("selected", -1).toInt() < 0 && !m_requested.contains(id) &&
                         !row.value("state").toString().contains("pause", Qt::CaseInsensitive) &&
                         saved.value("fileIndex", -1).toInt() < 0 &&
@@ -507,7 +507,7 @@ void ApplicationController::updateSessionArtwork(QVariantMap& row, const QVarian
     if (m_generatePreviews && row.value("previewStatus").toString().isEmpty() &&
         needsFrame(entry) && videoFile(row.value("selectedName").toString())) {
         row["previewStatus"] =
-            !validVlc(m_vlcPath) ? "Install VLC to create video previews"
+            m_vlcPath.isEmpty() ? "Install VLC to create video previews"
             : row.value("state").toString().contains("pause", Qt::CaseInsensitive)
                 ? "Preview paused"
                 : "Waiting for video preview data…";
@@ -1229,17 +1229,36 @@ void ApplicationController::setAdvanced(bool value) {
     persist();
     emit changed();
 }
-QString ApplicationController::playerName() const {
-    const auto name = QFileInfo(m_playerPath).completeBaseName();
+static QString playerLabel(const QString& path) {
+    const auto name = QFileInfo(path).completeBaseName();
     if (name.compare("vlc", Qt::CaseInsensitive) == 0)
         return "VLC";
     if (name.startsWith("mpc-", Qt::CaseInsensitive))
         return "Media Player Classic";
+    if (name.compare("wmplayer", Qt::CaseInsensitive) == 0)
+        return "Windows Media Player";
     return name.isEmpty() ? "Media player" : name;
+}
+QString ApplicationController::playerName() const {
+    return playerLabel(m_playerPath);
+}
+QVariantList ApplicationController::installedPlayers() const {
+    auto paths = installedPlayerPaths(m_vlcPath);
+    if (validPlayer(m_playerPath) && !paths.contains(m_playerPath, Qt::CaseInsensitive))
+        paths.prepend(m_playerPath);
+    QVariantList players;
+    for (const auto& path : paths) {
+        players.append(
+            QVariantMap{{"name", playerLabel(path)},
+                        {"path", QDir::toNativeSeparators(path)},
+                        {"url", QUrl::fromLocalFile(path)},
+                        {"current", path.compare(m_playerPath, Qt::CaseInsensitive) == 0}});
+    }
+    return players;
 }
 void ApplicationController::setPlayerPath(QUrl url) {
     if (!url.isLocalFile() || !validPlayer(url.toLocalFile())) {
-        fail("Choose vlc.exe, mpv.exe, or an MPC-HC/BE executable.");
+        fail("Choose a local media player application (.exe) that supports HTTP streams.");
         return;
     }
     m_playerPath = QFileInfo(url.toLocalFile()).absoluteFilePath();

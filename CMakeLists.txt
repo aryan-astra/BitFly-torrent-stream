@@ -71,7 +71,7 @@ add_library(bitfly_platform STATIC src/app/Platform.cpp src/app/SessionStore.cpp
 target_include_directories(bitfly_platform PUBLIC src src/app)
 target_link_libraries(bitfly_platform PUBLIC Qt6::Core Qt6::Gui Qt6::Sql Qt6::Network)
 if(WIN32)
-  target_link_libraries(bitfly_platform PRIVATE crypt32)
+  target_link_libraries(bitfly_platform PRIVATE crypt32 ole32 shell32)
 endif()
 add_library(bitfly_app STATIC src/app/ApplicationController.cpp src/app/ApplicationController.h)
 target_compile_definitions(bitfly_app PRIVATE BITFLY_VERSION="${PROJECT_VERSION}")

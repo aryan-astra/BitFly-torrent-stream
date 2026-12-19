@@ -35,8 +35,7 @@ class ControllerTests final : public QObject {
         QVERIFY(directory.isValid());
         const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
         QFile player(directory.filePath("vlc.exe"));
-        QVERIFY(player.open(QIODevice::WriteOnly));
-        player.close();
+        QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), player.fileName()));
         QFile torrent(directory.filePath("fixture.torrent"));
         QVERIFY(torrent.open(QIODevice::WriteOnly));
         torrent.write(
@@ -67,9 +66,7 @@ class ControllerTests final : public QObject {
         QVERIFY(directory.isValid());
         const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
         QFile player(directory.filePath("vlc.exe"));
-        QVERIFY(player.open(QIODevice::WriteOnly));
-        player.write("fixture");
-        player.close();
+        QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), player.fileName()));
         seed(directory.path(), {QVariantMap{{"id", id},
                                             {"selected", 3},
                                             {"savePath", directory.path()},
@@ -459,8 +456,7 @@ class ControllerTests final : public QObject {
         QTemporaryDir directory;
         const auto vlc = directory.filePath("vlc.exe");
         QFile player(vlc);
-        QVERIFY(player.open(QIODevice::WriteOnly));
-        player.close();
+        QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), player.fileName()));
         seed(directory.path());
         {
             SessionStore store(directory.filePath("sessions.sqlite"));
@@ -556,11 +552,15 @@ class ControllerTests final : public QObject {
         QTemporaryDir directory;
         const auto vlc = directory.filePath("vlc.exe");
         QFile file(vlc);
-        QVERIFY(file.open(QIODevice::WriteOnly));
-        file.close();
+        QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), file.fileName()));
         QVERIFY(validPlayer(vlc));
-        QVERIFY(!validPlayer(directory.filePath("unknown.exe")));
+        const auto other = directory.filePath("Other Player.exe");
+        QVERIFY(!validPlayer(other));
+        QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), other));
+        QVERIFY(validPlayer(other));
+        QVERIFY(!validPlayer(directory.filePath("cmd.exe")));
         const QUrl url("http://127.0.0.1:1234/stream?token=test");
+        QCOMPARE(playerArguments(other, url), QStringList{url.toString(QUrl::FullyEncoded)});
         QVERIFY(playerArguments(vlc, url).contains("--no-one-instance"));
         QVERIFY(playerArguments(vlc, url, 125).contains("--start-time=125"));
         QVERIFY(playerArguments(vlc, url, -10).contains("--start-time=0"));

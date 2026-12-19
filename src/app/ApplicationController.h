@@ -165,6 +165,7 @@ class ApplicationController : public QObject {
     Q_INVOKABLE void setCloudflareMode(QString mode);
     Q_INVOKABLE void openCloudflareDownload();
     Q_INVOKABLE void openCloudflareClient();
+    Q_INVOKABLE QVariantList installedPlayers() const;
     Q_INVOKABLE void setPlayerPath(QUrl url);
     Q_INVOKABLE void refreshPreview(QString id);
     Q_INVOKABLE void setArtworkMode(QString id, QString mode);
