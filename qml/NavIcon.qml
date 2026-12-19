@@ -8,6 +8,8 @@ Item {
     implicitWidth: 22
     implicitHeight: 22
     Accessible.ignored: true
+    // Software-rendered Shape paths can escape an ancestor's scroll clip.
+    layer.enabled: GraphicsInfo.api === GraphicsInfo.Software
 
     Shape {
         anchors.centerIn: parent
