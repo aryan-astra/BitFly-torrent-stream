@@ -273,6 +273,8 @@ class ControllerTests final : public QObject {
                           {"artworkMode", "frame"},
                           {"thumbnailKind", "frame"},
                           {"frameRequested", true}},
+              QVariantMap{
+                  {"id", "pending"}, {"name", "Unconfirmed title"}, {"awaitingFileList", true}},
               QVariantMap{{"id", "audio"}, {"name", "Music"}, {"hasVideo", false}},
               QVariantMap{{"id", "bad"}, {"name", "https://example.org/secret"}}});
         QImage frame(480, 270, QImage::Format_RGB32);

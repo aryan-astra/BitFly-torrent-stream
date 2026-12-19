@@ -519,6 +519,8 @@ QVariantMap ApplicationController::updatedEntry(const QVariantMap& row) {
     auto entry = historyEntry(id);
     if (entry.isEmpty()) {
         entry["id"] = id;
+        // A magnet can advertise a title before we know if it contains video.
+        entry["awaitingFileList"] = true;
         entry["opened"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
     }
     const auto title = row.value("name").toString().trimmed().isEmpty() && entry.contains("name")
@@ -534,6 +536,7 @@ QVariantMap ApplicationController::updatedEntry(const QVariantMap& row) {
     if (!entry.contains("hasVideo")) {
         const auto files = row.value("files").toList();
         if (!files.isEmpty()) {
+            entry.remove("awaitingFileList");
             entry["hasVideo"] = std::any_of(files.cbegin(), files.cend(), [](const QVariant& file) {
                 return videoFile(file.toMap().value("name").toString());
             });
@@ -650,7 +653,7 @@ void ApplicationController::ensureThumbnail(QVariantMap& entry) {
     entry["coverUrl"] = custom ? artworkUrl(cover) : hasPoster ? artworkUrl(poster) : QString{};
     entry["frameUrl"] = hasFrame ? artworkUrl(frame) : QString{};
     if (m_onlinePosters && !m_stopping && !custom && !hasPoster &&
-        entry.value("hasVideo", true).toBool()) {
+        !entry.value("awaitingFileList").toBool() && entry.value("hasVideo", true).toBool()) {
         const auto name = entry.value("name").toString();
         const auto query = posterQuery(name);
         m_posters->enqueue(id, query);
