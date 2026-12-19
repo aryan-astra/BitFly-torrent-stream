@@ -192,8 +192,16 @@ class MockApp final : public QObject {
         opened.append(value);
     }
     Q_INVOKABLE void openTorrent(const QUrl&) {}
-    Q_INVOKABLE void play(const QString&, int) {}
-    Q_INVOKABLE void playQueued(int) {}
+    QString playedId;
+    int playedFile = -1;
+    int playedQueueIndex = -1;
+    Q_INVOKABLE void play(const QString& id, int index) {
+        playedId = id;
+        playedFile = index;
+    }
+    Q_INVOKABLE void playQueued(int index) {
+        playedQueueIndex = index;
+    }
     Q_INVOKABLE void enqueue(const QString&, int) {}
     Q_INVOKABLE void moveQueue(int, int) {}
     Q_INVOKABLE void removeQueue(int) {}
@@ -298,7 +306,9 @@ class MockApp final : public QObject {
         m_notice.clear();
         emit changed();
     }
-    Q_INVOKABLE void relaunch(const QString&) {}
+    Q_INVOKABLE void relaunch(const QString& id) {
+        playedId = id;
+    }
     QString clearedDownload;
     Q_INVOKABLE void clearDownload(const QString& id) {
         clearedDownload = id;
@@ -438,7 +448,11 @@ int main(int argc, char** argv) {
     window->setHeight(height);
     if (window->property("page").toString() != "Home")
         return 64;
-    window->setProperty("page", scenario == "empty" ? "Home" : page);
+    // The dense scenario tests the Library's live cover animation before
+    // navigating to the requested capture page.
+    window->setProperty("page", scenario == "empty"   ? "Home"
+                                : scenario == "dense" ? "Library"
+                                                      : page);
     window->show();
     QTest::qWait(350);
     const auto click = [](QObject* button) {
@@ -572,13 +586,16 @@ int main(int argc, char** argv) {
                 },
                 300))
             return 30;
-        QTest::qWait(500);
+        if (!QTest::qWaitFor(
+                [&] {
+                    return qAbs(cover->property("currentCoverWidth").toDouble() -
+                                cover->property("width").toDouble()) <= 1;
+                },
+                1500))
+            return 27;
         if (cover->property("currentCornerRadius").toDouble() > 13 ||
             cover->property("currentCoverWidth").toDouble() <= 73)
             return 17;
-        if (qAbs(cover->property("currentCoverWidth").toDouble() -
-                 cover->property("width").toDouble()) > 1)
-            return 27;
         controller.setProperty("reducedMotion", true);
         controller.loadFirstThumbnail(true);
         if (!QTest::qWaitFor([cover] { return cover->property("imageRatio").toDouble() > 1.7; },
@@ -826,6 +843,83 @@ int main(int argc, char** argv) {
         if (!click(change) || !window->property("fanView").toBool())
             return 62;
     }
+    if (scenario == "dense") {
+        window->setProperty("page", "Search");
+        auto* query = window->findChild<QQuickItem*>("torrentSearchInput");
+        auto* results = window->findChild<QQuickItem*>("torrentSearchResults");
+        auto* browser = window->findChild<QQuickItem*>("extSearchButton");
+        if (!query || !results || !browser)
+            return 86;
+        const auto findLocal = [&](const QString& text, int count) {
+            window->setProperty("page", "Search");
+            query->setProperty("text", text);
+            return QTest::qWaitFor(
+                [&] {
+                    return results->property("localCount").toInt() == count &&
+                           results->property("count").toInt() == count;
+                },
+                1200);
+        };
+        const auto firstAction = [&] {
+            auto* item = results->property("currentItem").value<QQuickItem*>();
+            return item ? item->findChild<QQuickItem*>("localSearchPlay_0") : nullptr;
+        };
+        const auto actionReady = [&] {
+            auto* action = firstAction();
+            return action && action->isVisible() && !action->boundingRect().isEmpty();
+        };
+        const auto playFirst = [&] {
+            return QTest::qWaitFor(actionReady, 1200) && click(firstAction()) &&
+                   window->property("page").toString() == "Library";
+        };
+        if (!findLocal("   SAVED science  ", 1) || !playFirst() ||
+            controller.playedId != "library-1")
+            return 87;
+        if (!findLocal("Another sample", 2) || !playFirst() || controller.playedId != "session-2" ||
+            controller.playedFile != 0)
+            return 88;
+        // Moving the queue between press and release must never start the replacement file.
+        if (!findLocal("Queued title", 2))
+            return 92;
+        for (bool useMouse : {false, true}) {
+            if (!QTest::qWaitFor(actionReady, 1200))
+                return 92;
+            auto* action = firstAction();
+            auto queue = controller.property("queue").toList();
+            const auto point = action->mapToScene(action->boundingRect().center()).toPoint();
+            if (useMouse) {
+                QTest::mouseMove(window, point);
+                QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, point);
+            } else {
+                action->forceActiveFocus(Qt::TabFocusReason);
+                QTest::keyPress(window, Qt::Key_Space);
+            }
+            if (!action->property("pressed").toBool()) {
+                qWarning() << "Search button missed" << point << action->boundingRect() << useMouse;
+                return 93;
+            }
+            queue.swapItemsAt(0, 1);
+            controller.setProperty("queue", queue);
+            if (useMouse)
+                QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, point);
+            else
+                QTest::keyRelease(window, Qt::Key_Space);
+            if (controller.playedQueueIndex != -1 ||
+                window->property("page").toString() != "Search")
+                return 94;
+            queue.swapItemsAt(0, 1);
+            controller.setProperty("queue", queue);
+        }
+        if (!findLocal("Queued title 2 with", 1) || !playFirst() ||
+            controller.playedQueueIndex != 1)
+            return 89;
+        controller.setProperty("updateMode", "store");
+        if (!findLocal("Episode 04.en.srt", 0) || !findLocal("Animation.mp4", 1) ||
+            !query->isVisible() || browser->isVisible() || !controller.lastSearch.isEmpty())
+            return 90;
+        controller.setProperty("updateMode", "portable");
+        query->setProperty("text", page == "Search" ? "Bonus Feature" : "");
+    }
     if (scenario == "search") {
         window->setProperty("page", "Search");
         QTest::qWait(30);
@@ -835,8 +929,15 @@ int main(int argc, char** argv) {
         if (!query || !button || !secret || !secret->property("text").toString().isEmpty())
             return 18;
         query->setProperty("text", "  Blender  ");
-        if (!QMetaObject::invokeMethod(button, "click") || controller.lastSearch != "Blender")
+        auto* results = window->findChild<QQuickItem*>("torrentSearchResults");
+        if (!results || results->property("count").toInt() != 0 ||
+            !controller.lastSearch.isEmpty() || !click(button) ||
+            controller.lastSearch != "Blender" || results->property("count").toInt() != 2)
             return 19;
+        query->setProperty("text", "another term");
+        if (results->property("count").toInt() != 0 || controller.lastSearch != "Blender")
+            return 91;
+        query->setProperty("text", "Blender");
     }
     window->setProperty("page", page);
     QTest::qWait(500);
