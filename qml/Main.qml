@@ -332,7 +332,7 @@ ApplicationWindow {
             StackLayout {
                 id: pages
                 onCurrentIndexChanged: {
-                    if (window.page === "Settings" || Theme.reducedMotion) {
+                    if (Theme.reducedMotion) {
                         pageArrival.stop()
                         pageOffset.y = 0
                         pages.opacity = 1
@@ -572,8 +572,7 @@ ApplicationWindow {
                 }
                 DeferredPage { sourceComponent: QueuePage {} }
                 DeferredPage {
-                    sourceComponent: SettingsSuspension {
-                        navigation: navigationBar
+                    sourceComponent: PreferencesPage {
                         onChooseFolder: cacheDialog.open()
                         onChoosePlayer: playerChooser.open()
                     }
