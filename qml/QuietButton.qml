@@ -5,7 +5,7 @@ Button {
     id: root
     property string iconName
     property bool destructive: false
-    readonly property color foreground: destructive ? Theme.danger : highlighted ? Theme.accentInk : Theme.ink
+    property color foreground: destructive ? Theme.danger : highlighted ? Theme.accentInk : Theme.ink
     implicitHeight: 32
     leftPadding: iconName ? 11 : 14
     rightPadding: 14

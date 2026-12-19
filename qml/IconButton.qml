@@ -8,7 +8,7 @@ ToolButton {
     property string hint
     property bool destructive: false
     property int iconSize: 18
-    readonly property color foreground: destructive ? Theme.danger
+    readonly property color foreground: destructive && (hovered || visualFocus || down) ? Theme.danger
                                        : checked ? Theme.accent
                                        : hovered || visualFocus ? Theme.ink : Theme.secondary
     implicitWidth: 30
