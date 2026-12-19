@@ -3,37 +3,62 @@ import QtQuick.Controls
 
 ToolButton {
     id: root
+    property string iconName
     property string glyph
     property string hint
     property bool destructive: false
+    property int iconSize: 18
+    readonly property color foreground: destructive ? Theme.danger
+                                       : checked ? Theme.accent
+                                       : hovered || visualFocus ? Theme.ink : Theme.secondary
     implicitWidth: 30
     implicitHeight: 30
+    padding: 0
     hoverEnabled: true
-    opacity: enabled ? 1 : 0.48
+    opacity: enabled ? 1 : 0.46
     Accessible.name: root.hint
-    scale: Theme.reducedMotion ? 1 : root.down ? 0.9 : (root.hovered ? 1.06 : 1)
+    scale: root.down && !Theme.reducedMotion ? 0.93 : 1
     Behavior on scale { NumberAnimation { duration: Theme.fastMotion; easing.type: Easing.OutCubic } }
-    contentItem: Text {
-        anchors.centerIn: parent
-        text: root.glyph
-        color: root.destructive ? Theme.danger : Theme.secondary
-        font.family: Theme.fontFamily
-        font.pixelSize: 14
-        font.weight: Font.DemiBold
+
+    contentItem: Item {
+        NavIcon {
+            anchors.centerIn: parent
+            width: root.iconSize
+            height: root.iconSize
+            visible: !!root.iconName
+            name: root.iconName
+            color: root.foreground
+        }
+        Text {
+            anchors.centerIn: parent
+            visible: !root.iconName
+            text: root.glyph
+            color: root.foreground
+            font.family: Theme.fontFamily
+            font.pixelSize: 14
+            font.weight: Font.DemiBold
+        }
     }
+
     background: Rectangle {
-        radius: Theme.radiusSmall
-        color: root.hovered || root.activeFocus
+        radius: height / 2
+        color: root.checked ? Theme.accentWash
+             : root.hovered || root.down || root.visualFocus
                ? (root.destructive ? Theme.dangerWash : Theme.raisedHover) : "transparent"
         Behavior on color { ColorAnimation { duration: Theme.fastMotion } }
-        border.width: root.activeFocus || root.hovered ? 1 : 0
-        border.color: root.activeFocus ? Theme.accent : Theme.line
+        border.width: root.visualFocus ? 2 : 0
+        border.color: Theme.accent
     }
+
     ToolTip {
-        visible: root.hovered || root.activeFocus
+        visible: !!root.hint && (root.hovered || root.visualFocus) && !root.down
         text: root.hint
-        delay: 450
+        delay: 550
+        horizontalPadding: 10
+        verticalPadding: 6
         font.family: Theme.fontFamily
         font.pixelSize: 12
+        palette.toolTipText: Theme.surface
+        background: Rectangle { radius: Theme.radiusSmall; color: Theme.ink }
     }
 }

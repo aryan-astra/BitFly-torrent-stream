@@ -3,28 +3,30 @@ import QtQuick.Controls
 
 Button {
     id: root
-    implicitHeight: 26
-    leftPadding: 4
-    rightPadding: 4
-    topPadding: 0
-    bottomPadding: 0
+    implicitHeight: 28
+    horizontalPadding: 5
+    verticalPadding: 0
     hoverEnabled: true
+    opacity: enabled ? 1 : 0.46
     font.family: Theme.fontFamily
-    font.pixelSize: 12
+    font.pixelSize: 13
+    font.weight: Font.Medium
+    font.underline: hovered || visualFocus
     Accessible.role: Accessible.Link
+
     contentItem: Text {
         text: root.text
-        color: root.hovered ? Theme.accentHover : Theme.accent
-        font.family: Theme.fontFamily
-        font.pixelSize: 12
-        font.underline: root.hovered || root.activeFocus
+        textFormat: Text.PlainText
+        color: root.hovered || root.down ? Theme.accentHover : Theme.accent
+        font: root.font
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
     }
+
     background: Rectangle {
-        color: "transparent"
-        border.color: root.activeFocus ? Theme.accent : "transparent"
-        border.width: root.activeFocus ? 1 : 0
-        radius: 2
+        color: root.down ? Theme.accentWash : "transparent"
+        border.color: Theme.accent
+        border.width: root.visualFocus ? 2 : 0
+        radius: Theme.radiusSmall
     }
 }
