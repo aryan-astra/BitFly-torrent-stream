@@ -113,13 +113,18 @@ ApplicationWindow {
     }
 
     Binding { target: Theme; property: "reducedMotion"; value: app.reducedMotion }
-    Image {
+    readonly property bool lightEffects: typeof reducedEffects === "undefined" || reducedEffects
+    HoverHandler {
+        id: ambientPointer
+        blocking: false
+        enabled: !Theme.reducedMotion && window.active
+    }
+    AmbientField {
+        objectName: "ambientField"
         anchors.fill: parent
-        source: "assets/sky-clouds.png"
-        sourceSize.width: 1280
-        fillMode: Image.PreserveAspectCrop
-        asynchronous: true
-        opacity: 1
+        lightMode: window.lightEffects
+        pointer: ambientPointer.point.position
+        tracking: ambientPointer.enabled && ambientPointer.hovered
     }
 
     RowLayout {
@@ -146,13 +151,9 @@ ApplicationWindow {
                     Layout.leftMargin: 6
                     Layout.bottomMargin: 26
                     spacing: 10
-                    Image {
+                    LaunchReveal {
                         Layout.preferredWidth: 42
                         Layout.preferredHeight: 42
-                        source: "assets/bitfly-mark.png"
-                        sourceSize.width: 84
-                        sourceSize.height: 84
-                        fillMode: Image.PreserveAspectFit
                     }
                     Label {
                         text: "BitFly"
@@ -550,8 +551,7 @@ ApplicationWindow {
                                             Layout.alignment: Qt.AlignHCenter
                                             Layout.preferredHeight: 88
                                             Layout.preferredWidth: 88
-                                            sourceSize.width: 176
-                                            sourceSize.height: 176
+                                            color: Theme.accent
                                         }
                                         Label {
                                             Layout.alignment: Qt.AlignHCenter
