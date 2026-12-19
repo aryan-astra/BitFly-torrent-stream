@@ -463,6 +463,10 @@ class IntegrationTests final : public QObject {
         seedSettings.set_bool(lt::settings_pack::enable_lsd, false);
         seedSettings.set_bool(lt::settings_pack::enable_upnp, false);
         seedSettings.set_bool(lt::settings_pack::enable_natpmp, false);
+        // Use TCP for the loopback fixture. A stalled uTP peer can otherwise
+        // strand a cross-piece HTTP range until the peer times out on Windows.
+        seedSettings.set_bool(lt::settings_pack::enable_incoming_utp, false);
+        seedSettings.set_bool(lt::settings_pack::enable_outgoing_utp, false);
         // Multiple libtorrent sessions in this process otherwise share the default peer ID and
         // reject each other as self-connections, preventing a realistic local swarm test.
         seedSettings.set_str(lt::settings_pack::peer_fingerprint, "BFSEEDER-TEST-000001");
@@ -555,24 +559,25 @@ class IntegrationTests final : public QObject {
                 QStringLiteral(
                     "Torrent metadata did not resolve. mode=%1 sessions=%2 trackerAnnounces=%3 "
                     "seederPeers=%4 engineErrors=%5 engineDiagnostics=%6 seedDiagnostics=%7")
-                    .arg(mode)
-                    .arg(QString::fromUtf8(
-                        QJsonDocument::fromVariant(latestSessions).toJson(QJsonDocument::Compact)))
-                    .arg(tracker.requestCount())
-                    .arg(seedHandle.status().num_peers)
-                    .arg([&] {
-                        QStringList values;
-                        for (const auto& value : engineErrors)
-                            values.append(value.value(0).toString());
-                        return values.join(QStringLiteral(" | "));
-                    }())
-                    .arg([&] {
-                        QStringList values;
-                        for (const auto& value : engineDiagnostics)
-                            values.append(value.value(0).toString());
-                        return values.join(QStringLiteral(" | "));
-                    }())
-                    .arg(seedDiagnostics.join(QStringLiteral(" | ")))),
+                    .arg(
+                        mode,
+                        QString::fromUtf8(QJsonDocument::fromVariant(latestSessions)
+                                              .toJson(QJsonDocument::Compact)),
+                        QString::number(tracker.requestCount()),
+                        QString::number(seedHandle.status().num_peers),
+                        [&] {
+                            QStringList values;
+                            for (const auto& value : engineErrors)
+                                values.append(value.value(0).toString());
+                            return values.join(QStringLiteral(" | "));
+                        }(),
+                        [&] {
+                            QStringList values;
+                            for (const auto& value : engineDiagnostics)
+                                values.append(value.value(0).toString());
+                            return values.join(QStringLiteral(" | "));
+                        }(),
+                        seedDiagnostics.join(QStringLiteral(" | ")))),
             20000);
         const QString id = latestSessions.first().toMap().value("id").toString();
         QVERIFY(!id.isEmpty());
@@ -602,9 +607,9 @@ class IntegrationTests final : public QObject {
             const QString diagnostic =
                 QStringLiteral("Timed out waiting for verified startup buffer. snapshot=%1 "
                                "engineErrors=%2 trackerAnnounces=%3 seederPeers=%4")
-                    .arg(snapshot, errors.join(QStringLiteral(" | ")))
-                    .arg(tracker.requestCount())
-                    .arg(seedHandle.status().num_peers);
+                    .arg(snapshot, errors.join(QStringLiteral(" | ")),
+                         QString::number(tracker.requestCount()),
+                         QString::number(seedHandle.status().num_peers));
             const auto seedStatus = seedHandle.status();
             const QString seederState =
                 QStringLiteral(
@@ -666,23 +671,22 @@ class IntegrationTests final : public QObject {
                 qPrintable(
                     QStringLiteral("%1 range=%2-%3 received=%4 snapshot=%5 "
                                    "seederPeers=%6 engineDiagnostics=%7 seedDiagnostics=%8")
-                        .arg(response.error)
-                        .arg(range.first)
-                        .arg(range.second)
-                        .arg(response.body.size())
-                        .arg(QString::fromUtf8(
-                            QJsonDocument::fromVariant(findSession(latestSessions, id))
-                                .toJson(QJsonDocument::Compact)))
-                        .arg(seedHandle.status().num_peers)
-                        .arg([&] {
-                            QStringList values;
-                            for (const auto& value : engineDiagnostics)
-                                values.append(value.value(0).toString());
-                            return values.mid(qMax<qsizetype>(0, values.size() - 20))
-                                .join(QStringLiteral(" | "));
-                        }())
-                        .arg(seedDiagnostics.mid(qMax<qsizetype>(0, seedDiagnostics.size() - 20))
-                                 .join(QStringLiteral(" | ")))));
+                        .arg(
+                            response.error, QString::number(range.first),
+                            QString::number(range.second), QString::number(response.body.size()),
+                            QString::fromUtf8(
+                                QJsonDocument::fromVariant(findSession(latestSessions, id))
+                                    .toJson(QJsonDocument::Compact)),
+                            QString::number(seedHandle.status().num_peers),
+                            [&] {
+                                QStringList values;
+                                for (const auto& value : engineDiagnostics)
+                                    values.append(value.value(0).toString());
+                                return values.mid(qMax<qsizetype>(0, values.size() - 20))
+                                    .join(QStringLiteral(" | "));
+                            }(),
+                            seedDiagnostics.mid(qMax<qsizetype>(0, seedDiagnostics.size() - 20))
+                                .join(QStringLiteral(" | ")))));
             QCOMPARE(response.status, 206);
             QCOMPARE(response.body, expected.mid(range.first, range.second - range.first + 1));
         }
