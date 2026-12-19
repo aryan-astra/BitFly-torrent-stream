@@ -8,15 +8,14 @@ SpinBox {
     implicitHeight: 32
     padding: 2
     hoverEnabled: true
-    opacity: enabled ? 1 : 0.46
     font.family: Theme.fontFamily
-    font.pixelSize: 13
-    font.weight: Font.Medium
+    font.pixelSize: 14
+    font.weight: Font.DemiBold
 
     contentItem: TextInput {
         text: root.displayText
         font: root.font
-        color: Theme.ink
+        color: root.enabled ? Theme.ink : Theme.faint
         selectionColor: Theme.accent
         selectedTextColor: Theme.accentInk
         horizontalAlignment: TextInput.AlignHCenter
@@ -30,8 +29,8 @@ SpinBox {
     background: Rectangle {
         radius: Theme.radiusSmall
         color: Theme.raised
-        border.color: Theme.accent
-        border.width: root.activeFocus ? 2 : 0
+        border.color: root.activeFocus ? Theme.accent : Theme.line
+        border.width: root.activeFocus ? 2 : 1
     }
 
     component StepButton: Item {
@@ -53,8 +52,8 @@ SpinBox {
         NavIcon {
             anchors.centerIn: parent
             name: button.increase ? "add" : "minus"
-            color: button.pressed ? Theme.accent : Theme.secondary
-            opacity: button.enabled ? 1 : 0.4
+            color: button.pressed ? Theme.accent : Theme.ink
+            opacity: button.enabled ? 1 : 0.52
             width: 16
             height: 16
         }

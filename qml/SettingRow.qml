@@ -31,7 +31,7 @@ Item {
                 color: Theme.ink
                 font.family: Theme.fontFamily
                 font.pixelSize: 14
-                font.weight: Font.Medium
+                font.weight: Font.DemiBold
             }
             HelpDot {
                 id: help
@@ -47,7 +47,7 @@ Item {
             width: labels.width
             text: root.detail
             textFormat: Text.PlainText
-            color: Theme.faint
+            color: Theme.secondary
             font.family: Theme.fontFamily
             font.pixelSize: 13
             wrapMode: Text.Wrap

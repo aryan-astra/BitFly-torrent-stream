@@ -21,16 +21,17 @@ ToolButton {
     background: Item {
         Rectangle {
             anchors.centerIn: parent
-            width: 17
-            height: 17
+            width: 18
+            height: 18
             radius: width / 2
-            color: root.hovered || root.visualFocus ? Theme.accent : Theme.raised
+            color: root.hovered || root.visualFocus ? Theme.accentWash : Theme.raised
+            border.color: root.hovered || root.visualFocus ? Theme.accent : Theme.line
             Behavior on color { ColorAnimation { duration: Theme.fastMotion } }
         }
     }
     contentItem: Text {
         text: "?"
-        color: root.hovered || root.visualFocus ? Theme.accentInk : Theme.secondary
+        color: root.hovered || root.visualFocus ? Theme.accent : Theme.secondary
         font.family: Theme.fontFamily
         font.pixelSize: 12
         font.weight: Font.DemiBold
@@ -55,14 +56,15 @@ ToolButton {
             id: message
             text: tip.text
             textFormat: Text.PlainText
-            color: Theme.surface
+            color: Theme.dark ? Theme.ink : Theme.surface
             font.family: Theme.fontFamily
-            font.pixelSize: 13
+            font.pixelSize: 14
             lineHeight: 1.15
             wrapMode: Text.Wrap
         }
         background: Rectangle {
-            color: Theme.ink
+            color: Theme.dark ? Theme.raisedHover : Theme.ink
+            border.color: Qt.alpha(Theme.ink, 0.14)
             radius: Theme.radius
         }
         enter: Transition {
