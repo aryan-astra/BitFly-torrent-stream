@@ -6,7 +6,7 @@ Accepted 2026-10-23. C++20, dynamically linked Qt 6.8.3 and Qt Quick, libtorrent
 locally, CI uses MSVC 2022. Neither Electron nor embedded VLC is needed.
 
 The GUI thread owns QML, the controller, SQLite settings/queue/history and
-asynchronous owned VLC processes. A worker QThread owns the torrent engine,
+asynchronous player and preview processes. A worker QThread owns the torrent engine,
 verified-piece cache and loopback HTTP server. libtorrent wakes the worker when
 its alert queue becomes nonempty. A one-second timer drains any missed alerts.
 Queued invocations carry commands. Copied QVariant snapshots carry UI state. libtorrent owns its
@@ -32,38 +32,40 @@ ByteSource is the module boundary: opaque file IDs, length/MIME description,
 range demand, and nonblocking verified reads. HTTP has no filesystem interface.
 Unpredictable tokens and a loopback-only random port limit local exposure.
 HTTP buffering and verified piece retention are bounded independently of file
-length. Content has native libtorrent disk storage: no unsafe partial-piece
-eviction or fictitious zero-storage promise. Disk limits use admission/pausing,
-not deletion of active media. Stream scheduling assigns deadlines only inside a
+length. libtorrent stores downloaded pieces on disk. BitFly checks remaining
+space with a 1 GiB reserve and can pause downloads under storage pressure.
+It keeps active media intact. Stream scheduling assigns deadlines only inside a
 bounded window ahead of the playhead. Sliding the window updates the pieces
 entering and leaving it. A seek also reprioritizes the new head of the window.
 Each session resolves its `save_path` against the storage root that was
 current when it started; changing the root affects new sessions only, and the
-engine scans every known root for quota and cache accounting.
+engine scans every known root to calculate storage use.
 
-Library entries without artwork show a film icon. Custom images, VLC frames
-and downloaded posters have separate local files and a per-entry display
-choice. Clearing downloaded media keeps that artwork. VLC captures frames
-through the tokenized loopback stream, one decoder at a time.
+Custom images, VLC frames and downloaded posters have separate local files.
+The saved library can display covers, names or captured frames independently
+of the active session's artwork. Clearing downloaded media keeps the artwork.
+VLC captures frames through the tokenized loopback stream, one decoder at a time.
 
-[Online posters](INTEGRATIONS.md#online-posters) are off by default. When
-enabled, `PosterService` sends a cleaned title to FreeAPI.pro, matches results
-locally and fetches eligible JPEGs from Amazon's image host. A worker decodes
-and scales them to fit 720 × 1080 before the controller commits the cache file.
+On normal launches and as videos are added, the controller checks for missing
+[online posters](INTEGRATIONS.md#online-posters) regardless of the Library view.
+`PosterService` sends a cleaned title to FreeAPI.pro, matches results locally
+and fetches eligible JPEGs from Amazon's image host. A worker decodes and
+scales them to fit 720 × 1080 before the controller commits the cache file.
 
-VLC, mpv and MPC-HC/BE are launched by absolute executable path and argument
-list, never a shell. Dedicated-instance options make process exit attributable
-to a session, not proof that its content was watched completely. Downloads pause
-on player exit; additional seeding requires an explicit time-bounded choice.
-Queue entries can reopen retained media through stable library identities.
+BitFly launches a local player by absolute executable path and argument list.
+VLC, mpv and MPC-HC/BE have dedicated launch options. Other desktop players
+receive the loopback URL as a single argument. BitFly tracks the child process,
+so a launcher that exits after handing the URL to another process can pause the
+download or advance the queue early. Additional seeding requires an explicit
+time-bounded choice. Queue entries can reopen retained media by library ID.
 
-SQLite uses WAL and transactional JSON values under a versioned schema. Theme
-and chime preferences live in `ui.ini` beside the profile database. The engine
-atomically replaces torrent resume files. Torznab requests stay on the
+SQLite uses WAL and transactional JSON values under a versioned schema.
+The theme, shelf layout and artwork view live in `ui.ini` beside the database.
+The engine atomically replaces torrent resume files. Torznab requests stay on the
 configured origin and saved keys use Windows account DPAPI. Direct builds can
 also open [EXT search](SEARCH.md) in the default browser. The Store edition
-omits that action. Cloudflare requires a separate client. BitFly only reads
-its status on startup.
+omits that action. Cloudflare requires a separate client. Startup reads its
+status only when the user has enabled the integration, which defaults to off.
 
 Direct Velopack installations check for updates on startup and on request.
 Users start downloads explicitly. Checks and downloads run on a worker

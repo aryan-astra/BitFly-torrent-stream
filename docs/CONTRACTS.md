@@ -32,21 +32,29 @@ markers, direct-child paths, and link/reparse-point checks protect other files.
 Known roots are retained without an arbitrary count cap. New folder settings
 are persisted only after worker acceptance; live sessions are not moved.
 
-Network limits are clamped 20..1000 peers and 0..102400 KiB/s per direction;
-0 means unlimited. New defaults are 200 peers, 64 KiB/s upload, unlimited download,
-DHT/LSD on and UPnP/NAT-PMP off. Discovery waits for saved settings at startup.
-Read-ahead is 8 MiB..8 GiB, additionally capped 4096 pieces. It bounds network
-priority, not total disk storage. Requested verified disk reads cover only the
-HTTP/startup demand (up to 2 MiB per scheduling request), not all future deadlines.
+Network settings allow 20–1000 peers and 0–102400 KiB/s per direction.
+A rate of 0 means unlimited. New profiles use 32 peers per logical CPU
+thread, clamped to 100–400 peers, with 256 KiB/s upload and unlimited download.
+DHT and local discovery start on. UPnP and NAT-PMP start off. The controller
+loads saved limits and discovery settings before starting the session.
+
+Read-ahead defaults to 256 MiB and ranges from 8 MiB to 8 GiB with an
+additional cap of 4096 pieces. It bounds network priority. Verified disk
+reads follow HTTP/startup demand (up to 2 MiB per scheduling request).
 The verified RAM cache remains 64 MiB. Pending reads from concurrent HTTP clients
 are coalesced in a bounded set; completed verified replies survive priority-window
 changes. MP4/MOV startup also prioritizes the final 1 MiB (piece-aligned), because
-container metadata may be at EOF. Quota/free-space pressure pauses/admission
-rejects data rather than deleting active pieces. Playback time and rolling disk
-eviction are not inferred from byte offsets. Dedicated VLC instances report
-actual playback seconds over a random-port, password-protected loopback HTTP
-interface. BitFly saves changed positions per magnet identity and file, polling
-every second during playback and every two seconds when paused. Relaunch uses
+container metadata may be at EOF.
+
+The app no longer applies the former 20 GiB disk quota. The engine checks
+free space against remaining downloads plus a 1 GiB reserve. It can reject
+a selection or pause downloads while preserving active pieces. Tests can
+still set a quota directly through `setCacheLimitBytes`.
+
+Dedicated VLC instances report actual playback seconds over a password-protected
+loopback HTTP interface on a random port. BitFly saves changed positions per
+magnet identity and file. It polls once a second during playback and every
+two seconds when paused. Relaunch uses
 `--start-time`. The final 5% of a video, capped at 15 seconds, clears the
 saved position. Initial zero readings
 cannot overwrite a pending resume. Tracking requires BitFly and VLC's HTTP
@@ -80,9 +88,11 @@ entry deletion; there is no silent 100/300-entry pruning.
 Relaunch and queued replay use reopen(id,input) with a saved selection.
 Pending reconnects are deduplicated and expire after 90 seconds with a request
 generation guard. Active playback is explicit; adding input does not open a
-player. VLC, mpv and MPC-HC/BE use dedicated-instance argument lists. Process
-exit pauses the torrent; optional further seeding requires the Seed action and
-is time-bounded. Default seed duration is 0.
+player. The selected local `.exe` is BitFly's default only. The picker leaves
+Windows file associations untouched. VLC, mpv and MPC-HC/BE use dedicated
+argument lists. Other players receive only the loopback HTTP URL. Exiting
+the launched process pauses the torrent and can advance the queue. Further
+seeding requires the Seed action and is time-bounded. Default duration is 0.
 
 Controller settings persist in transactional SQLite JSON. Corrupt stored
 values block subsequent writes. Reduced motion defaults to the Windows
@@ -98,12 +108,19 @@ Use `--library` to start directly in Library.
 
 ## Artwork
 
-`thumbnailKind` is `none`, `poster`, `frame` or `custom`. Legacy generated covers
-are retired. `artworkMode` selects `frame` or `cover`. A custom cover takes
-precedence over a cached poster. Separate files use a hashed entry ID and
-suffixes `.frame.png`, `.png` and `.poster.jpg`. Writes use `QSaveFile`.
+`thumbnailKind` is `none`, `poster`, `frame` or `custom`. The active session's
+`artworkMode` selects `frame` or `cover`. The saved library persists its own
+`artworkView` in `ui.ini`. `poster` reads `coverUrl` (custom image first, then
+cached poster), `frame` reads `frameUrl` and `title` shows names without images.
+Separate files use a hashed entry ID and suffixes `.frame.png`, `.png` and
+`.poster.jpg`. Writes use `QSaveFile`.
 Custom input is limited to 20 MiB and 4096 × 4096, scaled to fit 512 × 512.
-[Online posters](INTEGRATIONS.md#online-posters) require opt-in and fit 720 × 1080.
+
+Normal profiles automatically request [online posters](INTEGRATIONS.md#online-posters)
+for eligible saved videos at startup and as new videos appear. An existing
+custom image or poster skips the request. A frame or title-only view does
+not suppress it. Isolated diagnostics skip these requests by default.
+Cached posters fit 720 × 1080.
 
 VLC captures one preview at a time through the tokenized loopback stream
 with at most 16 waiting jobs. An initial capture seeks to three seconds.
@@ -118,8 +135,9 @@ See [search](SEARCH.md) for browser-based EXT and in-app Torznab behavior.
 `updateMode` selects `velopack`, `portable` or `store`. Only installed
 Velopack copies check on launch. Download and **Install and restart** are
 separate explicit actions. Store and ZIP instructions are in
-[application updates](INTEGRATIONS.md#application-updates). Cloudflare
-startup only reads status.
+[application updates](INTEGRATIONS.md#application-updates). The persisted
+`cloudflareEnabled` flag defaults to false. BitFly checks client status
+at startup only when enabled. Disabling it leaves the connection intact.
 
 Navigation uses `navLibrary`, `navQueue`, `navSearch` and `navSettings`.
 Smoke tests address `magnetInput`, `themeButton`, `libraryRepeater`,
