@@ -5,12 +5,15 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QProcess>
+#include <QSemaphore>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QTimer>
 #include <QtEndian>
 #include <QtTest>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -36,12 +39,39 @@ namespace lt = libtorrent;
 namespace {
 constexpr qsizetype MediaSize = 8 * 1024 * 1024;
 
-class LocalTracker final : public QTcpServer {
+// Session shutdown joins libtorrent's worker on the test thread. The tracker
+// needs its own event loop to answer the worker's final stopped announces.
+class LocalTracker final : public QThread {
   public:
+    ~LocalTracker() override {
+        quit();
+        wait();
+    }
     bool open() {
-        connect(this, &QTcpServer::newConnection, this, [this] {
-            while (hasPendingConnections()) {
-                QTcpSocket* socket = nextPendingConnection();
+        start();
+        return m_ready.tryAcquire(1, 5000) && m_port != 0;
+    }
+    void setPeerPort(quint16 port) {
+        m_peerPort = port;
+    }
+    int requestCount() const {
+        return m_requestCount.load();
+    }
+    QUrl announceUrl() const {
+        QUrl url;
+        url.setScheme("http");
+        url.setHost("127.0.0.1");
+        url.setPort(m_port);
+        url.setPath("/announce");
+        return url;
+    }
+
+  private:
+    void run() override {
+        QTcpServer server;
+        connect(&server, &QTcpServer::newConnection, &server, [this, &server] {
+            while (server.hasPendingConnections()) {
+                QTcpSocket* socket = server.nextPendingConnection();
                 connect(socket, &QTcpSocket::readyRead, socket, [this, socket] {
                     if (socket->property("answered").toBool())
                         return;
@@ -56,18 +86,19 @@ class LocalTracker final : public QTcpServer {
                     // the request target, even though info_hash and peer_id are percent-encoded.
                     const int portAt = request.indexOf("port=");
                     const int portEnd = portAt < 0 ? -1 : request.indexOf('&', portAt);
+                    const quint16 peerPort = m_peerPort.load();
                     bool fromSeeder = false;
                     if (portAt >= 0) {
                         const QByteArray announcedPort = request.mid(
                             portAt + 5,
                             (portEnd < 0 ? request.indexOf(" ", portAt) : portEnd) - (portAt + 5));
-                        fromSeeder = announcedPort.toUShort() == m_peerPort;
+                        fromSeeder = announcedPort.toUShort() == peerPort;
                     }
                     QByteArray compact;
                     if (!fromSeeder) {
                         compact.append("\x7f\0\0\1", 4);
-                        compact.append(char((m_peerPort >> 8) & 0xff));
-                        compact.append(char(m_peerPort & 0xff));
+                        compact.append(char((peerPort >> 8) & 0xff));
+                        compact.append(char(peerPort & 0xff));
                     }
                     const QByteArray body = "d8:intervali1e8:completei1e10:incompletei0e5:peers" +
                                             QByteArray::number(compact.size()) + ':' + compact +
@@ -80,26 +111,17 @@ class LocalTracker final : public QTcpServer {
                 connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
             }
         });
-        return listen(QHostAddress::LocalHost, 0);
-    }
-    void setPeerPort(quint16 port) {
-        m_peerPort = port;
-    }
-    int requestCount() const {
-        return m_requestCount;
-    }
-    QUrl announceUrl() const {
-        QUrl url;
-        url.setScheme("http");
-        url.setHost("127.0.0.1");
-        url.setPort(serverPort());
-        url.setPath("/announce");
-        return url;
+        if (server.listen(QHostAddress::LocalHost, 0))
+            m_port = server.serverPort();
+        m_ready.release();
+        if (m_port != 0)
+            exec();
     }
 
-  private:
-    quint16 m_peerPort = 0;
-    int m_requestCount = 0;
+    QSemaphore m_ready;
+    quint16 m_port = 0;
+    std::atomic<quint16> m_peerPort{0};
+    std::atomic<int> m_requestCount{0};
 };
 
 QStringList peerDiagnostics(lt::session& session) {
