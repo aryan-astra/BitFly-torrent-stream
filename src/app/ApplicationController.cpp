@@ -239,6 +239,8 @@ ApplicationController::ApplicationController(QObject* parent, QString directory,
             m_engine->setDiscovery(dht, lsd, mapping);
             m_engine->setStreamAheadBytes(streamAhead);
             m_http = new HttpServer(m_engine, m_context);
+            connect(m_engine, &TorrentEngine::verifiedDataAvailable, m_http,
+                    &HttpServer::notifyDataAvailable, Qt::QueuedConnection);
             connect(m_engine, &TorrentEngine::sessionsChanged, this, [this](QVariantList value) {
                 m_sessions = std::move(value);
                 syncHistoryWithSessions();
@@ -364,13 +366,14 @@ ApplicationController::ApplicationController(QObject* parent, QString directory,
             connect(m_engine, &TorrentEngine::streamReady, m_context,
                     [this](QString id, QString streamId) {
                         const auto url = m_http->url(streamId);
-                        QMetaObject::invokeMethod(this, [this, id, url, streamId] {
-                            capturePreview(id, url);
-                            if (!m_requested.contains(id))
+                        const auto previewUrl = m_http->previewUrl(streamId);
+                        QMetaObject::invokeMethod(this, [this, id, url, previewUrl, streamId] {
+                            if (m_requested.contains(id) &&
+                                streamId != id + "/" + QString::number(m_requested.value(id)))
                                 return;
-                            if (streamId != id + "/" + QString::number(m_requested.value(id)))
+                            capturePreview(id, previewUrl);
+                            if (!m_requested.remove(id))
                                 return;
-                            m_requested.remove(id);
                             launch(id, url);
                         });
                     });
@@ -1337,7 +1340,7 @@ void ApplicationController::requestPreview(QString id, bool refresh) {
     if (index < 0 || m_stopping)
         return;
     QMetaObject::invokeMethod(m_context, [this, id, index, refresh] {
-        const QUrl url = m_http->url(id + "/" + QString::number(index));
+        const QUrl url = m_http->previewUrl(id + "/" + QString::number(index));
         QMetaObject::invokeMethod(this, [this, id, index, url, refresh] {
             if (session(id).value("selected", -1).toInt() == index)
                 capturePreview(id, url, refresh);
