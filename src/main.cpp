@@ -1,4 +1,5 @@
 #include "app/ApplicationController.h"
+#include "app/UpdateService.h"
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFont>
@@ -14,6 +15,7 @@
 #include <QTimer>
 
 int main(int argc, char** argv) {
+    bitfly::UpdateService::initialize();
     QElapsedTimer startup;
     startup.start();
     // Raster artwork and short transitions use the existing software render path.
