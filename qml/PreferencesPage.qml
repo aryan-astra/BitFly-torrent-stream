@@ -12,26 +12,67 @@ Item {
 
     component SectionTab: TabButton {
         id: tab
-        implicitHeight: 34
+        required property string iconName
+        width: tabs.availableWidth
+        implicitHeight: 38
+        leftPadding: 12
         hoverEnabled: true
-        contentItem: Text {
-            text: tab.text
-            font.family: Theme.fontFamily
-            font.pixelSize: 14
-            font.weight: tab.checked ? Font.DemiBold : Font.Medium
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            color: tab.checked ? Theme.accent : Theme.secondary
+        function selectAdjacent(step) {
+            const next = (TabBar.index + step + tabs.count) % tabs.count
+            tabs.setCurrentIndex(next)
+            tabs.itemAt(next).forceActiveFocus(Qt.TabFocusReason)
+        }
+        Keys.onUpPressed: selectAdjacent(-1)
+        Keys.onDownPressed: selectAdjacent(1)
+        contentItem: Row {
+            spacing: 9
+            NavIcon {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 18
+                height: 18
+                name: tab.iconName
+                color: tab.checked ? Theme.accent : Theme.secondary
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: tab.text
+                font.family: Theme.fontFamily
+                font.pixelSize: 14
+                font.weight: Font.DemiBold
+                color: tab.checked || tab.hovered ? Theme.ink : Theme.secondary
+            }
         }
         background: Rectangle {
-            radius: Theme.radiusSmall
+            radius: Theme.radius
             color: tab.checked ? Theme.surface : Theme.raisedHover
             opacity: tab.checked || tab.hovered || tab.visualFocus ? 1 : 0
-            border.color: Theme.accent
-            border.width: tab.visualFocus ? 2 : 0
-            // ColorAnimation to transparent interpolates through black.
+            border.color: tab.visualFocus ? Theme.accent : Theme.edge
+            border.width: tab.visualFocus ? 2 : 1
             Behavior on opacity { NumberAnimation { duration: Theme.fastMotion } }
         }
+    }
+
+    component Group: SettingsCard {
+        color: "transparent"
+        border.width: 0
+    }
+
+    component Divider: Rectangle {
+        Layout.fillWidth: true
+        Layout.leftMargin: 20
+        Layout.rightMargin: 20
+        implicitHeight: 1
+        color: Theme.line
+    }
+
+    component ReleaseText: Text {
+        Layout.fillWidth: true
+        textFormat: Text.PlainText
+        font.family: Theme.fontFamily
+        font.pixelSize: 14
+        color: Theme.secondary
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.Wrap
     }
 
     component Section: ScrollView {
@@ -44,7 +85,6 @@ Item {
         contentWidth: availableWidth
         contentHeight: body.implicitHeight
         clip: true
-        rightPadding: 12
         Window.onActiveFocusItemChanged: {
             const item = view.Window.activeFocusItem
             const viewport = view.contentItem as Flickable
@@ -60,8 +100,9 @@ Item {
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
         ScrollBar.vertical: ScrollBar {
             parent: view
-            x: view.width - width
-            height: view.availableHeight
+            x: view.width - width - 2
+            y: 10
+            height: view.availableHeight - 20
             visible: size < 1
             background: Item {}
             contentItem: Rectangle {
@@ -73,7 +114,7 @@ Item {
         ColumnLayout {
             id: body
             width: view.availableWidth
-            spacing: 14
+            spacing: 0
         }
     }
 
@@ -99,42 +140,107 @@ Item {
         }
     }
 
-    ColumnLayout {
+    Rectangle {
+        id: panel
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
-        anchors.topMargin: 8
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 16
-        width: Math.min(parent.width - 32, 912)
-        spacing: 16
+        y: Math.round((parent.height - height) * 0.26)
+        width: Math.min(parent.width, 742)
+        height: Math.min(parent.height, 486)
+        radius: Theme.radiusLarge
+        color: Theme.panel
+        border.color: Theme.edge
 
-        TabBar {
-            id: tabs
-            objectName: "settingsTabs"
-            Layout.preferredWidth: 454
-            Layout.maximumWidth: parent.width
-            padding: 4
-            spacing: 2
-            Accessible.name: "Settings sections"
-            background: Rectangle {
-                color: Theme.raised
-                radius: Theme.radius
+        Rectangle {
+            id: rail
+            x: 1
+            y: 1
+            width: 164
+            height: parent.height - 2
+            topLeftRadius: panel.radius - 1
+            bottomLeftRadius: panel.radius - 1
+            color: Qt.alpha(Theme.raised, Theme.glass ? 0.58 : 0.78)
+            Rectangle { anchors.right: parent.right; height: parent.height; width: 1; color: Theme.line }
+
+            Text {
+                x: 20
+                y: 17
+                text: "Preferences"
+                color: Theme.ink
+                font.family: Theme.fontFamily
+                font.weight: Font.DemiBold
+                font.pixelSize: 17
             }
-            SectionTab { text: "General" }
-            SectionTab { text: "Network" }
-            SectionTab { text: "Advanced" }
-            SectionTab { text: "Updates" }
+            TabBar {
+                id: tabs
+                objectName: "settingsTabs"
+                x: 10
+                y: 56
+                width: parent.width - 20
+                height: 4 * 38 + 3 * spacing
+                spacing: 4
+                Accessible.name: "Settings sections"
+                background: Item {}
+                contentItem: ListView {
+                    model: tabs.contentModel
+                    currentIndex: tabs.currentIndex
+                    spacing: tabs.spacing
+                    interactive: false
+                }
+                SectionTab { text: "General"; iconName: "settings" }
+                SectionTab { text: "Network"; iconName: "network" }
+                SectionTab { text: "Advanced"; iconName: "activity" }
+                SectionTab { text: "Updates"; iconName: "download" }
+            }
+
+            ColumnLayout {
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 20
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: parent.width - 40
+                spacing: 7
+                visible: y > tabs.y + tabs.height
+                Text {
+                    text: "Cache used"
+                    font.family: Theme.fontFamily
+                    font.weight: Font.DemiBold
+                    font.pixelSize: 13
+                    color: Theme.ink
+                }
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: 5
+                    radius: 3
+                    color: Theme.line
+                    Rectangle {
+                        width: parent.width * Math.min(1, app.cacheBytes / Math.max(1, app.cacheLimitGiB * 1073741824))
+                        height: parent.height
+                        color: width >= parent.width ? Theme.warning : Theme.accent
+                        radius: parent.radius
+                        Behavior on width { NumberAnimation { duration: Theme.motion; easing.type: Easing.OutCubic } }
+                    }
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: Theme.humanSize(app.cacheBytes) + " of " + app.cacheLimitGiB + " GiB"
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 12
+                    color: Theme.secondary
+                    wrapMode: Text.Wrap
+                }
+            }
         }
 
         StackLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
+            anchors.left: rail.right
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.margins: 1
             currentIndex: tabs.currentIndex
 
             Section {
-                SettingsCard {
+                Group {
                     title: "Playback & downloads"
-                    iconName: "play"
                     SettingRow {
                         title: app.playerPath.length ? "Media player · " + app.playerName : "Media player"
                         detail: app.playerPath.length ? app.playerPath : "Choose VLC, mpv or Media Player Classic."
@@ -160,7 +266,6 @@ Item {
                     }
                     SettingRow {
                         title: "Cache limit"
-                        detail: Theme.humanSize(app.cacheBytes) + " of " + app.cacheLimitGiB + " GiB used"
                         hint: "This limit covers all download folders. When full, BitFly pauses background streams and blocks new downloads until you free space."
                         SettingSpinBox {
                             Accessible.name: "Cache limit in GiB"
@@ -173,23 +278,10 @@ Item {
                             valueFromText: text => parseInt(text)
                         }
                     }
-                    Rectangle {
-                        Layout.fillWidth: true
-                        implicitHeight: 5
-                        radius: 3
-                        color: Theme.line
-                        Rectangle {
-                            width: parent.width * Math.min(1, app.cacheBytes / Math.max(1, app.cacheLimitGiB * 1073741824))
-                            height: parent.height
-                            color: width >= parent.width ? Theme.warning : Theme.accent
-                            radius: parent.radius
-                            Behavior on width { NumberAnimation { duration: Theme.motion; easing.type: Easing.OutCubic } }
-                        }
-                    }
                 }
-                SettingsCard {
+                Divider {}
+                Group {
                     title: "Library & interface"
-                    iconName: "library"
                     ToggleRow {
                         toggleName: "previewToggle"
                         title: "Video previews"
@@ -200,18 +292,19 @@ Item {
                     ToggleRow {
                         toggleName: "onlinePostersToggle"
                         title: "Online posters"
-                        detail: "Send movie and series titles to FreeAPI.pro. Matching posters load from Amazon."
+                        detail: "FreeAPI.pro receives titles. Amazon supplies matching posters."
                         hint: "The search leaves out file paths and torrent links. Saved posters stay available offline."
                         checked: app.onlinePosters
                         onToggled: app.onlinePosters = checked
                     }
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 20
+                        spacing: 14
                         ToggleRow {
                             Layout.preferredWidth: 1
                             toggleName: "soundToggle"
-                            title: "Sound on theme change"
+                            title: "Library & theme sounds"
+                            hint: "Play a sound when you scroll through the library or switch themes."
                             checked: Theme.soundEnabled
                             onToggled: Theme.soundEnabled = checked
                         }
@@ -228,48 +321,55 @@ Item {
             }
 
             Section {
-                SettingsCard {
-                    title: "Speed limits"
-                    iconName: "download"
-                    SettingRow {
-                        title: "Download"
-                        hint: "Leave bandwidth for other apps. Set the limit to zero for unlimited downloads."
-                        SpeedLimit {
-                            Accessible.name: "Download limit in KiB per second"
-                            stepSize: 256
-                            value: app.downloadLimitKiB
-                            onValueModified: app.downloadLimitKiB = value
+                Group {
+                    title: "Connection limits"
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 16
+                        SettingRow {
+                            Layout.preferredWidth: 1
+                            title: "Download"
+                            hint: "Leave bandwidth for other apps. Set the limit to zero for unlimited downloads."
+                            SpeedLimit {
+                                Accessible.name: "Download limit in KiB per second"
+                                stepSize: 256
+                                value: app.downloadLimitKiB
+                                onValueModified: app.downloadLimitKiB = value
+                            }
                         }
-                    }
-                    SettingRow {
-                        title: "Upload"
-                        hint: "Limits uploads while downloading or seeding. Set the limit to zero for unlimited uploads."
-                        SpeedLimit {
-                            Accessible.name: "Upload limit in KiB per second"
-                            stepSize: 16
-                            value: app.uploadLimitKiB
-                            onValueModified: app.uploadLimitKiB = value
+                        SettingRow {
+                            Layout.preferredWidth: 1
+                            title: "Upload"
+                            hint: "Limits uploads while downloading or seeding. Set the limit to zero for unlimited uploads."
+                            SpeedLimit {
+                                Accessible.name: "Upload limit in KiB per second"
+                                stepSize: 16
+                                value: app.uploadLimitKiB
+                                onValueModified: app.uploadLimitKiB = value
+                            }
+                        }
+                        SettingRow {
+                            Layout.preferredWidth: 1
+                            title: "Peers"
+                            hint: "Maximum number of peers across all streams. More connections use more memory."
+                            SettingSpinBox {
+                                Accessible.name: "Maximum peer connections"
+                                implicitWidth: 166
+                                from: 20
+                                to: 1000
+                                stepSize: 10
+                                value: app.connectionLimit
+                                editable: true
+                                onValueModified: app.connectionLimit = value
+                                textFromValue: value => value.toString()
+                                valueFromText: text => parseInt(text)
+                            }
                         }
                     }
                 }
-                SettingsCard {
+                Divider {}
+                Group {
                     title: "Peer connections"
-                    iconName: "network"
-                    SettingRow {
-                        title: "Connection limit"
-                        hint: "Maximum number of peers across all streams. More connections use more memory."
-                        SettingSpinBox {
-                            Accessible.name: "Maximum peer connections"
-                            from: 20
-                            to: 1000
-                            stepSize: 10
-                            value: app.connectionLimit
-                            editable: true
-                            onValueModified: app.connectionLimit = value
-                            textFromValue: value => value.toString()
-                            valueFromText: text => parseInt(text)
-                        }
-                    }
                     ToggleRow {
                         title: "Find peers with DHT"
                         hint: "Look for peers without a tracker. Private torrents keep their tracker rules."
@@ -289,9 +389,9 @@ Item {
                         onToggled: app.portMappingEnabled = checked
                     }
                 }
-                SettingsCard {
+                Divider {}
+                Group {
                     title: "Cloudflare One Client"
-                    iconName: "activity"
                     SettingRow {
                         title: "Device connection"
                         detail: app.cloudflareStatus
@@ -344,9 +444,8 @@ Item {
             }
 
             Section {
-                SettingsCard {
+                Group {
                     title: "Streaming"
-                    iconName: "film"
                     SettingRow {
                         title: "Read-ahead buffer"
                         hint: "Prioritise this much video ahead of playback. The cache limit still controls total storage."
@@ -378,9 +477,9 @@ Item {
                         }
                     }
                 }
-                SettingsCard {
+                Divider {}
+                Group {
                     title: "Diagnostics"
-                    iconName: "activity"
                     ToggleRow {
                         toggleName: "diagnosticsToggle"
                         title: "Show stream details"
@@ -413,72 +512,110 @@ Item {
             }
 
             Section {
-                SettingsCard {
-                    title: Qt.application.version.length ? "BitFly " + Qt.application.version : "BitFly"
-                    iconName: "download"
-                    SettingRow {
-                        visible: app.updateMode === "store"
-                        title: "Microsoft Store"
-                        detail: "The Microsoft Store manages updates for this installation."
-                    }
-                    SettingRow {
-                        visible: app.updateMode === "portable"
-                        title: "Portable copy"
-                        detail: "Download the latest ZIP, close BitFly and replace the extracted folder."
-                        QuietButton {
-                            objectName: "openReleases"
-                            text: "View releases"
-                            onClicked: Qt.openUrlExternally(app.releaseUrl)
+                id: updates
+                readonly property bool direct: app.updateMode === "velopack"
+                readonly property bool portable: app.updateMode === "portable"
+                readonly property bool hasRelease: direct && app.availableVersion.length > 0
+                readonly property string channel: direct ? "Stable channel" : portable ? "Portable ZIP" : "Microsoft Store"
+
+                Item {
+                    Layout.fillWidth: true
+                    implicitHeight: Math.max(updates.availableHeight, release.implicitHeight + 44)
+                    ColumnLayout {
+                        id: release
+                        anchors.centerIn: parent
+                        width: Math.min(parent.width - 44, 408)
+                        spacing: 6
+                        LaunchReveal {
+                            Layout.alignment: Qt.AlignHCenter
+                            Layout.preferredWidth: 58
+                            Layout.preferredHeight: 58
+                            Layout.bottomMargin: 4
                         }
-                    }
-                    SettingRow {
-                        visible: app.updateMode === "velopack"
-                        title: "Stable releases"
-                        detail: app.updateMessage
-                        QuietButton {
-                            objectName: "checkForUpdates"
-                            text: "Check now"
-                            enabled: !app.updateBusy
-                            onClicked: app.checkUpdates()
+                        ReleaseText {
+                            text: "BitFly"
+                            font.pixelSize: 24
+                            font.weight: Font.Bold
+                            font.letterSpacing: -0.6
+                            color: Theme.ink
                         }
-                        QuietButton {
-                            objectName: "downloadUpdate"
-                            visible: app.availableVersion.length > 0 && !app.updateReady
-                            text: app.updateBusy ? "Downloading…" : "Download update"
-                            enabled: !app.updateBusy
-                            highlighted: true
-                            onClicked: app.downloadUpdate()
+                        ReleaseText {
+                            text: (Qt.application.version ? "Version " + Qt.application.version + "  ·  " : "") + updates.channel
+                            font.weight: Font.DemiBold
                         }
-                        QuietButton {
-                            objectName: "installUpdate"
-                            visible: app.updateReady
-                            text: "Install and restart"
-                            enabled: !app.updateBusy
-                            highlighted: true
-                            onClicked: app.installUpdate()
+                        Divider {
+                            Layout.topMargin: 16
+                            Layout.bottomMargin: 16
                         }
-                    }
-                    ProgressBar {
-                        Layout.fillWidth: true
-                        visible: app.updateMode === "velopack" && app.updateBusy && app.availableVersion.length > 0
-                        value: app.updateProgress
-                        Accessible.name: "Update download progress"
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        visible: app.updateMode === "velopack"
-                        text: "BitFly checks at launch. You choose when to download. Installing stops playback and restarts BitFly."
-                        font.pixelSize: 13
-                        color: Theme.secondary
-                        wrapMode: Text.Wrap
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        visible: app.updateMode === "velopack" || app.updateMode === "portable"
-                        text: "Direct downloads are unsigned. Windows may show a publisher warning."
-                        font.pixelSize: 13
-                        color: Theme.warning
-                        wrapMode: Text.Wrap
+                        ReleaseText {
+                            text: updates.direct ? app.updateMessage || "Ready to check for updates"
+                                : updates.portable ? "Update manually" : "Store-managed updates"
+                            font.pixelSize: 17
+                            font.weight: Font.DemiBold
+                            color: Theme.ink
+                        }
+                        ReleaseText {
+                            text: updates.portable ? "Download the latest ZIP and close BitFly. Replace the app folder with the extracted files."
+                                : !updates.direct ? "Open Microsoft Store to check for a newer version."
+                                : updates.hasRelease ? "Installing stops playback and restarts BitFly."
+                                : "BitFly checks at launch. You choose when to download and install."
+                        }
+                        ProgressBar {
+                            Layout.topMargin: 8
+                            Layout.fillWidth: true
+                            visible: updates.hasRelease && app.updateBusy
+                            value: app.updateProgress
+                            palette.dark: Theme.accent
+                            palette.midlight: Theme.line
+                            Accessible.name: "Update download progress"
+                        }
+                        RowLayout {
+                            Layout.topMargin: 12
+                            Layout.alignment: Qt.AlignHCenter
+                            visible: updates.direct || updates.portable
+                            spacing: 8
+                            QuietButton {
+                                objectName: "openReleases"
+                                visible: updates.portable
+                                text: "View latest release"
+                                iconName: "external"
+                                highlighted: true
+                                onClicked: Qt.openUrlExternally(app.releaseUrl)
+                            }
+                            QuietButton {
+                                objectName: "checkForUpdates"
+                                visible: updates.direct
+                                text: updates.hasRelease ? "Check again" : "Check for updates"
+                                iconName: "retry"
+                                enabled: !app.updateBusy
+                                highlighted: !updates.hasRelease
+                                onClicked: app.checkUpdates()
+                            }
+                            QuietButton {
+                                objectName: "downloadUpdate"
+                                visible: updates.hasRelease && !app.updateReady
+                                text: app.updateBusy ? "Downloading " + Math.round(app.updateProgress * 100) + "%" : "Download update"
+                                iconName: "download"
+                                enabled: !app.updateBusy
+                                highlighted: true
+                                onClicked: app.downloadUpdate()
+                            }
+                            QuietButton {
+                                objectName: "installUpdate"
+                                visible: updates.direct && app.updateReady
+                                text: "Install and restart"
+                                enabled: !app.updateBusy
+                                highlighted: true
+                                onClicked: app.installUpdate()
+                            }
+                        }
+                        ReleaseText {
+                            Layout.topMargin: 9
+                            visible: updates.direct || updates.portable
+                            text: "Direct downloads are unsigned. Windows may flag them."
+                            font.pixelSize: 13
+                            color: Theme.faint
+                        }
                     }
                 }
             }
