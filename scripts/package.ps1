@@ -232,15 +232,30 @@ $vcpkgLicenseDir = Join-Path $licenseDir 'vcpkg'
 New-Item -ItemType Directory -Force -Path $qtLicenseDir, $vcpkgLicenseDir | Out-Null
 $qtSbom = Join-Path $qt 'sbom'
 if (!(Test-Path -LiteralPath $qtSbom -PathType Container)) { throw "Qt SBOM directory missing: $qtSbom" }
-$sbomFiles = @(Get-ChildItem -LiteralPath $qtSbom -File | Where-Object { $_.Name -match '\.(spdx|json)$' })
+$sbomFiles = @(Get-ChildItem -LiteralPath $qtSbom -File | Where-Object { $_.Name -match '\.(spdx|json)$' } | Sort-Object Name)
 if ($sbomFiles.Count -eq 0) { throw "No Qt SPDX license/SBOM files found in $qtSbom" }
-Copy-Item -LiteralPath $sbomFiles.FullName -Destination $qtLicenseDir -Force
+# Keep all original kit records available offline without expanding them on every install.
+$sbomArchive = Join-Path $qtLicenseDir 'sbom.zip'
+Compress-Archive -LiteralPath $sbomFiles.FullName -DestinationPath $sbomArchive -CompressionLevel Optimal -Force
+$records = [IO.Compression.ZipFile]::OpenRead($sbomArchive)
+try {
+    foreach ($file in $sbomFiles) {
+        $entry = $records.GetEntry($file.Name)
+        if (!$entry) { throw "Missing Qt SPDX record: $($file.Name)" }
+        $stream = $entry.Open()
+        try {
+            if ((Get-FileHash -InputStream $stream).Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) {
+                throw "Qt SPDX record changed: $($file.Name)"
+            }
+        } finally { $stream.Dispose() }
+    }
+} finally { $records.Dispose() }
 $projectLicenseDir = Join-Path $repo 'licenses'
 if (!(Test-Path -LiteralPath $projectLicenseDir -PathType Container)) { throw "Project license directory missing: $projectLicenseDir" }
 Get-ChildItem -LiteralPath $projectLicenseDir | Copy-Item -Destination $licenseDir -Recurse -Force
 $qtLicenseIndex = @"
 Qt 6.8.3 is dynamically linked. Qt modules and bundled components carry their own license terms.
-The shipped SPDX records in this directory identify the Qt and Qt third-party components used by this Qt kit.
+Open sbom.zip in this directory for the original SPDX records covering Qt and its third-party components.
 See the Qt 6.8 licensing index: https://doc.qt.io/qt-6.8/licensing.html
 Third-party components: https://doc.qt.io/qt-6.8/licenses-used-in-qt.html
 Qt source: https://code.qt.io/cgit/qt/qtbase.git/tree/?h=v6.8.3

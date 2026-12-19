@@ -59,9 +59,12 @@ files must come from the pinned GitHub release. No global CLI install is require
 Without the SDK, omit `-RequireInstaller` to produce just the portable ZIP and
 checksums. Use `-StageOnly` to stop after runtime deployment and architecture checks.
 
-The package includes the dynamically linked Qt runtime, QML plugins, SPDX
-records, dependency notices and architecture-matched release CRT files on
-MSVC. Review [Qt deployment](https://doc.qt.io/qt-6.8/windows-deployment.html),
+All packages keep license and notice texts directly readable. Open
+`licenses/Qt/sbom.zip` for the original Qt kit SPDX records. Packaging checks
+each archived record against the kit before staging completes. MSVC packages
+also include architecture-matched release CRT files.
+
+Review [Qt deployment](https://doc.qt.io/qt-6.8/windows-deployment.html),
 [Qt licensing](https://doc.qt.io/qt-6.8/licensing.html) and the deployed licenses
 before publication. Refresh the [app-local MSVC runtime](https://learn.microsoft.com/cpp/windows/choosing-a-deployment-method)
 when releasing fixes. No Authenticode certificate is configured. Windows may warn

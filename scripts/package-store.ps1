@@ -64,7 +64,7 @@ $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
 if ($info.IsDebug -or $info.ProductVersion -ne $version.ToString(3)) {
     throw "BitFly.exe must be a release build matching project version $($version.ToString(3))."
 }
-foreach ($required in 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses\Qt\README.txt', 'licenses\Qt-LGPL-3.0.txt',
+foreach ($required in 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses\Qt\README.txt', 'licenses\Qt\sbom.zip', 'licenses\Qt-LGPL-3.0.txt',
                        'licenses\Qt-GPL-3.0.txt', 'licenses\libtorrent-LICENSE.txt', 'licenses\Boost-LICENSE.txt',
                        'licenses\OpenSSL-LICENSE.txt', 'Qt6Core.dll', 'Qt6Quick.dll', 'platforms\qwindows.dll', 'sqldrivers\qsqlite.dll',
                        'qml\QtQuick\Controls\qmldir') {
@@ -89,7 +89,7 @@ foreach ($file in Get-ChildItem -LiteralPath $stage -Recurse -Force) {
                 throw "Wrong PE architecture in $name. Expected $Architecture."
             }
         } finally { $reader.Dispose() }
-    } elseif ($name -notin 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'README.md' -and
+    } elseif ($name -notin 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'README.md', 'licenses\Qt\sbom.zip' -and
               $name -notmatch '^licenses\\.+\.(txt|spdx|json)$' -and
               $name -notmatch '^qml\\.+(\\qmldir|\.(qml|qmltypes|png|svg|js))$' -and
               $name -notmatch '^Microsoft\.VC\d+\.CRT\.manifest$') {
