@@ -1,3 +1,4 @@
+#include <QCryptographicHash>
 #include <QDir>
 #include <QDirIterator>
 #include <QElapsedTimer>
@@ -28,6 +29,7 @@
 #include <libtorrent/create_torrent.hpp>
 #include <libtorrent/file_storage.hpp>
 #include <libtorrent/magnet_uri.hpp>
+#include <libtorrent/read_resume_data.hpp>
 #include <libtorrent/session.hpp>
 #include <libtorrent/settings_pack.hpp>
 #include <libtorrent/torrent_flags.hpp>
@@ -124,6 +126,29 @@ class LocalTracker final : public QThread {
     std::atomic<quint16> m_peerPort{0};
     std::atomic<int> m_requestCount{0};
 };
+
+lt::settings_pack loopbackSeedSettings() {
+    lt::settings_pack seedSettings;
+    seedSettings.set_str(lt::settings_pack::listen_interfaces, "127.0.0.1:0");
+    seedSettings.set_bool(lt::settings_pack::enable_dht, false);
+    seedSettings.set_bool(lt::settings_pack::enable_lsd, false);
+    seedSettings.set_bool(lt::settings_pack::enable_upnp, false);
+    seedSettings.set_bool(lt::settings_pack::enable_natpmp, false);
+    // Use TCP for the loopback fixture. A stalled uTP peer can otherwise
+    // strand a cross-piece HTTP range until the peer times out on Windows.
+    seedSettings.set_bool(lt::settings_pack::enable_incoming_utp, false);
+    seedSettings.set_bool(lt::settings_pack::enable_outgoing_utp, false);
+    // Multiple libtorrent sessions in this process otherwise share the default peer ID and
+    // reject each other as self-connections, preventing a realistic local swarm test.
+    seedSettings.set_str(lt::settings_pack::peer_fingerprint, "BFSEEDER-TEST-000001");
+    seedSettings.set_int(lt::settings_pack::upload_rate_limit, 256 * 1024);
+    const lt::alert_category_t seedAlerts = lt::alert_category::error | lt::alert_category::peer |
+                                            lt::alert_category::connect |
+                                            lt::alert_category::status;
+    seedSettings.set_int(lt::settings_pack::alert_mask,
+                         static_cast<int>(static_cast<std::uint32_t>(seedAlerts)));
+    return seedSettings;
+}
 
 QStringList peerDiagnostics(lt::session& session) {
     std::vector<lt::alert*> alerts;
@@ -444,6 +469,178 @@ class IntegrationTests final : public QObject {
         QVERIFY(awaitStop(engine));
     }
 
+    void metadataBeforeSelection_data() {
+        QTest::addColumn<QString>("scenario");
+        for (const auto* name : {"torrent", "magnet", "preselected", "single", "unsupported"})
+            QTest::newRow(name) << QString::fromLatin1(name);
+    }
+
+    void metadataBeforeSelection() {
+        QFETCH(QString, scenario);
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString seedDir = temp.filePath("seed");
+        const QString cacheDir = temp.filePath("cache");
+        QVERIFY(QDir().mkpath(QDir(seedDir).filePath("Show")));
+        LocalTracker tracker;
+        QVERIFY(tracker.open());
+        lt::session seeder(loopbackSeedSettings());
+        QTRY_VERIFY_WITH_TIMEOUT(seeder.listen_port() != 0, 10000);
+        tracker.setPeerPort(seeder.listen_port());
+
+        // Piece-aligned episodes make any bytes from a sibling unambiguous.
+        constexpr int size = 256 * 1024;
+        constexpr int pieceSize = 16 * 1024;
+        QByteArray payload;
+        lt::file_storage files;
+        const QStringList names{
+            scenario == "single" || scenario == "unsupported" ? "notes.txt" : "episode10.mkv",
+            "empty.mp4", scenario == "unsupported" ? "cover.jpg" : "episode2.MKV", "info.nfo"};
+        for (int i = 0; i < names.size(); ++i) {
+            const QString path = "Show/" + names.at(i);
+            QFile file(QDir(seedDir).filePath(path));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            const QByteArray content(i == 1 ? 0 : size, char('a' + i));
+            QCOMPARE(file.write(content), content.size());
+            payload.append(content);
+            files.add_file(path.toStdString(), content.size());
+        }
+        lt::create_torrent creator(files, pieceSize, lt::create_torrent::v1_only);
+        creator.set_priv(scenario != "magnet");
+        creator.add_tracker(tracker.announceUrl().toString(QUrl::FullyEncoded).toStdString());
+        // Hash the known bytes directly, without a second disk worker pool.
+        for (int piece = 0; piece < files.num_pieces(); ++piece) {
+            const auto hash = QCryptographicHash::hash(payload.mid(piece * pieceSize, pieceSize),
+                                                       QCryptographicHash::Sha1);
+            creator.set_hash(lt::piece_index_t(piece), lt::sha1_hash(hash.constData()));
+        }
+        std::vector<char> bytes;
+        lt::bencode(std::back_inserter(bytes), creator.generate());
+        QFile torrent(temp.filePath("show.torrent"));
+        QVERIFY(torrent.open(QIODevice::WriteOnly));
+        QCOMPARE(torrent.write(bytes.data(), qint64(bytes.size())), qint64(bytes.size()));
+        torrent.close();
+        lt::add_torrent_params seed;
+        seed.ti = std::make_shared<lt::torrent_info>(torrent.fileName().toStdString());
+        seed.save_path = QDir::toNativeSeparators(seedDir).toStdString();
+        seed.flags |= lt::torrent_flags::seed_mode;
+        seed.flags &= ~(lt::torrent_flags::paused | lt::torrent_flags::auto_managed);
+        const auto handle = seeder.add_torrent(std::move(seed));
+        QTRY_VERIFY_WITH_TIMEOUT(handle.status().is_seeding, 10000);
+        QString input = torrent.fileName();
+        if (scenario == "magnet")
+            input = QString::fromStdString(lt::make_magnet_uri(handle)) +
+                    "&so=0&x.pe=127.0.0.1:" + QString::number(seeder.listen_port());
+
+        QVariantList sessions;
+        QStringList ready, errors;
+        auto createEngine = [&] {
+            sessions.clear();
+            ready.clear();
+            auto engine = std::make_unique<bitfly::TorrentEngine>(cacheDir);
+            engine->setDiscovery(false, false, false);
+            connect(engine.get(), &bitfly::TorrentEngine::sessionsChanged, this,
+                    [&](const QVariantList& value) { sessions = value; });
+            connect(engine.get(), &bitfly::TorrentEngine::streamReady, this,
+                    [&](const QString&, const QString& stream) { ready.append(stream); });
+            connect(engine.get(), &bitfly::TorrentEngine::error, this,
+                    [&](const QString& message) { errors.append(message); });
+            return engine;
+        };
+        auto engine = createEngine();
+        engine->add(input);
+        QCOMPARE(sessions.size(), 1);
+        const QString id = sessions.first().toMap().value("id").toString();
+        const auto row = [&] { return findSession(sessions, id); };
+        if (scenario == "preselected")
+            engine->select(id, 2);
+        if (scenario == "magnet")
+            QTest::qSleep(750); // Let the peer supply metadata before Qt handles alerts.
+        QTRY_VERIFY_WITH_TIMEOUT(!row().value("files").toList().isEmpty(), 20000);
+        QList<int> playable;
+        for (const auto& value : row().value("files").toList())
+            if (value.toMap().value("playable").toBool())
+                playable.append(value.toMap().value("index").toInt());
+        if (scenario == "unsupported") {
+            QVERIFY(playable.isEmpty());
+            QVERIFY(!row().value("error").toString().isEmpty());
+            QVERIFY(!row().value("needsSelection").toBool());
+            QCOMPARE(handle.status().total_payload_upload, 0);
+            QVERIFY(awaitStop(*engine));
+            return;
+        }
+        if (scenario == "single" || scenario == "preselected") {
+            QCOMPARE(playable.size(), scenario == "single" ? 1 : 2);
+            QCOMPARE(row().value("selected").toInt(), 2);
+            QVERIFY(!row().value("needsSelection").toBool());
+            QTRY_VERIFY_WITH_TIMEOUT(ready.contains(id + "/2"), 20000);
+            QVERIFY(awaitStop(*engine));
+            return;
+        }
+        QCOMPARE(playable, QList<int>({2, 0}));
+        QVERIFY(row().value("needsSelection").toBool());
+        QCOMPARE(row().value("state").toString(), QStringLiteral("Choose a file"));
+        QCOMPARE(row().value("selected").toInt(), -1);
+        QVERIFY(!engine->describe(id + "/0"));
+        engine->select(id, 1);
+        engine->select(id, 3);
+        engine->pause(id, true);
+        engine->pause(id, false);
+        QTest::qWait(750);
+        QCOMPARE(row().value("selected").toInt(), -1);
+        QCOMPARE(row().value("progress").toDouble(), 0.0);
+        QCOMPARE(row().value("downloaded").toLongLong(), 0);
+        QCOMPARE(handle.status().total_payload_upload, 0);
+        QVERIFY(ready.isEmpty());
+        if (scenario == "torrent") {
+            QVERIFY(awaitStop(*engine));
+            QFile resume(QDir(cacheDir).filePath("torrents/" + id + "/.fastresume"));
+            QVERIFY(resume.open(QIODevice::ReadOnly));
+            const QByteArray data = resume.readAll();
+            resume.close();
+            lt::error_code ec;
+            const auto saved = lt::read_resume_data({data.constData(), data.size()}, ec);
+            QVERIFY2(!ec, ec.message().c_str());
+            QCOMPARE(saved.file_priorities.size(), size_t(4));
+            for (auto priority : saved.file_priorities)
+                QVERIFY(priority == lt::dont_download);
+            engine = createEngine();
+            engine->restore();
+            QTRY_VERIFY_WITH_TIMEOUT(row().value("needsSelection").toBool(), 5000);
+            QCOMPARE(row().value("selected").toInt(), -1);
+        }
+
+        engine->select(id, 2);
+        QTRY_VERIFY_WITH_TIMEOUT(ready.contains(id + "/2"), 20000);
+        QCOMPARE(engine->readVerified(id + "/2", 0, 4096), QByteArray(4096, 'c'));
+        QCOMPARE(handle.status().total_payload_upload, size);
+        QVERIFY(!row().value("needsSelection").toBool());
+        engine->setCacheLimitBytes(size + 128 * 1024);
+        const auto previousErrors = errors.size();
+        engine->select(id, 0);
+        QCOMPARE(errors.size(), previousErrors + 1);
+        QCOMPARE(row().value("selected").toInt(), 2);
+        engine->setCacheLimitBytes(8 * 1024 * 1024);
+        engine->select(id, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(ready.contains(id + "/0"), 20000);
+        QCOMPARE(engine->readVerified(id + "/0", 0, 4096), QByteArray(4096, 'a'));
+        QVERIFY(!engine->describe(id + "/2"));
+        engine->pause(id, true);
+        QVERIFY(awaitStop(*engine));
+
+        engine = createEngine();
+        engine->restore();
+        QTRY_VERIFY_WITH_TIMEOUT(!row().value("files").toList().isEmpty(), 5000);
+        QCOMPARE(row().value("selected").toInt(), 0);
+        QCOMPARE(row().value("state").toString(), QStringLiteral("paused"));
+        QVERIFY(!row().value("needsSelection").toBool());
+        QVERIFY(ready.isEmpty());
+        engine->pause(id, false);
+        QTRY_VERIFY_WITH_TIMEOUT(ready.contains(id + "/0"), 20000);
+        QCOMPARE(engine->readVerified(id + "/0", 0, 4096), QByteArray(4096, 'a'));
+        QVERIFY(awaitStop(*engine));
+    }
+
     void realLibtorrentStreamsRangesAndRestores_data() {
         QTest::addColumn<QString>("mode");
         QTest::addColumn<QString>("fault");
@@ -473,26 +670,7 @@ class IntegrationTests final : public QObject {
 
         LocalTracker tracker;
         QVERIFY(tracker.open());
-        lt::settings_pack seedSettings;
-        seedSettings.set_str(lt::settings_pack::listen_interfaces, "127.0.0.1:0");
-        seedSettings.set_bool(lt::settings_pack::enable_dht, false);
-        seedSettings.set_bool(lt::settings_pack::enable_lsd, false);
-        seedSettings.set_bool(lt::settings_pack::enable_upnp, false);
-        seedSettings.set_bool(lt::settings_pack::enable_natpmp, false);
-        // Use TCP for the loopback fixture. A stalled uTP peer can otherwise
-        // strand a cross-piece HTTP range until the peer times out on Windows.
-        seedSettings.set_bool(lt::settings_pack::enable_incoming_utp, false);
-        seedSettings.set_bool(lt::settings_pack::enable_outgoing_utp, false);
-        // Multiple libtorrent sessions in this process otherwise share the default peer ID and
-        // reject each other as self-connections, preventing a realistic local swarm test.
-        seedSettings.set_str(lt::settings_pack::peer_fingerprint, "BFSEEDER-TEST-000001");
-        seedSettings.set_int(lt::settings_pack::upload_rate_limit, 256 * 1024);
-        const lt::alert_category_t seedAlerts =
-            lt::alert_category::error | lt::alert_category::peer | lt::alert_category::connect |
-            lt::alert_category::status;
-        seedSettings.set_int(lt::settings_pack::alert_mask,
-                             static_cast<int>(static_cast<std::uint32_t>(seedAlerts)));
-        lt::session seeder(seedSettings);
+        lt::session seeder(loopbackSeedSettings());
         QTRY_VERIFY_WITH_TIMEOUT(seeder.listen_port() != 0, 10000);
         tracker.setPeerPort(seeder.listen_port());
 
@@ -671,6 +849,8 @@ class IntegrationTests final : public QObject {
                      QStringLiteral("Fixture completed before streamReady in %1 mode").arg(mode)));
 
         auto http = std::make_unique<bitfly::HttpServer>(engine.get());
+        connect(engine.get(), &bitfly::TorrentEngine::verifiedDataAvailable, http.get(),
+                &bitfly::HttpServer::notifyDataAvailable, Qt::QueuedConnection);
         QVERIFY(http->start());
         const QUrl streamUrl = http->url(streamId);
         QVERIFY(streamUrl.isValid());
@@ -871,6 +1051,8 @@ class IntegrationTests final : public QObject {
         QTRY_VERIFY_WITH_TIMEOUT(
             findSession(restoredSessions, id).value("downloaded").toLongLong() > 0, 10000);
         auto restoredHttp = std::make_unique<bitfly::HttpServer>(restored.get());
+        connect(restored.get(), &bitfly::TorrentEngine::verifiedDataAvailable, restoredHttp.get(),
+                &bitfly::HttpServer::notifyDataAvailable, Qt::QueuedConnection);
         QVERIFY(restoredHttp->start());
         const HttpResult resumed = getRange(restoredHttp->url(id + "/0"), 0, 8191);
         QVERIFY2(resumed.error.isEmpty(), qPrintable(resumed.error));

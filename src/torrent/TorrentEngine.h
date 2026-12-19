@@ -27,6 +27,7 @@ class TorrentEngine final : public QObject, public ByteSource {
 
     std::optional<StreamFile> describe(const QString& id) const override;
     void demand(const QString& id, qint64 offset, qint64 length) override;
+    void demandBackground(const QString& id, qint64 offset, qint64 length) override;
     QByteArray readVerified(const QString& id, qint64 offset, qint64 maxBytes) override;
     qint64 cacheBytes() const;
     QString storageRoot() const {
@@ -56,6 +57,8 @@ class TorrentEngine final : public QObject, public ByteSource {
     void error(QString message);
     void diagnostic(QString message);
     void streamReady(QString sessionId, QString streamId);
+    void selectionRejected(QString sessionId, int fileIndex);
+    void verifiedDataAvailable(QString streamId);
     void cacheBytesChanged(qint64 bytes);
     void removalFinished(QString sessionId, bool deleteData, bool success);
     void stopped();
@@ -81,7 +84,7 @@ class TorrentEngine final : public QObject, public ByteSource {
     bool validateMetadata(Torrent& t);
     void maybeStreamReady(Torrent& t);
     bool selectedFilesFit(const Torrent& changed, int changedIndex) const;
-    void schedule(Torrent& t, qint64 offset, qint64 length);
+    void schedule(Torrent& t, qint64 offset, qint64 length, bool background = false);
     void applyStreamWindow(Torrent& t, qint64 offset);
     void resetStreamWindow(Torrent& t);
     void requestPieceReads(Torrent& t);
