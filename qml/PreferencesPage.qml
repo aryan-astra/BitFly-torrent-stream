@@ -1,5 +1,5 @@
 // qmllint disable unqualified
-// The C++ controller is exposed as the app context property.
+// C++ exposes the app controller and releaseHistory as context properties.
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
@@ -75,6 +75,54 @@ Item {
         Accessible.role: Accessible.StaticText
     }
 
+    component ReleaseEntry: ColumnLayout {
+        id: entry
+        required property var modelData
+        required property int index
+        Layout.fillWidth: true
+        spacing: 6
+
+        Rectangle {
+            visible: entry.index > 0
+            Layout.fillWidth: true
+            Layout.topMargin: 10
+            Layout.bottomMargin: 10
+            implicitHeight: 1
+            color: Theme.line
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 10
+            ReleaseText {
+                Layout.fillWidth: false
+                text: entry.modelData.version
+                color: Theme.ink
+                font.pixelSize: 15
+                font.weight: Font.DemiBold
+            }
+            ReleaseText {
+                text: entry.modelData.title
+                font.weight: Font.DemiBold
+            }
+        }
+        Repeater {
+            model: entry.modelData.changes
+            delegate: ReleaseText {
+                required property string modelData
+                leftPadding: 16
+                text: modelData
+                Rectangle {
+                    x: 3
+                    y: 8
+                    width: 4
+                    height: 4
+                    radius: 2
+                    color: Theme.faint
+                }
+            }
+        }
+    }
+
     component Section: ScrollView {
         id: view
         default property alias rows: body.data
@@ -103,7 +151,7 @@ Item {
             x: view.width - width - 2
             y: 10
             height: view.availableHeight - 20
-            visible: size < 1
+            visible: policy !== ScrollBar.AlwaysOff && size < 1
             background: Item {}
             contentItem: Rectangle {
                 implicitWidth: 5
@@ -499,9 +547,61 @@ Item {
 
             Section {
                 id: updates
+                objectName: "updateSection"
+                ScrollBar.vertical.policy: ScrollBar.AlwaysOff
                 readonly property bool direct: app.updateMode === "velopack"
                 readonly property bool portable: app.updateMode === "portable"
                 readonly property bool hasRelease: direct && app.availableVersion.length > 0
+                readonly property Flickable viewport: contentItem as Flickable
+                glide: WheelGlide {
+                    parent: updates.viewport
+                    view: updates.viewport
+                    // Keep wheel steps active after touch input, even with motion disabled.
+                    enabled: updates.visible && updates.contentHeight > updates.availableHeight
+                    travel.duration: Theme.fastMotion
+                }
+
+                function scrollTo(y, animate = false) {
+                    glide.travel.stop()
+                    viewport.cancelFlick()
+                    const target = Math.max(0, Math.min(y, contentHeight - availableHeight))
+                    if (animate && !Theme.reducedMotion && target !== viewport.contentY) {
+                        glide.travel.from = viewport.contentY
+                        glide.travel.to = target
+                        glide.travel.start()
+                    } else {
+                        viewport.contentY = target
+                    }
+                }
+
+                property bool revealChangelog: false
+                onContentHeightChanged: {
+                    if (!revealChangelog) return
+                    revealChangelog = false
+                    // Wait for the wrapping text to take its final height.
+                    Qt.callLater(() => {
+                        const latest = releases.itemAt(0)
+                        if (!latest) return
+                        const bottom = history.y + latest.height + 16
+                        if (bottom > viewport.contentY + availableHeight)
+                            scrollTo(changelog.y - 8, true)
+                    })
+                }
+
+                Keys.onPressed: event => {
+                    const y = viewport.contentY
+                    const page = availableHeight - 40
+                    switch (event.key) {
+                    case Qt.Key_Up: scrollTo(y - 40); break
+                    case Qt.Key_Down: scrollTo(y + 40); break
+                    case Qt.Key_PageUp: scrollTo(y - page); break
+                    case Qt.Key_PageDown: scrollTo(y + page); break
+                    case Qt.Key_Home: scrollTo(0); break
+                    case Qt.Key_End: scrollTo(contentHeight); break
+                    default: return
+                    }
+                    event.accepted = true
+                }
 
                 RowLayout {
                     Layout.fillWidth: true
@@ -618,6 +718,69 @@ Item {
                         text: "Windows may flag direct downloads because they’re unsigned."
                         font.pixelSize: 13
                         color: Theme.faint
+                    }
+                }
+                Divider { visible: changelog.visible }
+                QuietButton {
+                    id: changelog
+                    objectName: "changelogToggle"
+                    visible: releaseHistory.length > 0
+                    Layout.fillWidth: true
+                    Layout.margins: 8
+                    implicitHeight: 40
+                    flat: true
+                    scale: 1
+                    text: "Changelog"
+                    checkable: true
+                    Accessible.description: checked ? "Expanded. Scroll to read earlier changes." : "Show release notes"
+                    Keys.onReturnPressed: event => { if (!event.isAutoRepeat) click() }
+                    Keys.onEnterPressed: event => { if (!event.isAutoRepeat) click() }
+                    onCheckedChanged: {
+                        updates.revealChangelog = checked
+                        if (!checked) updates.scrollTo(0)
+                    }
+                    contentItem: RowLayout {
+                        spacing: 8
+                        ReleaseText {
+                            text: changelog.text
+                            font.pixelSize: 16
+                            font.weight: Font.DemiBold
+                            color: Theme.ink
+                            Accessible.ignored: true
+                        }
+                        ReleaseText {
+                            Layout.fillWidth: false
+                            text: releaseHistory.length === 1 ? "1 entry" : releaseHistory.length + " entries"
+                            font.pixelSize: 13
+                            color: Theme.faint
+                            Accessible.ignored: true
+                        }
+                        NavIcon {
+                            name: "down"
+                            color: Theme.secondary
+                            Layout.preferredWidth: 18
+                            Layout.preferredHeight: 18
+                            rotation: changelog.checked ? 180 : 0
+                            Behavior on rotation {
+                                NumberAnimation { duration: Theme.fastMotion; easing.type: Easing.OutCubic }
+                            }
+                        }
+                    }
+                }
+                ColumnLayout {
+                    id: history
+                    objectName: "changelogBody"
+                    Layout.fillWidth: true
+                    Layout.margins: 20
+                    Layout.topMargin: 0
+                    spacing: 0
+                    visible: changelog.checked
+                    opacity: changelog.checked ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: Theme.fastMotion } }
+                    Repeater {
+                        id: releases
+                        model: changelog.checked ? releaseHistory : []
+                        delegate: ReleaseEntry {}
                     }
                 }
             }
