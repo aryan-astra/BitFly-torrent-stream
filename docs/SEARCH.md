@@ -2,10 +2,12 @@
 
 ## Find a title in your browser
 
-In a direct download of BitFly, open **Search**, enter a title and select
-**Search on EXT**. This opens [EXT.to](https://ext.to/browse/)
-in your default browser. To add a result, copy its magnet link and paste it
-in **Library**. Only use content you have permission to access.
+In a direct download of BitFly, press **Ctrl+3** to open **Search**, enter a
+title and select **Search on EXT**. This button stays beside the search field
+even when you have a saved indexer. Results open on
+[EXT.to](https://ext.to/browse/) in your default browser. To add a result,
+copy its magnet link and paste it in **Library**. Only use content you have
+permission to access.
 
 **EXT.to may show your query publicly in its recent searches.** Your browser
 may also retain the URL. Typing does not send anything. Submitting a browser
@@ -22,11 +24,12 @@ The Microsoft Store edition omits browser search.
 3. Choose **Save connection**. Enter a title and press **Enter**. Select
    **Add stream** on a result to open it in Library.
 
-With a saved connection, **Enter** in the search field uses your own indexers. On direct
-downloads, **Options** also exposes the separate **Search on EXT** action.
-Without a saved connection, **Enter** in the search field submits the browser
-search. **Ctrl+F** focuses the search field and **Escape** closes options,
-cancels a running search or clears the field.
+With a saved connection, **Enter** in the search field uses your own
+indexers. A failed search never redirects your query to EXT. Without a
+saved connection, **Enter** in the search field focuses **Search on EXT**.
+Press **Enter** on that button to open the browser. **Ctrl+F** focuses the
+search field and **Escape** closes options, cancels a running search or clears
+the field.
 
 BitFly saves the feed locally and protects its API key with your Windows
 account. Leaving the key blank keeps the saved key for the same server.

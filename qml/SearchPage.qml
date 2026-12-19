@@ -8,12 +8,11 @@ Item {
     required property var controller
     readonly property bool store: controller.updateMode === "store"
     readonly property bool connected: controller.searchFeed.length > 0
-    readonly property bool showWeb: !store && (!connected || configuring)
     readonly property string term: query.text.trim()
     readonly property bool canSearch: !controller.searchBusy && term.length > 0 && term.length <= 300
     readonly property string webHint: "EXT.to opens in your browser and may display your search publicly."
     readonly property string status: term.length > 300 ? "Use 300 characters or fewer."
-        : browserFailed && showWeb ? "Couldn’t open your browser. Check your default browser settings."
+        : browserFailed && !store ? "Couldn’t open your browser. Check your default browser settings."
         : controller.searchMessage
     property bool configuring: false
     property bool browserFailed: false
@@ -93,7 +92,7 @@ Item {
                     objectName: "torrentSearchInput"
                     Layout.fillWidth: true
                     Layout.minimumWidth: 95
-                    placeholderText: "Search by title…"
+                    placeholderText: root.connected ? "Search by title…" : "Search EXT.to by title…"
                     focus: true
                     font.pixelSize: 16
                     leftPadding: 3
@@ -104,7 +103,7 @@ Item {
                     onTextChanged: root.browserFailed = false
                     onAccepted: {
                         if (search.enabled) search.click()
-                        else if (webSearch.enabled && !root.connected) webSearch.click()
+                        else if (webSearch.enabled) webSearch.forceActiveFocus(Qt.TabFocusReason)
                     }
                 }
                 Label {
@@ -123,12 +122,15 @@ Item {
                 QuietButton {
                     id: webSearch
                     objectName: "extSearchButton"
-                    visible: root.showWeb && !root.controller.searchBusy
+                    visible: !root.store
                     highlighted: !root.connected
                     text: "Search on EXT"
                     iconName: "external"
                     Accessible.description: root.webHint
                     enabled: visible && root.canSearch
+                    opacity: enabled ? 1 : 0.75
+                    Keys.onReturnPressed: event => { if (!event.isAutoRepeat) click() }
+                    Keys.onEnterPressed: event => { if (!event.isAutoRepeat) click() }
                     onClicked: {
                         if (enabled)
                             root.browserFailed = !Qt.openUrlExternally("https://ext.to/browse/?q=" + encodeURIComponent(root.term))
@@ -139,7 +141,7 @@ Item {
                     objectName: "torrentSearchButton"
                     visible: root.connected && !root.controller.searchBusy
                     highlighted: true
-                    text: "Search"
+                    text: root.store ? "Search" : "Search indexers"
                     enabled: visible && root.canSearch
                     onClicked: {
                         root.browserFailed = false
@@ -160,7 +162,7 @@ Item {
             Label {
                 Layout.fillWidth: true
                 textFormat: Text.PlainText
-                text: root.showWeb ? root.webHint
+                text: !root.store ? root.webHint
                       : root.connected ? (root.configuring ? "Your indexers" : root.status || "Search your connected indexers")
                       : "Connect an indexer to search inside BitFly."
                 color: Theme.secondary
@@ -169,7 +171,7 @@ Item {
             }
             HelpDot {
                 hint: root.store ? "Use a Jackett or Prowlarr feed to see results here. Ctrl+F focuses search."
-                                 : "Paste a magnet link from the browser in Library. For results inside BitFly, connect your own indexer in Options. Ctrl+F focuses search."
+                                 : "Choose Search on EXT to open browser results. Paste a magnet link in Library. Connect a separate indexer in Options for results inside BitFly."
             }
             QuietButton {
                 id: options
@@ -283,7 +285,7 @@ Item {
         }
         Label {
             Layout.fillWidth: true
-            visible: text.length > 0 && (root.configuring || !root.connected)
+            visible: text.length > 0 && (!root.store || root.configuring || !root.connected)
             textFormat: Text.PlainText
             text: root.status
             color: Theme.secondary
