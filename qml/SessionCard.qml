@@ -68,6 +68,7 @@ Rectangle {
                     height: ready ? Math.min(parent.height, width / imageRatio) : parent.height
                     animateReveal: true
                     source: String(root.session.thumbnail || "")
+                    fileName: root.selectedFile ? root.selectedFile.name : root.title
                 }
             }
             ColumnLayout {

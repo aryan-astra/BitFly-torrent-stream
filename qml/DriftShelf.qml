@@ -94,7 +94,7 @@ Control {
         font.pixelSize: 11
         font.letterSpacing: 1.7
         font.weight: Font.Bold
-        color: Theme.secondary
+        color: Theme.dark ? Theme.ink : Theme.secondary
     }
 
     Item {
@@ -165,6 +165,8 @@ Control {
                     objectName: "cover_" + (card.entry.id || "")
                     anchors.fill: parent
                     source: String(card.entry.thumbnail || "")
+                    placeholderTitle: root.titleOf(card.entry)
+                    shelfOffset: card.offset
                 }
                 Rectangle {
                     anchors.fill: parent
@@ -176,10 +178,10 @@ Control {
                 Rectangle {
                     anchors.fill: parent
                     radius: cover.currentCornerRadius
-                    opacity: card.emphasis
+                    opacity: cover.ready ? card.emphasis : 0
                     gradient: Gradient {
-                        GradientStop { position: 0.53; color: "#00071021" }
-                        GradientStop { position: 0.89; color: "#d0071021" }
+                        GradientStop { position: 0.46; color: "#00071021" }
+                        GradientStop { position: 0.75; color: "#bd071021" }
                         GradientStop { position: 1; color: "#eb071021" }
                     }
                     Label {
@@ -288,6 +290,8 @@ Control {
         anchors.horizontalCenter: parent.horizontalCenter
         width: parent.width - 40
         horizontalAlignment: Text.AlignHCenter
+        color: Theme.dark ? Theme.ink : Theme.secondary
+        font.pixelSize: 14
         visible: root.count > 0
         text: {
             const parts = [root.available ? "On device" : "Link only"]

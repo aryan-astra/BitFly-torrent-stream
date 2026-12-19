@@ -1,11 +1,20 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 
 Item {
     id: root
     property url source
     property bool animateReveal: false
+    property string fileName
+    property string placeholderTitle
+    property real shelfOffset: 0
+    readonly property string mediaFormat: {
+        const extension = fileName.match(/\.(mp4|mkv|webm|avi|mov|m4v|mp3|flac|m4a|ogg)$/i)
+        return extension ? extension[1].toUpperCase() : ""
+    }
 
     readonly property bool ready: artwork.status === Image.Ready
+    readonly property bool missing: artwork.status === Image.Null || artwork.status === Image.Error
     readonly property real currentCornerRadius: Math.min(12, Theme.radius, width / 2, height / 2)
     readonly property real currentCoverWidth: width * picture.scale
     readonly property real imageRatio: artwork.implicitHeight > 0
@@ -18,16 +27,55 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: root.currentCornerRadius
-        color: Theme.raised
+        gradient: Gradient {
+            GradientStop { position: 0; color: Theme.dark ? "#35455c" : "#f9fbfe" }
+            GradientStop { position: 1; color: Theme.dark ? "#202c3d" : "#dce5f0" }
+        }
+        border.color: Qt.alpha(Theme.ink, 0.11)
         visible: picture.opacity < 1
-        NavIcon {
-            anchors.centerIn: parent
-            name: "film"
-            width: Math.min(38, parent.width * 0.3)
-            height: width
-            color: Theme.faint
-            opacity: 0.6
-            visible: !root.ready
+
+        // Keep the same line breaks as the title slides into the exposed
+        // portion of an overlapping card.
+        Column {
+            id: placeholder
+            visible: root.missing
+            readonly property real side: Math.max(-1, Math.min(1, root.shelfOffset))
+            width: parent.width * 0.8
+            anchors.verticalCenter: parent.verticalCenter
+            x: (parent.width - width) / 2 + side * parent.width * 0.24
+            scale: 1 - Math.abs(side) * 0.45
+            spacing: Math.max(6, Math.round(root.height * 0.03))
+            NavIcon {
+                anchors.horizontalCenter: parent.horizontalCenter
+                name: "film"
+                width: Math.min(36, parent.width * 0.33)
+                height: width
+                color: Theme.secondary
+            }
+            Text {
+                visible: !!text
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                textFormat: Text.PlainText
+                text: root.placeholderTitle
+                font.family: "Georgia"
+                font.pixelSize: Math.max(19, Math.round(root.width * 0.092))
+                font.weight: Font.Bold
+                color: Theme.ink
+                wrapMode: Text.Wrap
+                elide: Text.ElideRight
+                maximumLineCount: 4
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: !!text && root.height > 80
+                text: root.mediaFormat
+                font.family: Theme.fontFamily
+                font.pixelSize: 12
+                font.letterSpacing: 1.6
+                font.weight: Font.DemiBold
+                color: Theme.secondary
+            }
         }
     }
 
