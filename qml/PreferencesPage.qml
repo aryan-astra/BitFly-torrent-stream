@@ -35,6 +35,10 @@ Item {
     component Section: ScrollView {
         id: view
         default property alias rows: body.data
+        property WheelGlide glide: WheelGlide {
+            parent: view.contentItem
+            view: parent as Flickable
+        }
         contentWidth: availableWidth
         contentHeight: body.implicitHeight
         clip: true
@@ -94,8 +98,7 @@ Item {
     }
 
     ColumnLayout {
-        anchors.left: parent.left
-        anchors.leftMargin: 22
+        anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
         anchors.topMargin: 8
         anchors.bottom: parent.bottom

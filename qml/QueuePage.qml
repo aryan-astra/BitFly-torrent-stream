@@ -68,6 +68,7 @@ Item {
 
         ListView {
             id: queue
+            WheelGlide { view: queue }
             objectName: "queueList"
             Layout.fillWidth: true
             Layout.fillHeight: true

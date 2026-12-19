@@ -294,6 +294,7 @@ Item {
 
         ListView {
             id: results
+            WheelGlide { view: results }
             visible: root.connected
             objectName: "torrentSearchResults"
             Layout.fillWidth: true
