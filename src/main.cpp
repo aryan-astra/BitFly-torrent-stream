@@ -2,6 +2,7 @@
 #include "app/GraphicsDevice.h"
 #include "app/ThemeChime.h"
 #include "app/UpdateService.h"
+#include <QCursor>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -16,6 +17,7 @@
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QScreen>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -24,6 +26,25 @@
 
 namespace {
 constexpr int retryWithSoftware = 3;
+
+void placeWindow(QQuickWindow* window) {
+    auto* screen = QGuiApplication::screenAt(QCursor::pos());
+    if (!screen)
+        screen = window->screen();
+    if (!screen)
+        return;
+
+    const auto available = screen->availableGeometry();
+    const QSize limit(available.width() * 84 / 100, available.height() * 86 / 100);
+    window->setScreen(screen);
+    window->resize(QSize(1060, 700).boundedTo(limit).expandedTo(window->minimumSize()));
+    // Get native borders while hidden so the visible frame is centered on first show.
+    window->create();
+    auto frame = window->frameGeometry();
+    frame.moveCenter(available.center());
+    window->setFramePosition(
+        {qMax(frame.left(), available.left()), qMax(frame.top(), available.top())});
+}
 
 int runInterface(QGuiApplication& application, const QStringList& args, const QString& option,
                  const QElapsedTimer& startup) {
@@ -129,6 +150,7 @@ int runInterface(QGuiApplication& application, const QStringList& args, const QS
             application.exit(saved ? 0 : 2);
         });
     }
+    placeWindow(window);
     window->show();
     return application.exec();
 }
