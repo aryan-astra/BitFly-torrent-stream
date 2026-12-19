@@ -39,11 +39,18 @@ Control {
         const slots = Math.min(count, 7)
         return slots < 3 ? slot : slot + slots * Math.round((position - slot) / slots)
     }
-    function moveTo(index) {
+    function moveTo(index, fromInput = false) {
+        const changed = wrapped(index) !== currentIndex
+        const forward = index > destination
         slide.stop()
         details.close()
         destination = count < 3 ? wrapped(index) : index
         currentIndex = wrapped(destination)
+        // Ignore model refreshes, cancelled drags and programmatic selection.
+        // qmllint disable unqualified
+        if (fromInput && changed && Theme.soundEnabled && typeof themeChime !== "undefined")
+            themeChime.step(forward)
+        // qmllint enable unqualified
         if (Theme.reducedMotion || Math.abs(position - destination) > 3) {
             position = destination
         } else {
@@ -51,8 +58,8 @@ Control {
             slide.start()
         }
     }
-    function previous() { if (count > 1) moveTo(destination - 1) }
-    function next() { if (count > 1) moveTo(destination + 1) }
+    function previous() { if (count > 1) moveTo(destination - 1, true) }
+    function next() { if (count > 1) moveTo(destination + 1, true) }
 
     onCurrentIndexChanged: {
         if (count && currentIndex !== wrapped(destination))
@@ -230,7 +237,7 @@ Control {
             onReleased: mouse => {
                 if (dragging) {
                     dragging = false
-                    root.moveTo(Math.round(root.position))
+                    root.moveTo(Math.round(root.position), true)
                     return
                 }
                 if (Math.abs(mouse.y - startY) > 7) return
@@ -247,7 +254,7 @@ Control {
                 if (hit < 0) return
                 const ordinal = root.ordinalFor(hit)
                 if (ordinal !== root.destination)
-                    root.moveTo(ordinal)
+                    root.moveTo(ordinal, true)
                 else if (!slide.running)
                     root.playRequested(root.itemId)
             }
@@ -265,7 +272,7 @@ Control {
                 wheelDistance += value / (pixels ? 65 : 120)
                 wheelReset.restart()
                 if (Math.abs(wheelDistance) < 0.99) return
-                root.moveTo(root.destination - Math.sign(wheelDistance))
+                root.moveTo(root.destination - Math.sign(wheelDistance), true)
                 wheelDistance = 0
                 wheelGate.restart()
             }
