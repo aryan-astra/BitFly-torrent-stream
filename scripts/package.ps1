@@ -6,18 +6,40 @@ param(
     [string]$VcpkgRoot,
     [string[]]$RuntimeDir = @(),
     [string]$MsvcRedistDir,
-    [Parameter(Mandatory)][string]$OutputDir,
-    [string]$Version,
-    [string]$InnoCompiler,
+    [string]$OutputDir,
+    [ValidatePattern('^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$')][string]$Version,
+    [string]$VpkArchive,
+    [string]$PreviousReleaseDir,
+    [switch]$StageOnly,
     [switch]$RequireInstaller
 )
 
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$stage = [IO.Path]::GetFullPath($StagePath)
-$qt = [IO.Path]::GetFullPath($QtRoot)
-$vcpkg = if ([string]::IsNullOrWhiteSpace($VcpkgRoot)) { $null } else { [IO.Path]::GetFullPath($VcpkgRoot) }
-$output = [IO.Path]::GetFullPath($OutputDir)
+$Architecture = $Architecture.ToLowerInvariant()
+$stage = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($StagePath, $PWD.Path))
+$qt = [IO.Path]::GetFullPath($QtRoot, $PWD.Path)
+$vcpkg = if ([string]::IsNullOrWhiteSpace($VcpkgRoot)) { $null } else { [IO.Path]::GetFullPath($VcpkgRoot, $PWD.Path) }
+if ($StageOnly -and ($RequireInstaller -or $PreviousReleaseDir -or $VpkArchive)) {
+    throw 'Stage-only deployment cannot include Velopack packaging options.'
+}
+if (!$StageOnly) {
+    if (!$OutputDir) { throw 'Supply -OutputDir or select -StageOnly.' }
+    $output = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($OutputDir, $PWD.Path))
+    if ($output -eq $stage -or $output.StartsWith("$stage\", [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Keep package output outside the staging directory.'
+    }
+    if (Test-Path -LiteralPath (Join-Path $stage '.bitfly-store')) {
+        throw 'Use -StageOnly and package-store.ps1 for Store builds.'
+    }
+    $withInstaller = Test-Path -LiteralPath (Join-Path $stage 'velopack_libc.dll') -PathType Leaf
+    if (!$withInstaller -and ($RequireInstaller -or $PreviousReleaseDir -or $VpkArchive)) {
+        throw 'The installer requires a fresh CMake install with BITFLY_VELOPACK=ON.'
+    }
+    if ($withInstaller -and (Test-Path -LiteralPath $output) -and (Get-ChildItem -LiteralPath $output -Force)) {
+        throw "Use an empty output directory for each Velopack architecture and version: $output"
+    }
+}
 if (!(Test-Path -LiteralPath $stage -PathType Container)) { throw "Staging directory not found: $stage" }
 if (!(Test-Path -LiteralPath $qt -PathType Container)) { throw "Qt kit not found: $qt" }
 if ([string]::IsNullOrWhiteSpace($Version)) {
@@ -104,9 +126,12 @@ function Get-PeImports([string]$Path) {
     return $names
 }
 $skippedCrt = [Collections.Generic.List[string]]::new()
+if (!$StageOnly -and $withInstaller -ne (@(Get-PeImports $exe) -contains 'velopack_libc.dll')) {
+    throw 'The Velopack runtime and BitFly.exe imports disagree. Install to a clean staging directory.'
+}
 
 $isMsvc = $qt -match 'msvc'
-# main.cpp selects Qt Quick's raster renderer before creating the application.
+# Windows 10/11 provide the D3D compiler, and the fallback uses Qt Quick's software renderer.
 $deployOptions = @(
     '--release', '--no-translations', '--no-system-d3d-compiler', '--no-opengl-sw',
     '--skip-plugin-types', 'qmltooling', '--exclude-plugins', 'qsqlmimer,qsqlodbc,qsqlpsql',
@@ -125,7 +150,7 @@ if ($vcpkg) {
     $runtimeDirs.Add($vcpkgBin)
 }
 foreach ($dir in $RuntimeDir) {
-    $resolved = [IO.Path]::GetFullPath($dir)
+    $resolved = [IO.Path]::GetFullPath($dir, $PWD.Path)
     if (!(Test-Path -LiteralPath $resolved -PathType Container)) { throw "Runtime directory not found: $resolved" }
     $runtimeDirs.Add($resolved)
 }
@@ -150,7 +175,7 @@ if ($isMsvc) {
     if ([string]::IsNullOrWhiteSpace($MsvcRedistDir)) {
         throw 'MSVC builds require -MsvcRedistDir pointing to the matching official Microsoft.VC143.CRT redistributable directory.'
     }
-    $msvcRedist = [IO.Path]::GetFullPath($MsvcRedistDir)
+    $msvcRedist = [IO.Path]::GetFullPath($MsvcRedistDir, $PWD.Path)
     if (!(Test-Path -LiteralPath $msvcRedist -PathType Container) -or
         (Split-Path $msvcRedist -Leaf) -ne 'Microsoft.VC143.CRT') {
         throw "Invalid MSVC app-local redistributable directory: $msvcRedist"
@@ -244,32 +269,24 @@ foreach ($skipped in $skippedCrt) {
     }
 }
 
+if ($StageOnly) {
+    Write-Host "Staged and verified $($peFiles.Count) PE files for $Architecture."
+    return
+}
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 $archive = Join-Path $output "BitFly-$Version-windows-$Architecture.zip"
 if (Test-Path -LiteralPath $archive) { Remove-Item -LiteralPath $archive -Force }
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $archive -CompressionLevel Optimal
 
-if ([string]::IsNullOrWhiteSpace($InnoCompiler)) {
-    $candidate = Get-Command 'ISCC.exe' -ErrorAction SilentlyContinue
-    if ($candidate) { $InnoCompiler = $candidate.Source }
-    else {
-        $programFilesX86 = [Environment]::GetFolderPath('ProgramFilesX86')
-        $candidatePath = Join-Path $programFilesX86 'Inno Setup 6\ISCC.exe'
-        if (Test-Path -LiteralPath $candidatePath -PathType Leaf) { $InnoCompiler = $candidatePath }
-    }
+$artifacts = @([IO.Path]::GetFileName($archive))
+if ($withInstaller) {
+    $artifacts += & "$PSScriptRoot/package-velopack.ps1" -Architecture $Architecture -StagePath $stage `
+        -Version $Version -OutputDir $output -VpkArchive $VpkArchive -PreviousReleaseDir $PreviousReleaseDir
 }
-if ($InnoCompiler -and (Test-Path -LiteralPath $InnoCompiler -PathType Leaf)) {
-    $iss = Join-Path $repo 'packaging\BitFly.iss'
-    & $InnoCompiler "/DSourceDir=$stage" "/DOutputDir=$output" "/DAppVersion=$Version" "/DAppArch=$Architecture" $iss
-    if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
-} elseif ($RequireInstaller) {
-    throw 'Inno Setup compiler was not found; install Inno Setup 6 or pass -InnoCompiler.'
-} else {
-    Write-Warning 'Inno Setup compiler was not found; portable ZIP was created and installer generation was skipped.'
-}
-
-$artifacts = @(Get-ChildItem -LiteralPath $output -File | Where-Object { $_.Name -like "BitFly-$Version-windows-$Architecture*" -and $_.Extension -in '.zip', '.exe' })
-if ($artifacts.Count -eq 0) { throw 'No release artifacts were created.' }
-$hashes = $artifacts | ForEach-Object { "$(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256 | Select-Object -ExpandProperty Hash)  $($_.Name)" }
+$hashes = $artifacts | ForEach-Object { "$((Get-FileHash -LiteralPath (Join-Path $output $_)).Hash)  $_" }
 Set-Content -LiteralPath (Join-Path $output "BitFly-$Version-windows-$Architecture-SHA256SUMS.txt") -Value $hashes -Encoding ascii
+if ($withInstaller) {
+    . "$PSScriptRoot/verify-velopack.ps1"
+    Assert-BitFlyRelease -Directory $output -Version $Version -Architecture $Architecture -RequireDelta:([bool]$PreviousReleaseDir)
+}
 Write-Host "Packaged $($peFiles.Count) PE files for $Architecture; artifacts: $($artifacts.Count)"
