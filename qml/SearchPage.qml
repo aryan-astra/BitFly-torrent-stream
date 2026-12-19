@@ -6,12 +6,50 @@ import QtQuick.Layouts
 Item {
     id: root
     required property var controller
-    property bool configuring: controller.searchFeed.length === 0
+    readonly property bool store: controller.updateMode === "store"
+    readonly property bool connected: controller.searchFeed.length > 0
+    readonly property bool showWeb: !store && (!connected || configuring)
+    readonly property string term: query.text.trim()
+    readonly property bool canSearch: !controller.searchBusy && term.length > 0 && term.length <= 300
+    readonly property string webHint: "EXT.to opens in your browser and may display your search publicly."
+    readonly property string status: term.length > 300 ? "Use 300 characters or fewer."
+        : browserFailed && showWeb ? "Couldn’t open your browser. Check your default browser settings."
+        : controller.searchMessage
+    property bool configuring: false
+    property bool browserFailed: false
     signal streamChosen()
+
+    function focusSearch() {
+        if (query.visible) {
+            query.forceActiveFocus()
+            query.selectAll()
+        } else {
+            options.forceActiveFocus()
+        }
+    }
+
+    function toggleOptions() {
+        browserFailed = false
+        configuring = !configuring
+        if (configuring) feed.forceActiveFocus()
+        else focusSearch()
+    }
+
+    Shortcut {
+        sequence: "Ctrl+F"
+        enabled: root.visible
+        onActivated: root.focusSearch()
+    }
+    Keys.onEscapePressed: {
+        if (root.configuring) root.toggleOptions()
+        else if (root.controller.searchBusy) root.controller.cancelSearch()
+        else query.clear()
+    }
 
     component SearchField: TextField {
         id: field
         implicitHeight: 38
+        selectByMouse: true
         font.family: Theme.fontFamily
         font.pixelSize: 14
         color: Theme.ink
@@ -27,118 +65,227 @@ Item {
     }
 
     ColumnLayout {
-        anchors.fill: parent
-        anchors.leftMargin: 30
-        anchors.rightMargin: 30
-        anchors.topMargin: 8
-        anchors.bottomMargin: 20
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: Math.min(root.width - 60, root.connected ? root.width : 740)
+        y: root.connected ? 8 : Math.max(8, (root.height - implicitHeight) * 0.38)
+        height: root.connected ? root.height - 28 : implicitHeight
         spacing: 12
+
+        Rectangle {
+            visible: root.connected || !root.store
+            Layout.fillWidth: true
+            implicitHeight: 58
+            radius: Theme.radiusLarge
+            color: Theme.panel
+            border.color: query.activeFocus ? Theme.accent : Theme.edge
+            border.width: query.activeFocus ? 2 : 1
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 17
+                anchors.rightMargin: 10
+                spacing: 8
+                NavIcon {
+                    name: "search"
+                    color: query.activeFocus ? Theme.accent : Theme.faint
+                }
+                SearchField {
+                    id: query
+                    objectName: "torrentSearchInput"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 95
+                    placeholderText: "Search by title…"
+                    focus: true
+                    font.pixelSize: 16
+                    leftPadding: 3
+                    rightPadding: 3
+                    background: null
+                    Accessible.name: "Torrent search query"
+                    Accessible.description: root.connected ? "Press Enter to search your indexers." : root.webHint
+                    onTextChanged: root.browserFailed = false
+                    onAccepted: {
+                        if (search.enabled) search.click()
+                        else if (webSearch.enabled && !root.connected) webSearch.click()
+                    }
+                }
+                Label {
+                    visible: !query.activeFocus && !query.text.length && parent.width > 560
+                    text: "Ctrl+F"
+                    color: Theme.faint
+                    font.pixelSize: 12
+                    Layout.rightMargin: 8
+                }
+                IconButton {
+                    visible: query.text.length > 0
+                    iconName: "close"
+                    hint: "Clear search"
+                    onClicked: { query.clear(); query.forceActiveFocus() }
+                }
+                QuietButton {
+                    id: webSearch
+                    objectName: "extSearchButton"
+                    visible: root.showWeb && !root.controller.searchBusy
+                    highlighted: !root.connected
+                    text: "Search on EXT"
+                    iconName: "external"
+                    Accessible.description: root.webHint
+                    enabled: visible && root.canSearch
+                    onClicked: {
+                        if (enabled)
+                            root.browserFailed = !Qt.openUrlExternally("https://ext.to/browse/?q=" + encodeURIComponent(root.term))
+                    }
+                }
+                QuietButton {
+                    id: search
+                    objectName: "torrentSearchButton"
+                    visible: root.connected && !root.controller.searchBusy
+                    highlighted: true
+                    text: "Search"
+                    enabled: visible && root.canSearch
+                    onClicked: {
+                        root.browserFailed = false
+                        root.controller.search(root.term)
+                    }
+                }
+                QuietButton {
+                    visible: root.controller.searchBusy
+                    text: "Cancel"
+                    onClicked: root.controller.cancelSearch()
+                }
+            }
+        }
 
         RowLayout {
             Layout.fillWidth: true
+            spacing: 9
             Label {
-                text: root.controller.searchFeed.length ? "Search your indexers" : "Connect an indexer"
-                font.family: Theme.displayFamily
-                font.pixelSize: 23
-                color: Theme.ink
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                text: root.showWeb ? root.webHint
+                      : root.connected ? (root.configuring ? "Your indexers" : root.status || "Search your connected indexers")
+                      : "Connect an indexer to search inside BitFly."
+                color: Theme.secondary
+                font.pixelSize: 13
+                wrapMode: Text.Wrap
             }
-            Item { Layout.fillWidth: true }
+            HelpDot {
+                hint: root.store ? "Use a Jackett or Prowlarr feed to see results here. Ctrl+F focuses search."
+                                 : "Paste a magnet link from the browser in Library. For results inside BitFly, connect your own indexer in Options. Ctrl+F focuses search."
+            }
             QuietButton {
-                text: root.configuring ? "Hide connection" : "Connection settings"
-                onClicked: root.configuring = !root.configuring
+                id: options
+                objectName: "searchOptionsButton"
+                text: root.configuring ? "Hide options" : root.store && !root.connected ? "Connect indexer" : "Options"
+                iconName: root.configuring ? "up" : "settings"
+                Accessible.description: "Configure a Jackett or Prowlarr connection"
+                onClicked: root.toggleOptions()
             }
         }
 
         Rectangle {
             visible: root.configuring
             Layout.fillWidth: true
-            implicitHeight: connectionBody.implicitHeight + 24
-            color: Theme.surface
+            implicitHeight: connectionBody.implicitHeight + 32
+            color: Theme.panel
             radius: Theme.radiusLarge
-            border.color: Theme.line
+            border.color: Theme.edge
             ColumnLayout {
                 id: connectionBody
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.margins: 12
-                spacing: 7
+                anchors.fill: parent
+                anchors.margins: 16
+                spacing: 9
+                Label {
+                    text: "Search inside BitFly"
+                    color: Theme.ink
+                    font.pixelSize: 16
+                    font.weight: Font.DemiBold
+                }
                 Label {
                     Layout.fillWidth: true
-                    text: "Paste your Jackett or Prowlarr Torznab feed here. BitFly searches only the indexers you configured there."
+                    text: "Use a Torznab feed from Jackett or Prowlarr. Remote feeds require HTTPS."
                     color: Theme.secondary
-                    font.pixelSize: 14
+                    font.pixelSize: 13
                     wrapMode: Text.Wrap
                 }
-                Label { text: "Torznab feed URL"; color: Theme.ink; font.pixelSize: 14 }
-                SearchField {
-                    id: feed
-                    objectName: "searchFeedInput"
+                GridLayout {
                     Layout.fillWidth: true
-                    text: root.controller.searchFeed
-                    placeholderText: "http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab"
-                    selectByMouse: true
-                    Accessible.name: "Torznab feed URL"
-                }
-                Label { text: "API key"; color: Theme.ink; font.pixelSize: 14 }
-                RowLayout {
-                    Layout.fillWidth: true
+                    columns: 2
+                    columnSpacing: 14
+                    rowSpacing: 8
+                    Label { text: "Feed URL"; color: Theme.ink; font.pixelSize: 14 }
+                    SearchField {
+                        id: feed
+                        objectName: "searchFeedInput"
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        placeholderText: "Paste your Torznab feed URL"
+                        Accessible.name: "Torznab feed URL"
+                        onVisibleChanged: {
+                            // A pasted feed can include a key. Only restore the saved, sanitized URL.
+                            if (!visible) clear()
+                            else if (root.configuring) text = root.controller.searchFeed
+                        }
+                        onAccepted: key.forceActiveFocus()
+                    }
+                    Label { text: "API key"; color: Theme.ink; font.pixelSize: 14 }
                     SearchField {
                         id: key
                         objectName: "searchKeyInput"
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         echoMode: TextInput.Password
-                        placeholderText: root.controller.searchKeySaved ? "Key saved · leave blank to keep it" : "Paste your indexer's API key"
+                        placeholderText: root.controller.searchKeySaved ? "Leave blank to keep the key for the same server" : "Paste your indexer’s API key"
                         Accessible.name: "Indexer API key"
                         onVisibleChanged: if (!visible) clear()
-                    }
-                    QuietButton {
-                        objectName: "saveSearchConnection"
-                        text: "Save connection"
-                        enabled: feed.text.trim().length > 0 && !root.controller.searchBusy
-                        onClicked: {
-                            root.controller.configureSearch(feed.text.trim(), key.text)
-                            key.clear()
-                        }
+                        onAccepted: if (save.enabled) save.click()
                     }
                 }
                 RowLayout {
-                    LinkButton { text: "Jackett setup"; onClicked: Qt.openUrlExternally("https://github.com/Jackett/Jackett#installation-on-windows") }
-                    LinkButton { text: "Prowlarr setup"; onClicked: Qt.openUrlExternally("https://wiki.servarr.com/prowlarr/installation/windows") }
+                    Layout.fillWidth: true
+                    LinkButton {
+                        visible: !root.store
+                        enabled: visible
+                        text: "Jackett setup"
+                        onClicked: Qt.openUrlExternally("https://github.com/Jackett/Jackett#installation-on-windows")
+                    }
+                    LinkButton {
+                        visible: !root.store
+                        enabled: visible
+                        text: "Prowlarr setup"
+                        onClicked: Qt.openUrlExternally("https://wiki.servarr.com/prowlarr/installation/windows")
+                    }
+                    Item { Layout.fillWidth: true }
+                    QuietButton {
+                        objectName: "forgetSearchConnection"
+                        visible: root.connected
+                        text: "Forget connection"
+                        destructive: true
+                        Accessible.description: "Remove the saved feed, its API key and current search results"
+                        onClicked: {
+                            query.clear()
+                            root.controller.forgetSearch()
+                            root.toggleOptions()
+                        }
+                    }
+                    QuietButton {
+                        id: save
+                        objectName: "saveSearchConnection"
+                        text: "Save connection"
+                        highlighted: true
+                        enabled: feed.text.trim().length > 0 && !root.controller.searchBusy
+                        onClicked: {
+                            const saved = root.controller.configureSearch(feed.text.trim(), key.text)
+                            key.clear()
+                            if (saved) root.toggleOptions()
+                        }
+                    }
                 }
-            }
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            SearchField {
-                id: query
-                objectName: "torrentSearchInput"
-                Layout.fillWidth: true
-                placeholderText: "Search for a title…"
-                selectByMouse: true
-                Accessible.name: "Torrent search query"
-                onAccepted: if (search.enabled) search.clicked()
-            }
-            QuietButton {
-                id: search
-                objectName: "torrentSearchButton"
-                highlighted: true
-                text: "Search"
-                enabled: !root.controller.searchBusy && query.text.trim().length > 0 && root.controller.searchFeed.length > 0
-                onClicked: root.controller.search(query.text.trim())
-            }
-            QuietButton {
-                visible: root.controller.searchBusy
-                text: "Cancel"
-                onClicked: root.controller.cancelSearch()
             }
         }
         Label {
             Layout.fillWidth: true
-            visible: text.length > 0
+            visible: text.length > 0 && (root.configuring || !root.connected)
             textFormat: Text.PlainText
-            text: root.controller.searchBusy ? "Searching your connected indexers…" : root.controller.searchMessage
+            text: root.status
             color: Theme.secondary
             font.pixelSize: 14
             wrapMode: Text.Wrap
@@ -147,11 +294,12 @@ Item {
 
         ListView {
             id: results
+            visible: root.connected
             objectName: "torrentSearchResults"
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            spacing: 8
+            spacing: 6
             model: root.controller.searchResults
             reuseItems: true
             populate: Transition {
@@ -162,11 +310,11 @@ Item {
                 id: result
                 required property int index
                 required property var modelData
-                width: results.width
-                implicitHeight: 84
+                width: results.width - (results.contentHeight > results.height ? 14 : 0)
+                implicitHeight: 80
                 radius: Theme.radius
-                color: Theme.surface
-                border.color: resultHover.hovered ? Theme.accent : Theme.line
+                color: Theme.panel
+                border.color: resultHover.hovered ? Theme.accent : Theme.edge
                 Behavior on border.color { ColorAnimation { duration: Theme.fastMotion } }
                 HoverHandler { id: resultHover }
                 RowLayout {
@@ -191,7 +339,8 @@ Item {
                         Label {
                             Layout.fillWidth: true
                             textFormat: Text.PlainText
-                            text: Theme.humanSize(result.modelData.size) + " · " + (result.modelData.seeders || 0) + " seeders"
+                            text: Theme.humanSize(result.modelData.size, "Size unknown") + " · " + (result.modelData.seeders || 0)
+                                  + (result.modelData.seeders === 1 ? " seeder" : " seeders")
                                   + (result.modelData.provider ? " · " + result.modelData.provider : "")
                             color: Theme.secondary
                             font.pixelSize: 12
@@ -200,20 +349,12 @@ Item {
                     }
                     QuietButton {
                         text: "Add stream"
+                        iconName: "add"
+                        Accessible.name: "Add stream " + result.modelData.title
                         enabled: !root.controller.searchBusy
                         onClicked: { root.controller.openSearchResult(result.index); root.streamChosen() }
                     }
                 }
-            }
-            Label {
-                anchors.centerIn: parent
-                width: Math.min(380, parent.width - 30)
-                visible: results.count === 0 && !root.controller.searchBusy && !root.configuring && !root.controller.searchMessage.length
-                text: root.controller.searchFeed.length ? "Search your connected indexers above. Results appear here." : "Connect an indexer to start searching inside BitFly."
-                color: Theme.secondary
-                font.pixelSize: 14
-                wrapMode: Text.Wrap
-                horizontalAlignment: Text.AlignHCenter
             }
         }
     }
