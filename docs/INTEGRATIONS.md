@@ -1,9 +1,7 @@
 # Search, Cloudflare, and updates
 
-These integrations use Qt's existing network/process APIs. BitFly does not add a
-browser engine, a Python plugin runner, a .NET service, or an embedded VPN stack.
-Controller/QML integration is implemented; validation evidence is tracked in
-`STATUS.md`.
+Search and Cloudflare use Qt's network and process APIs. Direct installations
+use Velopack's native update library. See [validation notes](STATUS.md).
 
 ## Torrent search
 
@@ -70,58 +68,60 @@ Sources: [official client architecture and CLI](https://developers.cloudflare.co
 
 ## Application updates
 
-`UpdateService::check()` checks GitHub's stable `releases/latest` endpoint. The
-controller calls it once on every process startup and for manual checks; there
-is no persisted hourly throttle. Concurrent requests are coalesced. Draft and
-prerelease versions never become installation candidates.
+| Installation | How to update |
+| --- | --- |
+| Direct Velopack install | BitFly checks for a stable release on startup. Download it, then choose **Apply and restart**. |
+| Microsoft Store | Use the Store's update controls. BitFly disables its direct updater for packaged copies. |
+| Portable ZIP | Close BitFly and replace the extracted application folder with the new version. |
 
-The service selects the exact x64 or ARM64 setup filename for a newer stable
-semantic version. Its download URL must identify this repository's release.
-The GitHub API must supply the asset's SHA-256 digest and expected size. Without
-those fields, the app offers the official release page instead of installing.
+Direct builds enable `BITFLY_VELOPACK`. Startup initializes the native SDK
+before Qt processes arguments and disables [automatic application of pending updates](https://docs.velopack.io/integrating/overview).
+The update service recognizes the installed layout and checks its package ID,
+installed version and portable status. A diagnostic data directory disables
+update checks. Reopening BitFly leaves a downloaded update pending.
 
-When a newer compatible release is found, the controller downloads it in the
-background once per version per app run. Failed downloads can be retried with
-the download action. Installation still requires an explicit action. The service
-streams to a `QSaveFile`
-without buffering the installer in RAM, allows only HTTPS redirects to specific
-GitHub asset hosts, caps size at 256 MiB, and checks both size and SHA-256 before
-committing. Progress notifications are limited to ten per second. It rechecks
-the saved installer immediately before launch. One
-cached installer per architecture is retained instead of accumulating versions.
-On later launches, a cached installer matching the release's size and digest is
-reused instead of downloaded again.
-The installer runs visibly with `/CURRENTUSER /NORESTART /DIR=<application folder>`
-so an extracted ZIP updates its current folder instead of leaving a stale portable
-copy next to a separate installation. Clicking Install update closes BitFly and its
-players through normal shutdown, persisting sessions and resume data. Sessions do
-not have to be removed before updating. The installer registers that folder as a
-per-user installation; ZIP users wanting to avoid registration can replace the
-extracted ZIP manually. No unattended overwrite or forced shutdown is performed
-by the service.
+### Checks and downloads
 
-This verifies integrity against the official HTTPS GitHub API. It is **not** an
-independent publisher-signature verification scheme: the application currently
-has no embedded release-signing key or Authenticode publisher identity. A
-compromised release account remains a trust risk. Future silent, unattended
-installation should require a separately managed signing identity and a tested
-rollback/restart path. No new signing trust is implied by local signed Git
-commits or by the checksum file shipped alongside releases.
+On startup and on request, a worker thread checks the project's [GitHub releases](https://github.com/aryan-astra/BitFly-torrent-stream/releases)
+through Velopack's [GitHub source](https://docs.velopack.io/integrating/update-sources).
+The service runs one operation at a time. Before downloading, it requires the
+`BitFly.Desktop` package ID, a newer stable version, the matching `win-x64` or
+`win-arm64` channel, an exact full or delta filename, a positive advertised
+size up to 256 MiB per package and a SHA-256 digest. A delta chain must increase
+in version and reach the target in at most ten steps.
 
-Source: [GitHub release assets API and digest field](https://docs.github.com/en/rest/releases/assets#get-a-release-asset).
+The user starts the download explicitly. The [native updater](https://docs.velopack.io/reference/cpp/UpdateManager)
+can use [deltas](https://docs.velopack.io/packaging/deltas) or download the full
+package. This step can also refresh `Update.exe`.
+
+For full downloads, BitFly checks the package size and SHA-256 against the
+release metadata. When Velopack prepares a delta chain, its native patcher
+can recompress the rebuilt archive, changing the archive's digest. After a
+fresh reconstruction, BitFly checks the pending package's identity and size
+and records its local SHA-256 in memory. A later process can only reuse a
+package matching the published full digest. Otherwise a new download request
+replaces the stale archive with a full package.
+
+Before **Apply and restart**, BitFly checks the package again
+and compares the updater's current SHA-256 digest with the one recorded when
+the package became ready. A change blocks installation. When the checks pass,
+BitFly asks the updater to wait for process exit, quits normally to persist
+sessions, and lets Velopack apply the package and relaunch the application.
+
+These checks depend on the release feed and its package metadata. They detect
+local changes after download. They cannot independently authenticate the
+publisher if the release account or feed is compromised.
 
 ## Validation
 
-`services_tests` exercises stable-version and exact-asset selection, digest and
-URL rejection, feed limits and DTD rejection, result parsing, a real local HTTP
-search, encoded queries, magnet activation, provider-origin redirects, explicit
-cancellation, installer tampering before launch, and the CLI mode allowlist.
-It does not change the host network,
-download or execute a production update, or require a running aggregator.
+`services_tests` covers offline update modes, channel and version checks,
+package filenames, invalid digests and local tampering. With
+`BITFLY_VELOPACK=ON`, it also exercises the native SDK against an isolated
+file feed. These tests leave the installed application and host network
+settings untouched. A real upgrade still needs a separate installation test.
 
-Validated locally on Windows 11 with the pinned Qt 6.8.3 / GCC 13.1.0 kit:
-`services_tests` passed 11 checks with zero failures or skips (837 ms). The final
-serial target build succeeded. Development logs are under `.tools/` and are not
-release artifacts. The installed Cloudflare CLI's read-only help/status commands
-were also verified; connection and mode changes were intentionally not exercised
-on the developer's active network.
+Search tests cover feed limits, DTD rejection, parsing, a local HTTP search,
+encoded queries, magnet activation, redirects and cancellation. Network tests
+cover the CLI mode allowlist. The earlier Windows 11 validation exercised
+read-only Cloudflare help and status commands. Connection changes remain
+untested on that network.
