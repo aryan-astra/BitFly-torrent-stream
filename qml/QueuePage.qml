@@ -120,11 +120,12 @@ Item {
                 NumberAnimation { property: "y"; duration: Theme.fastMotion; easing.type: Easing.OutCubic }
             }
             ScrollBar.vertical: ScrollBar {
+                policy: queue.contentHeight > queue.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
                 background: Item {}
                 contentItem: Rectangle {
                     implicitWidth: 5
                     radius: 3
-                    color: Theme.line
+                    color: Theme.controlEdge
                 }
             }
 

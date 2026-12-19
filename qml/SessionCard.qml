@@ -21,7 +21,8 @@ Rectangle {
     readonly property bool waiting: session.needsSelection === true
     readonly property var selectedFile: mediaFiles.find(file => file.index === session.selected) ?? null
     readonly property string title: session.name || "Resolving torrent…"
-    readonly property string status: session.state || "Resolving"
+    readonly property string status: waiting ? mediaFiles.length + (mediaFiles.length === 1
+        ? " media file" : " media files") : session.state || "Resolving"
     readonly property bool isPaused: status.toLowerCase().includes("pause")
     readonly property real progress: Math.max(0, Math.min(1, Number(session.progress || 0)))
     readonly property color statusColor: session.error || status.toLowerCase().includes("error")
@@ -100,7 +101,7 @@ Rectangle {
                 MediaLabel {
                     Layout.fillWidth: true
                     text: {
-                        if (root.waiting) return root.mediaFiles.length + " media files · No download started"
+                        if (root.waiting) return "Waiting for your selection"
                         const peers = Number(root.session.peers || 0)
                         const rate = Number(root.session.rate || 0)
                         if (!peers && !rate && !root.isPaused && root.progress < 1) return "Waiting for peers"
