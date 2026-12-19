@@ -11,8 +11,10 @@
 #include <QTcpSocket>
 #include <QTimer>
 #include <QUrl>
+#include <QVariant>
 #include <algorithm>
 #include <limits>
+#include <utility>
 
 namespace bitfly {
 namespace {
@@ -22,8 +24,11 @@ constexpr qint64 ReadChunk = 64 * 1024;
 constexpr qint64 DemandWindow = 1024 * 1024;
 constexpr qint64 MaxSocketQueue = 128 * 1024;
 constexpr int PollMs = 25;
+constexpr int RetryDemandMs = 250;
 constexpr int HeaderTimeoutMs = 15000;
 constexpr int BodyStallTimeoutMs = 120000;
+
+enum class Purpose { Preview, Probe, Playback };
 
 QByteArray randomToken() {
     QByteArray bytes(32, Qt::Uninitialized);
@@ -103,13 +108,17 @@ struct HttpServer::Client {
     QString streamId;
     qint64 position = 0;
     qint64 nextDemand = 0;
+    qint64 retryDemandMs = 0;
     qint64 end = -1;
-    qint64 fileSize = 0;
+    quint64 requestOrder = 0;
+    Purpose purpose = Purpose::Playback;
     qint64 lastProgressMs = 0;
     qint64 connectedMs = 0;
     bool headersDone = false;
     bool headOnly = false;
     bool bodyStarted = false;
+    bool waiting = false;
+    bool foreground = false;
 };
 
 class HttpServer::Impl {
@@ -118,6 +127,8 @@ class HttpServer::Impl {
     ByteSource* source;
     QTcpServer server;
     QByteArray token;
+    QByteArray previewToken;
+    quint64 requestOrder = 0;
     QHash<QTcpSocket*, Client*> clients;
     QElapsedTimer clock;
 };
@@ -137,9 +148,11 @@ bool HttpServer::start() {
     if (d->server.isListening())
         return true;
     d->token = randomToken();
+    d->previewToken = randomToken();
     d->clock.start();
     if (!d->server.listen(QHostAddress::LocalHost, 0)) {
         d->token.clear();
+        d->previewToken.clear();
         return false;
     }
     return true;
@@ -148,12 +161,21 @@ bool HttpServer::start() {
 void HttpServer::stop() {
     d->server.close();
     d->token.clear();
+    d->previewToken.clear();
     const auto clients = d->clients.values();
     for (Client* client : clients)
         removeClient(client);
 }
 
 QUrl HttpServer::url(const QString& streamId) const {
+    return makeUrl(streamId, d->token);
+}
+
+QUrl HttpServer::previewUrl(const QString& streamId) const {
+    return makeUrl(streamId, d->previewToken);
+}
+
+QUrl HttpServer::makeUrl(const QString& streamId, const QByteArray& token) const {
     if (!d->server.isListening() || streamId.isEmpty())
         return {};
     const QByteArray encodedId =
@@ -163,7 +185,7 @@ QUrl HttpServer::url(const QString& streamId) const {
     result.setHost(QStringLiteral("127.0.0.1"));
     result.setPort(d->server.serverPort());
     result.setPath(QStringLiteral("/v1/%1/%2")
-                       .arg(QString::fromLatin1(d->token), QString::fromLatin1(encodedId)));
+                       .arg(QString::fromLatin1(token), QString::fromLatin1(encodedId)));
     return result;
 }
 
@@ -177,6 +199,7 @@ void HttpServer::acceptConnections() {
         }
         auto* client = new Client;
         client->socket = socket;
+        socket->setSocketOption(QAbstractSocket::LowDelayOption, 1);
         socket->setReadBufferSize(MaxHeaderBytes + 1);
         client->timer = new QTimer(socket);
         client->timer->setInterval(PollMs);
@@ -290,8 +313,14 @@ void HttpServer::readRequest(Client* client) {
         return;
     }
     const QStringList parts = target.path().split('/', Qt::KeepEmptyParts);
-    if (parts.size() != 4 || parts[0] != QString() || parts[1] != "v1" ||
-        parts[2].toLatin1() != d->token || parts[3].isEmpty()) {
+    if (parts.size() != 4 || parts[0] != QString() || parts[1] != "v1" || parts[3].isEmpty()) {
+        respond(client, 404, "Not Found");
+        return;
+    }
+    const auto token = parts[2].toLatin1();
+    if (token == d->previewToken)
+        client->purpose = Purpose::Preview;
+    else if (token != d->token) {
         respond(client, 404, "Not Found");
         return;
     }
@@ -309,7 +338,6 @@ void HttpServer::readRequest(Client* client) {
         return;
     }
     client->streamId = file->id;
-    client->fileSize = file->size;
     client->position = 0;
     client->end = file->size == 0 ? -1 : file->size - 1;
     client->headOnly = requestParts[0] == "HEAD";
@@ -323,8 +351,9 @@ void HttpServer::readRequest(Client* client) {
     int status = 200;
     QByteArray reason = "OK";
     if (headers.contains("range")) {
+        const auto range = headers.value("range");
         qint64 first = 0, last = 0;
-        if (!parseRange(headers.value("range"), file->size, &first, &last)) {
+        if (!parseRange(range, file->size, &first, &last)) {
             const QByteArray unsatisfied =
                 "Content-Range: bytes */" + QByteArray::number(file->size) + "\r\n";
             respond(client, 416, "Range Not Satisfiable", extra + unsatisfied);
@@ -334,6 +363,12 @@ void HttpServer::readRequest(Client* client) {
         reason = "Partial Content";
         client->position = first;
         client->end = last;
+        // Players often inspect the header or container index over a second
+        // connection. Open-ended seeks stay urgent even close to EOF.
+        if (client->purpose == Purpose::Playback &&
+            (range.startsWith("bytes=-") || (!range.endsWith('-') && last - first < ReadChunk &&
+                                             (first == 0 || last == file->size - 1))))
+            client->purpose = Purpose::Probe;
         extra += "Content-Range: bytes " + QByteArray::number(first) + "-" +
                  QByteArray::number(last) + "/" + QByteArray::number(file->size) + "\r\n";
     }
@@ -348,7 +383,33 @@ void HttpServer::readRequest(Client* client) {
         return;
     }
     client->bodyStarted = true;
+    client->requestOrder = ++d->requestOrder;
     pump(client);
+}
+
+bool HttpServer::hasPriority(const Client* client) const {
+    // Rank only successful, active GETs for this stream. An older connection
+    // can resume as soon as the newest one is closed, without dropping readers.
+    for (const auto* other : std::as_const(d->clients)) {
+        if (!other->bodyStarted || other->position > other->end ||
+            other->streamId != client->streamId)
+            continue;
+        if (other->purpose > client->purpose ||
+            (other->purpose == client->purpose && other->requestOrder > client->requestOrder))
+            return false;
+    }
+    return true;
+}
+
+void HttpServer::notifyDataAvailable(const QString& streamId) {
+    // A pump can synchronously close a revoked stream and remove its socket.
+    QList<QTcpSocket*> waiting;
+    for (const auto* client : std::as_const(d->clients))
+        if (client->waiting && client->streamId == streamId)
+            waiting.append(client->socket);
+    for (auto* socket : waiting)
+        if (auto* client = d->clients.value(socket, nullptr))
+            pump(client);
 }
 
 void HttpServer::pump(Client* client) {
@@ -371,7 +432,8 @@ void HttpServer::pump(Client* client) {
         client->socket->disconnectFromHost();
         return;
     }
-    if (d->clock.elapsed() - client->lastProgressMs > BodyStallTimeoutMs) {
+    const qint64 now = d->clock.elapsed();
+    if (now - client->lastProgressMs > BodyStallTimeoutMs) {
         client->socket->abort();
         return;
     }
@@ -381,27 +443,35 @@ void HttpServer::pump(Client* client) {
         client->output.clear();
         client->outputOffset = 0;
         const qint64 remaining = client->end - client->position + 1;
-        // Refresh halfway through the requested window. Short reads and pending
-        // pieces trigger an immediate retry, even with very small torrent pieces.
-        if (client->position >= client->nextDemand) {
-            const qint64 window = std::min(remaining, DemandWindow);
-            d->source->demand(client->streamId, client->position, window);
-            client->nextDemand = client->position + std::min(window, DemandWindow / 2);
-        }
         const qint64 allowance =
             std::min({ReadChunk, remaining, MaxSocketQueue - client->socket->bytesToWrite()});
         if (allowance <= 0)
             return;
         client->output = d->source->readVerified(client->streamId, client->position, allowance);
-        if (client->output.size() < allowance)
-            client->nextDemand = client->position;
-        if (client->output.isEmpty()) {
-            // Selection changes and removal revoke the stream. Close immediately
-            // instead of holding a player or preview open for the stall timeout.
-            if (!d->source->describe(client->streamId))
-                client->socket->disconnectFromHost();
+        const bool pending = client->output.isEmpty();
+        if (pending && !d->source->describe(client->streamId)) {
+            client->socket->disconnectFromHost();
             return;
         }
+        // Refresh halfway through the window or immediately at a new cache miss.
+        // A wakeup for an unrelated piece must not repeat the same scheduling work.
+        if (pending || client->position >= client->nextDemand) {
+            const bool foreground = hasPriority(client);
+            if (!client->waiting || foreground != client->foreground ||
+                now >= client->retryDemandMs) {
+                const qint64 window = std::min(remaining, DemandWindow);
+                if (foreground)
+                    d->source->demand(client->streamId, client->position, window);
+                else if (pending)
+                    d->source->demandBackground(client->streamId, client->position, allowance);
+                client->nextDemand = client->position + std::min(window, DemandWindow / 2);
+                client->retryDemandMs = now + RetryDemandMs;
+                client->foreground = foreground;
+            }
+        }
+        client->waiting = pending;
+        if (pending)
+            return;
         if (client->output.size() > allowance)
             client->output.truncate(qsizetype(allowance));
         client->position += client->output.size();

@@ -15,6 +15,8 @@ class MockByteSource final : public ByteSource {
     QByteArray data = "0123456789abcdefghijklmnopqrstuvwxyz";
     int emptyReads = 0;
     int demandCalls = 0;
+    QList<qint64> foregroundOffsets, backgroundOffsets;
+    qint64 largestBackgroundRequest = 0;
     bool alwaysPending = false;
     bool removed = false;
     bool pendingAfterFirstChunk = false;
@@ -29,8 +31,14 @@ class MockByteSource final : public ByteSource {
                           "video/mp4"};
     }
 
-    void demand(const QString&, qint64, qint64) override {
+    void demand(const QString&, qint64 offset, qint64) override {
         ++demandCalls;
+        foregroundOffsets.append(offset);
+    }
+
+    void demandBackground(const QString&, qint64 offset, qint64 length) override {
+        backgroundOffsets.append(offset);
+        largestBackgroundRequest = std::max(largestBackgroundRequest, length);
     }
 
     QByteArray readVerified(const QString& id, qint64 offset, qint64 maxBytes) override {
@@ -71,6 +79,16 @@ class HttpTests final : public QObject {
         return exchange(url, "GET " + url.path(QUrl::FullyEncoded).toUtf8() +
                                  " HTTP/1.1\r\nHost: localhost\r\n" + extra +
                                  "Connection: close\r\n\r\n");
+    }
+
+    static bool startRange(QTcpSocket& socket, const QUrl& url, const QByteArray& range) {
+        socket.connectToHost(url.host(), quint16(url.port()));
+        if (!socket.waitForConnected(2000))
+            return false;
+        const QByteArray request = "GET " + url.path(QUrl::FullyEncoded).toUtf8() +
+                                   " HTTP/1.1\r\nHost: localhost\r\nRange: bytes=" + range +
+                                   "\r\n\r\n";
+        return socket.write(request) == request.size();
     }
 
     static QByteArray body(const QByteArray& response) {
@@ -175,7 +193,94 @@ class HttpTests final : public QObject {
         const QByteArray response = get(server.url("session/0"));
         QVERIFY(response.startsWith("HTTP/1.1 200 OK\r\n"));
         QCOMPARE(body(response), source.data);
-        QVERIFY(source.demandCalls >= 4);
+        QVERIFY(source.reads.value("session/0") >= 4);
+        QVERIFY(source.demandCalls > 0);
+    }
+
+    void wakesOnlyWaitingReadersOfTheVerifiedStream() {
+        MockByteSource source;
+        source.alwaysPending = true;
+        HttpServer server(&source);
+        QVERIFY(server.start());
+        QTcpSocket socket;
+        QVERIFY(startRange(socket, server.url("session/0"), "4-8"));
+        QTRY_VERIFY_WITH_TIMEOUT(source.demandCalls > 0, 1500);
+        const int demands = source.demandCalls;
+        for (int i = 0; i < 16; ++i)
+            server.notifyDataAvailable("session/0");
+        QVERIFY(source.demandCalls <= demands + 1);
+        const int reads = source.reads.value("session/0");
+        source.alwaysPending = false;
+        server.notifyDataAvailable("session/1");
+        QCOMPARE(source.reads.value("session/0"), reads);
+        server.notifyDataAvailable("session/0");
+        QCOMPARE(source.reads.value("session/0"), reads + 1);
+        server.notifyDataAvailable("session/0");
+        QCOMPARE(source.reads.value("session/0"), reads + 1);
+        QTRY_COMPARE_WITH_TIMEOUT(socket.state(), QAbstractSocket::UnconnectedState, 1500);
+        QCOMPARE(body(socket.readAll()), QByteArray("45678"));
+    }
+
+    void keepsNewestSeekAheadOfOldReadsProbesAndPreviews() {
+        MockByteSource source;
+        source.alwaysPending = true;
+        source.data = QByteArray(256 * 1024, 'a');
+        source.data[65536] = 'c';
+        source.data[131072] = 'b';
+        source.data.back() = 'z';
+        HttpServer server(&source);
+        QVERIFY(server.start());
+        const QUrl url = server.url("session/0");
+        const QUrl previewUrl = server.previewUrl("session/0");
+        QVERIFY(previewUrl != url);
+        QTcpSocket old, seek, probe, preview;
+        QVERIFY(startRange(old, url, "0-"));
+        QTRY_VERIFY_WITH_TIMEOUT(source.foregroundOffsets.contains(0), 1500);
+        QVERIFY(startRange(seek, url, "131072-"));
+        QTRY_VERIFY_WITH_TIMEOUT(source.foregroundOffsets.contains(131072), 1500);
+        source.foregroundOffsets.clear();
+        QVERIFY(startRange(probe, url, "-16"));
+        QVERIFY(startRange(preview, previewUrl, "65536-"));
+
+        QTRY_VERIFY_WITH_TIMEOUT(source.backgroundOffsets.contains(0) &&
+                                     source.backgroundOffsets.contains(source.data.size() - 16) &&
+                                     source.backgroundOffsets.contains(65536),
+                                 1500);
+        QVERIFY(source.largestBackgroundRequest <= 64 * 1024);
+        QTRY_VERIFY_WITH_TIMEOUT(source.foregroundOffsets.contains(131072), 1500);
+        for (const auto offset : source.foregroundOffsets)
+            QCOMPARE(offset, 131072);
+
+        source.alwaysPending = false;
+        server.notifyDataAvailable("session/0");
+        for (const auto* socket : {&old, &seek, &probe, &preview}) {
+            QTRY_COMPARE_WITH_TIMEOUT(socket->state(), QAbstractSocket::UnconnectedState, 3000);
+        }
+        QCOMPARE(body(old.readAll()), source.data);
+        QCOMPARE(body(seek.readAll()), source.data.mid(131072));
+        QCOMPARE(body(probe.readAll()), source.data.right(16));
+        QCOMPARE(body(preview.readAll()), source.data.mid(65536));
+    }
+
+    void restoresOlderReaderWhenASeekIsCancelled() {
+        MockByteSource source;
+        source.alwaysPending = true;
+        HttpServer server(&source);
+        QVERIFY(server.start());
+        const QUrl url = server.url("session/0");
+        QTcpSocket old, seek;
+        QVERIFY(startRange(old, url, "4-8"));
+        QTRY_VERIFY_WITH_TIMEOUT(source.foregroundOffsets.contains(4), 1500);
+        QVERIFY(startRange(seek, url, "13-"));
+        QTRY_VERIFY_WITH_TIMEOUT(
+            source.foregroundOffsets.contains(13) && source.backgroundOffsets.contains(4), 1500);
+        source.foregroundOffsets.clear();
+        seek.abort();
+        QTRY_VERIFY_WITH_TIMEOUT(source.foregroundOffsets.contains(4), 1500);
+        source.alwaysPending = false;
+        server.notifyDataAvailable("session/0");
+        QTRY_COMPARE_WITH_TIMEOUT(old.state(), QAbstractSocket::UnconnectedState, 1500);
+        QCOMPARE(body(old.readAll()), QByteArray("45678"));
     }
 
     void servesConcurrentClients() {

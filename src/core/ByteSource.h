@@ -17,6 +17,10 @@ class ByteSource {
     virtual ~ByteSource() = default;
     virtual std::optional<StreamFile> describe(const QString& id) const = 0;
     virtual void demand(const QString& id, qint64 offset, qint64 length) = 0;
+    // Service another reader without moving the current playback window.
+    virtual void demandBackground(const QString& id, qint64 offset, qint64 length) {
+        demand(id, offset, length);
+    }
     // Empty means pending. Never return bytes from unverified torrent pieces.
     virtual QByteArray readVerified(const QString& id, qint64 offset, qint64 maxBytes) = 0;
 };
