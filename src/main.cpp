@@ -81,7 +81,10 @@ int runInterface(QGuiApplication& application, const QStringList& args, const QS
     engine.rootContext()->setContextProperty("reducedEffects", !renderer.accelerated);
     engine.rootContext()->setContextProperty("themeChime", &themeChime);
     // Install graphics checks before Qt can expose the first frame.
-    engine.setInitialProperties({{"visible", false}});
+    QVariantMap initial{{"visible", false}};
+    if (args.contains("--library"))
+        initial.insert("page", QStringLiteral("Library"));
+    engine.setInitialProperties(initial);
     engine.loadFromModule("BitFly", "Main");
     auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
     if (!window)

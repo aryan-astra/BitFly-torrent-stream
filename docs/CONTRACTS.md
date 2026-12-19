@@ -93,7 +93,8 @@ The QML context also supplies `reducedEffects`, `themeChime` and the
 `preferencesLocation` URL for `ui.ini` beside the profile database.
 `--diagnostic-data-dir` isolates the profile and disables startup update and
 Cloudflare checks. Standalone probe, screenshot and timed runs use temporary
-profiles when no explicit directory is given.
+profiles when no explicit directory is given. BitFly opens on Home by default.
+Use `--library` to start directly in Library.
 
 ## Artwork
 
