@@ -37,26 +37,30 @@ Sources: [Jackett API](https://github.com/Jackett/Jackett/wiki/Jackett-API),
 
 ## Online posters
 
-Online posters are off by default. **Library → Find posters** turns on the
-same setting as **Settings → General → Online posters**. BitFly checks
-eligible saved streams and remembers your choice for future streams.
-The Library shows progress and results. Use **Retry posters** to check
-missing covers again. Custom covers and selected frames take priority.
+The development build automatically looks for missing posters when it loads
+saved videos at startup and as new videos appear. It can send a title before
+playback starts. There is no opt-in prompt or off switch. Switching the Library
+to names or frames changes only the display. Version 1.0.4 predates this service.
 
-BitFly sends the cleaned title as the only query parameter,
-`q`, to [FreeAPI.pro](https://freeapi.pro/movies). It filters out
-recognized paths, magnets and identifiers. A title can still reveal what
-you watch. Matching images load separately from Amazon.
+`PosterService` sends a cleaned title to [FreeAPI.pro](https://freeapi.pro/movies)
+over HTTPS at `/api/msearch`. The only query parameter is `q`. For example,
+`Night.Train.2023.1080p.mkv` becomes `Night Train`. The parser rejects recognized
+paths, magnets and identifiers. A title can still contain private information.
+See the [privacy notice](../website/privacy.html).
 
 BitFly checks the normalized title, year when known and series hints locally.
 It accepts only HTTPS JPEGs under `m.media-amazon.com/images/M/`, ignores
 playback links and rejects redirects. Requests time out after 15 seconds.
 BitFly can retry a temporary failure once, waiting a minute if rate limited.
 Metadata is limited to 256 KiB and images to 8 MiB. A worker scales portrait
-images to fit 720 × 1080. Turn off **Online posters** in General to cancel
-pending lookups and stop future requests. Cached posters remain available offline.
+images to fit 720 × 1080. Cached posters remain available offline. Removing a
+library entry cancels its pending work and deletes its cached artwork.
 
 ## Cloudflare client
+
+The integration is off by default. Enable **Settings → Network → Cloudflare One
+Client** to check status and use the controls. Turning it off leaves any
+existing device connection alone.
 
 `NetworkAssistant` bridges an independently installed official Windows client.
 It locates `warp-cli.exe` in the standard Cloudflare Program Files directory,

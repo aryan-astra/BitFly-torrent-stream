@@ -98,8 +98,9 @@ $display = if ($env:BITFLY_STORE_DISPLAY_NAME) { $env:BITFLY_STORE_DISPLAY_NAME 
       Complete the IARC age rating questionnaire for the actual product.
 - [ ] Publish and verify a public HTTPS [privacy policy](../website/privacy.html)
       before entering its URL in Partner Center. Cover peer IP visibility,
-      uploads, trackers and discovery, optional search providers, player and
-      network integrations, local data protection, retention and deletion.
+      uploads, trackers and discovery, automatic title searches at startup
+      and when adding videos, poster downloads, optional search providers, player
+      and network integrations, local data protection, retention and deletion.
       Review consent and withdrawal controls, including first launch.
 - [ ] Review [Store policies](https://learn.microsoft.com/windows/apps/publish/store-policies)
       on external dependencies (10.2.4), privacy (10.5), content rights,
@@ -131,7 +132,10 @@ $display = if ($env:BITFLY_STORE_DISPLAY_NAME) { $env:BITFLY_STORE_DISPLAY_NAME 
 >
 > Open a magnet link or a torrent file, choose the media you want and start
 > watching while it downloads. Organize saved streams, manage your queue and
-> set storage and bandwidth limits. BitFly includes no media catalog.
+> choose your download folder and bandwidth limits. BitFly includes no media catalog.
+>
+> BitFly automatically sends cleaned video titles to FreeAPI.pro to find missing
+> posters at startup and as you add videos. Matching images come from Amazon.
 >
 > Use content you have permission to share. BitTorrent can upload pieces and
 > expose your IP address to other peers. Playback depends on peer availability,
@@ -147,8 +151,9 @@ file name. Verify the link from a clean machine immediately before submission.
 > media on loopback and launch a separately installed player. It runs as the
 > current user. Updates come through Microsoft Store.
 >
-> No account or search service is required. Install VLC 3.x, open BitFly,
+> No account or search setup is required. Install VLC 3.x, open BitFly,
 > choose Open .torrent and select the supplied sample. Select the video and
 > press Play. After buffering, verify playback in VLC, seek forward and stop
-> the session. Optional search uses a user-configured Torznab provider.
-> Optional network controls use a separately installed Cloudflare client.
+> the session. Optional torrent search uses a user-configured Torznab provider.
+> Poster searches run automatically even when Library displays names or frames.
+> The Cloudflare controls are off by default and require a separate client.

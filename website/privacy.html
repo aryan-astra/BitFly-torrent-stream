@@ -22,27 +22,35 @@
   <main>
     <h1>Privacy policy</h1>
     <p class="details">BitFly for Windows · Updated <time datetime="2026-12-20">December 20, 2026</time></p>
-    <p>BitFly works without a BitFly account. Your library stays on your PC. The app has no built-in usage analytics.</p>
+    <p>BitFly stores its library database on your PC. The app works without an account and has no built-in usage analytics. Some features send information to other services.</p>
+    <p>This notice describes the development build. The <a href="#release">1.0.4 release</a> handles posters, Cloudflare and updates differently.</p>
+
+    <h2>Automatic poster searches</h2>
+    <p><strong>BitFly can send video titles to FreeAPI.pro as soon as you open the app.</strong> It looks for missing posters for saved videos at startup and for new videos as you add them. This can happen before you press Play.</p>
+    <p>BitFly removes common release tags and sends the cleaned title over HTTPS. The title may still identify what you watch or contain personal details from a file name. For a match, BitFly requests the image from Amazon’s image service and saves it locally.</p>
+    <p>There is no switch to turn off these searches. Choosing names or video frames changes what Library displays. Automatic searches still run in either view.</p>
 
     <h2>What peers can see</h2>
     <p><strong>BitTorrent activity can reveal your IP address and which torrents you use.</strong> BitFly can start peer discovery and resume transfers when it opens. Trackers, other peers and discovery services can receive your IP address, port and torrent identifiers. BitFly can upload pieces while downloading and when you choose to seed.</p>
     <p>In Settings you can change network and local peer discovery, port mapping and upload limits. An upload limit of zero means unlimited. Stop a session to stop sharing that torrent, or quit BitFly to stop its network activity.</p>
 
-    <h2>What stays on your PC</h2>
+    <h2>What BitFly saves on your PC</h2>
     <p>BitFly keeps settings, file paths, links, torrent metadata, queue, artwork and playback progress in your Windows user profile and download folders. These records let you resume sessions. BitFly uses Windows account protection for saved search API keys. The library database and media files are not separately encrypted by BitFly.</p>
     <p>Review saved items in Library. <strong>Delete files only</strong> keeps the link and artwork. <strong>Delete stream and files</strong> also removes the saved entry and its artwork. Data can remain until you delete it. Check custom download folders separately after uninstalling.</p>
-    <p>Your chosen player receives a temporary local stream URL. BitFly can read playback progress from VLC and use VLC to create preview images. Players may keep their own history.</p>
+    <p>Your chosen player receives a temporary local stream URL. Choose a player you trust. This selection applies only to BitFly and leaves your Windows file associations unchanged. BitFly can read playback progress from VLC and use VLC to create preview images. Players may keep their own history.</p>
 
     <h2>Online services</h2>
     <p>When you search a configured Jackett or Prowlarr feed, the server receives your query and any API key. It may contact its indexers. Selecting a result can fetch torrent metadata. Remote feeds require HTTPS.</p>
     <p>Use <strong>Search → Options → Forget connection</strong> to remove the saved feed address, saved key and current results. This leaves keys set outside BitFly unchanged.</p>
     <p>Outside the Microsoft Store edition, <strong>Search on EXT</strong> sends your query to EXT.to through your browser. Your query may appear publicly on that site and in your browser history.</p>
-    <p><strong>Online posters</strong> are off by default. Choosing <strong>Find posters</strong> in Library enables lookups for eligible saved and future streams. BitFly sends cleaned titles to FreeAPI.pro over HTTPS and requests matching images from Amazon’s image service. Titles can reveal what you watch. <strong>Retry posters</strong> can send titles again. Turn off <strong>Settings → General → Online posters</strong> to cancel pending lookups and stop future ones. Saved posters stay available offline.</p>
-    <p>BitFly checks the status of a separately installed <strong>Cloudflare client</strong>. If you connect it, the selected mode can route device traffic or DNS requests through Cloudflare.</p>
+    <p>The <strong>Cloudflare</strong> integration is off by default. Enabling it in Network settings lets BitFly check the status of a separately installed client and show its controls. Connecting that client can route device traffic or DNS requests through Cloudflare. Turning off the integration in BitFly leaves the client’s connection unchanged.</p>
     <p>Online services can see your IP address. Each provider controls its logs and retention. Removing a stream from BitFly cannot erase records held by others.</p>
 
     <h2>Updates and this website</h2>
     <p>Microsoft Store handles updates for the Store edition. Direct installer builds check GitHub for updates at startup and on request. Portable copies use manual updates. <a href="https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection">GitHub Pages logs visitor IP addresses</a> for site security.</p>
+
+    <h2 id="release">Using BitFly 1.0.4?</h2>
+    <p>Version 1.0.4 has no online poster search. It can check the local Cloudflare client’s status at startup and automatically download an available update from GitHub, including when running from the portable ZIP. Installation requires your approval.</p>
 
     <h2>Privacy questions</h2>
     <p>Contact the <a href="https://github.com/aryan-astra/BitFly-torrent-stream/issues">BitFly maintainers on GitHub</a>. Issues are public. Keep personal details, private links, screenshots of your library and API keys out of reports.</p>
