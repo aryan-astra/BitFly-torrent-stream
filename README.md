@@ -35,25 +35,25 @@ Get-Content .\BitFly-1.0.4-windows-x64-SHA256SUMS.txt
 
 </details>
 
-## Get going in a minute
+## Try the new interface
 
-1. Paste a magnet link or choose **Open .torrent**.
+The downloads above are the published 1.0.4 release. These instructions describe the local development build. Windows users moving to the first Velopack release will need a [one-time installer migration](docs/RELEASE.md).
+
+1. Press **Ctrl+L** or select **+** in Library. Paste a magnet link to add it automatically, or select the folder icon for a local torrent file.
 2. Select the video file you want to watch.
 3. Press **Play**. BitFly opens your media player when the first pieces are ready, then downloads ahead as it plays.
 
 BitFly supports **v1, v2 and hybrid torrents**. Playback depends on the swarm: healthy peers help; a quiet or unavailable swarm can leave you waiting.
 
-## A little home for what you watch
+## Library and playback
 
-![BitFly's cloud-themed library with covers, saved streams and sidebar controls.](docs/screenshots/v1.0.3/library.png)
-
-*Sample library entries shown in the app.*
+Choose Library, Queue, Search or Settings from the top bar with **Ctrl+1** through **Ctrl+4**. The sun or moon button changes the theme. Under **Settings → General**, you can mute the sound and reduce motion.
 
 - **Active sessions.** File selection, progress, buffer state and player controls in one place.
 - **Saved streams.** Press **Ctrl+F** to find a title or filename. Filter by **On device** or **Links only**, then sort by date, title or size. Press **Ctrl+L** to paste a new magnet.
 - **Resume in VLC.** BitFly remembers the selected video's position locally and resumes it automatically on the next launch, even when the stream URL changes. Keep BitFly open during playback; mpv and MPC-HC/BE position tracking is not supported yet.
-- **Cover or frame.** Open the **Cover** or **Frame** menu on a card. Choose a local image, use the generated cover or capture a frame with VLC during an active session. Once saved, both images are available offline.
-- **Free up space.** Stop an active session to keep its link. On a saved stream with downloaded media, choose **×** and **Delete files only** to keep the link and artwork. **Delete stream and files** removes the library entry too.
+- **Artwork.** Use the image button for a local cover or video frame. Enable **Settings → General → Online posters** for automatic movie and series matching. BitFly sends a cleaned title to [FreeAPI.pro](https://freeapi.pro/movies) and loads matching posters from Amazon. It keeps a local copy up to 720 × 1080. Custom covers and selected frames take priority.
+- **Free up space.** Stop an active session to keep its link. On a saved stream with downloaded media, choose the trash icon and **Delete files only** to keep the link and artwork. **Delete stream and files** removes the library entry too.
 - **Queue.** Add and reorder streams, then pick up where you left off after a restart.
 
 ## Make it yours
@@ -63,9 +63,11 @@ BitFly supports **v1, v2 and hybrid torrents**. Playback depends on the swarm: h
 | **Player** | Choose VLC, mpv, or MPC-HC/BE. Playback stays in that external app. |
 | **Storage** | Choose a download folder and cache quota. A folder change applies to new sessions. |
 | **Connections** | Set download and upload limits, peer slots, discovery and read-ahead. |
-| **Search** | Connect your own Jackett or Prowlarr Torznab feed. BitFly does not provide a torrent catalog. |
+| **Diagnostics** | Open Advanced to see network and session details. |
 | **Cloudflare** | Control a separately installed compatible client. Nothing is bundled or connected automatically. |
-| **Updates** | Check at startup and download verified updates in the background. You choose when to install. |
+| **Updates** | A Velopack installation checks at startup. Choose when to download and restart. The Store manages [Store builds](docs/STORE.md). Replace portable copies manually. |
+
+[Search](docs/SEARCH.md) can show results from your Jackett or Prowlarr feed. Direct builds also offer an explicit **Search on EXT** browser action. EXT may show your query publicly.
 
 <details>
 <summary>Can BitFly delete played pieces to save disk space?</summary>
@@ -107,6 +109,6 @@ The [build guide](docs/BUILD.md) covers dependency setup and other toolchains.
 
 The stable x64 and ARM64 release passed hosted build, test and package checks. Local streaming tests have shown intermittent range timeouts; Windows 10, ARM64 playback and a real installer upgrade still need hardware validation. See [validation notes](docs/STATUS.md).
 
-No BitFly account, ads or telemetry. Your library stays on your PC. Torrent peers, trackers, configured search services and GitHub update checks still make their normal network connections.
+No BitFly account, ads or telemetry. See the [privacy notice](website/privacy.html) for local storage and connections to peers, trackers, search, poster and update services.
 
-Made by [Aryan Shukla](https://github.com/aryan-astra), with C++ and a little cloud cover. [MIT licensed](LICENSE); dependency licenses and redistribution notes are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Made by [Aryan Shukla](https://github.com/aryan-astra), with C++ and Qt Quick. [MIT licensed](LICENSE); dependency licenses and redistribution notes are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
