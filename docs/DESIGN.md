@@ -27,7 +27,9 @@ or keyboard focus and closes with Escape.
 - Ctrl+F finds saved titles or files. Filter by availability and sort by
   recency, title or size. **On device** indicates local data. **Link only**
   offers a fresh download. Clearing downloaded data keeps the saved entry.
-- The saved shelf uses a virtualized grid of rounded 2:3 images. Missing art
+- The saved shelf opens as a fan. Scroll, drag, use the arrow keys or select a
+  neighboring card to move through it. The fan reuses up to seven cards.
+  The grid button switches to a virtualized shelf of 2:3 images. Missing art
   shows a film icon. The artwork menu offers local images, video frames and
   cached posters when available. [Online posters](INTEGRATIONS.md#online-posters)
   require opt-in. BitFly no longer generates replacement covers.
@@ -47,10 +49,14 @@ Torznab indexer and, outside the Store edition, a separate browser search.
 
 ## Theme and motion
 
-The pointer shifts soft lights over a gradient. The software renderer uses a
-simpler light layer and opaque panels. Both paths share the same controls.
+The pointer shifts the sun, moon and distant ridges. Qt Shader Tools compiles
+the sky and glass shaders when the app is built. The GPU draws the sky into
+one texture capped at 1280 × 800. The navigation bar and magnet field sample
+it with curved edges, highlights and refraction. Both controls bend only
+their backdrop so text remains sharp. The software path keeps a simpler
+gradient, a moving sun or moon and opaque controls.
 Changing theme starts a reveal from the switch and can play a synthesized
-chime. The theme and sound choice persist in the profile’s `ui.ini`.
+chime. Theme, shelf layout and sound preferences persist in the profile’s `ui.ini`.
 **Reduce motion** disables pointer tracking and skips the animated reveal.
 Sound has its own switch.
 

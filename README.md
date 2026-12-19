@@ -50,7 +50,7 @@ BitFly supports **v1, v2 and hybrid torrents**. Playback depends on the swarm: h
 Choose Library, Queue, Search or Settings from the top bar with **Ctrl+1** through **Ctrl+4**. The sun or moon button changes the theme. Under **Settings → General**, you can mute the sound and reduce motion.
 
 - **Active sessions.** File selection, progress, buffer state and player controls in one place.
-- **Saved streams.** Press **Ctrl+F** to find a title or filename. Filter by **On device** or **Links only**, then sort by date, title or size. Press **Ctrl+L** to paste a new magnet.
+- **Saved streams.** Scroll through the cards, drag, or use the arrow keys. The grid button switches to a full shelf. Press **Ctrl+F** to find a title or filename. Filter by **On device** or **Links only**, then sort by date, title or size. Press **Ctrl+L** to paste a new magnet.
 - **Resume in VLC.** BitFly remembers the selected video's position locally and resumes it automatically on the next launch, even when the stream URL changes. Keep BitFly open during playback; mpv and MPC-HC/BE position tracking is not supported yet.
 - **Artwork.** Use the image button for a local cover or video frame. Enable **Settings → General → Online posters** for automatic movie and series matching. BitFly sends a cleaned title to [FreeAPI.pro](https://freeapi.pro/movies) and loads matching posters from Amazon. It keeps a local copy up to 720 × 1080. Custom covers and selected frames take priority.
 - **Free up space.** Stop an active session to keep its link. On a saved stream with downloaded media, choose the trash icon and **Delete files only** to keep the link and artwork. **Delete stream and files** removes the library entry too.
