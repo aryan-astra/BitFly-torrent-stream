@@ -9,6 +9,8 @@ Item {
     required property bool tracking
     required property real beamY
     readonly property var texture: sky.item
+    readonly property color streamColor: Theme.dark ? "#ffffff" : "#0758e8"
+    readonly property color beamCenter: Theme.dark ? "#ffffff" : "#3891ff"
     readonly property bool animating: featured && visible && Window.active && !Theme.reducedMotion
     property real strength: featured ? 1 : 0
     property real influence: tracking ? 1 : 0
@@ -28,7 +30,7 @@ Item {
         active: field.strength > 0 && (field.lightMode || (!!sky.item && (sky.item as ShaderEffect).status === ShaderEffect.Error))
         sourceComponent: Canvas {
             id: stream
-            readonly property color ink: Theme.ink
+            readonly property color ink: Theme.dark ? Theme.ink : field.streamColor
             readonly property real bend: (field.vertical - .5) * 30 * field.influence
             readonly property real axis: field.beamY
             onInkChanged: requestPaint()
@@ -46,6 +48,8 @@ Item {
                 const mid = width / 2
                 const rows = Math.min(30, Math.max(12, Math.floor(height / 36)))
                 const step = Math.max(14, mid / 60)
+                const digitAlpha = Theme.dark ? .41 : .73
+                const strandAlpha = Theme.dark ? .06 : .25
                 c.clearRect(0, 0, width, height)
                 c.font = "10px Consolas"
                 c.strokeStyle = ink
@@ -68,29 +72,31 @@ Item {
                         const fade = Math.min(1, (pitch - 8) / 4, (y - 60) / 55, (height - 25 - y) / 75)
                         if (fade <= 0) continue
                         const n = Math.sin(97 * i + 42 * lane)
-                        c.globalAlpha = fade * edge * (.41 + .15 * n) * (.61 + .39 * seed)
+                        c.globalAlpha = fade * edge * (digitAlpha + .15 * n) * (.61 + .39 * seed)
                         c.fillText(n < 0 ? "0" : "1", mid - x - 3, y + 3)
                     }
-                    c.globalAlpha = (.06 + .18 * seed) * edge
+                    c.globalAlpha = (strandAlpha + .18 * seed) * edge
                     c.stroke()
                 }
-                // A single gradient spans the beam. Its core stays white in
-                // both themes, with a neutral shadow on the light canvas.
+                // The glow and the brighter center follow the same level beam.
                 const radius = Math.max(3, Math.min(5, height / 175))
                 const glow = c.createLinearGradient(0, axis - 72, 0, axis + 72)
-                const halo = Theme.dark ? "#ffffff" : "#000000"
                 for (const edge of [-1, 1]) {
                     for (const d of [0, 1, 2, 4, 7, 12, 20, 33, 48, 66]) {
                         const opacity = (.48 * Math.exp(-d * .42) + .21 * Math.exp(-d * .069))
                                       * (Theme.dark ? 1 : .72)
-                        glow.addColorStop(.5 + edge * (radius + d) / 144, Qt.alpha(halo, opacity))
+                        glow.addColorStop(.5 + edge * (radius + d) / 144, Qt.alpha(field.streamColor, opacity))
                     }
                     glow.addColorStop(.5 + edge * .5, "transparent")
                 }
                 c.globalAlpha = 1
                 c.fillStyle = glow
                 c.fillRect(mid, axis - 72, mid, 144)
-                c.fillStyle = "#ffffff"
+                const core = c.createLinearGradient(0, axis - radius, 0, axis + radius)
+                core.addColorStop(0, field.streamColor)
+                core.addColorStop(.5, field.beamCenter)
+                core.addColorStop(1, field.streamColor)
+                c.fillStyle = core
                 c.fillRect(mid, axis - radius, mid, 2 * radius)
             }
         }
@@ -102,6 +108,8 @@ Item {
         sourceComponent: ShaderEffect {
             id: signalField
             property color baseColor: Theme.window
+            property color signalColor: field.streamColor
+            property color coreColor: field.beamCenter
             property point extent: Qt.point(width, height)
             property point gaze: Qt.point(field.horizontal, field.vertical)
             property real emphasis: field.strength

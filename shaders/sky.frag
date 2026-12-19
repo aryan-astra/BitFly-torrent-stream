@@ -5,6 +5,8 @@ layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
     vec4 baseColor;
+    vec4 signalColor;
+    vec4 coreColor;
     vec2 extent;
     vec2 gaze;
     float emphasis;
@@ -59,21 +61,23 @@ float inputField(float x, float y, float s, float t) {
         face = digit(vec2(dx,y-lineY),step(.5,n));
     }
     float packet = (.19+.63*n)*(.58+.42*intensity);
+    // Lift the faint end of the blue range before glyph antialiasing.
+    packet = mix(.45+.62*packet,packet,night);
     // The digits dissipate into the fine lines, leaving space around the mark.
     float line = 1.-smoothstep(.0,1.,abs(distance));
-    float stroke = (.12+.28*intensity)*line*(1.-smoothstep(3.,12.,pitch));
+    float stroke = (.12+.28*intensity+.19*(1.-night))*line*(1.-smoothstep(3.,12.,pitch));
     return visible*(face*show*packet+stroke);
 }
 
-// The outgoing signal has a level, constant-width white core. A contrast
-// edge keeps the same white light visible on the near-white canvas.
+// The core brightens toward the axis without changing the beam width.
 vec3 beam(float y, float focus) {
     float radius = clamp(extent.y / 175., 3., 5.);
     float d = abs(y)-radius;
     float glow = max(0.,d);
     float rim = .48*exp(-glow*.42)+.21*exp(-glow*.069);
-    vec3 halo = mix(baseColor.rgb, vec3(night), rim*(.72+.28*night+.18*focus));
-    return mix(halo,vec3(1.),1.-smoothstep(-.65,.65,d));
+    vec3 halo = mix(baseColor.rgb,signalColor.rgb,rim*(.72+.28*night+.18*focus));
+    vec3 core = mix(signalColor.rgb,coreColor.rgb,max(0.,1.-abs(y)/radius));
+    return mix(halo,core,1.-smoothstep(-.65,.65,d));
 }
 
 void main() {
@@ -88,9 +92,9 @@ void main() {
     float t = clockTime;
     vec2 delta = (uv-gaze)*extent;
     float focus = proximity*exp(-dot(delta,delta)/32000.);
-    vec3 signalColor;
+    vec3 color;
     if (p.x >= 0.) {
-        signalColor = beam(p.y,focus);
+        color = beam(p.y,focus);
     } else {
         float y = p.y-smoothstep(28.,180.,abs(p.x))*
             (delta.y*.29*focus+proximity*(gaze.y-.5)*18.);
@@ -98,7 +102,7 @@ void main() {
         float top = smoothstep(54.,116.,uv.y*extent.y);
         float bottom = smoothstep(22.,100.,(1.-uv.y)*extent.y);
         float density = clamp(value*(.91+.37*focus)*top*bottom,0.,.95);
-        signalColor = mix(base,vec3(night),density);
+        color = mix(base,signalColor.rgb,density);
     }
-    fragColor = vec4(mix(base,signalColor,emphasis),1.)*qt_Opacity;
+    fragColor = vec4(mix(base,color,emphasis),1.)*qt_Opacity;
 }
