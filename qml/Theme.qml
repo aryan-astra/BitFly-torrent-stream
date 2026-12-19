@@ -13,26 +13,26 @@ QtObject {
     property bool dark: false
     property bool glass: false
     property bool soundEnabled: true
-    readonly property color window: dark ? "#111722" : "#f4f6f9"
-    readonly property color rail: dark ? "#19212e" : "#f1f3f7"
-    readonly property color surface: dark ? "#202a38" : "#ffffff"
-    readonly property color raised: dark ? "#303d4f" : "#edf1f6"
-    readonly property color raisedHover: dark ? "#3c4a5e" : "#e1e8f0"
-    readonly property color ink: dark ? "#f6f8fc" : "#182639"
-    readonly property color secondary: dark ? "#c7d1de" : "#405268"
-    readonly property color faint: dark ? "#a9b7c9" : "#58687d"
-    readonly property color line: dark ? "#3d485b" : "#dbe2eb"
-    readonly property color accent: dark ? "#ffa58d" : "#b34831"
-    readonly property color accentHover: dark ? "#ffbba7" : "#993925"
-    readonly property color accentWash: dark ? "#472f30" : "#fce9e3"
-    readonly property color accentInk: dark ? "#361814" : "#ffffff"
+    readonly property color window: dark ? "#10131c" : "#f3f5fc"
+    readonly property color rail: dark ? "#181e2b" : "#eceff7"
+    readonly property color surface: dark ? "#202634" : "#ffffff"
+    readonly property color raised: dark ? "#30394b" : "#e8ecf5"
+    readonly property color raisedHover: dark ? "#404b63" : "#dbe2f1"
+    readonly property color ink: dark ? "#fafbff" : "#161c31"
+    readonly property color secondary: dark ? "#e2e7f5" : "#364260"
+    readonly property color faint: dark ? "#c0cade" : "#465573"
+    readonly property color line: dark ? "#404b62" : "#d5dcea"
+    readonly property color accent: dark ? "#acc0ff" : "#3a4dbd"
+    readonly property color accentHover: dark ? "#c9d6ff" : "#283eab"
+    readonly property color accentWash: dark ? "#2d395b" : "#e6ebff"
+    readonly property color accentInk: dark ? "#0f1a3c" : "#ffffff"
     readonly property color warning: dark ? "#fde39d" : "#866023"
     readonly property color danger: dark ? "#ff9b93" : "#ad3838"
     readonly property color dangerWash: dark ? "#472b31" : "#fbeceb"
     readonly property color success: dark ? "#81e3b5" : "#257251"
     readonly property color sky: dark ? "#24364d" : "#dcecf4"
     readonly property color mint: dark ? "#203b35" : "#e0eee4"
-    readonly property color panel: glass ? Qt.alpha(surface, dark ? 0.76 : 0.70) : surface
+    readonly property color panel: glass ? Qt.alpha(surface, dark ? 0.88 : 0.81) : surface
     readonly property color edge: glass && !dark ? "#dfffffff" : line
     readonly property int radius: 12
     readonly property int radiusSmall: 8
@@ -41,6 +41,6 @@ QtObject {
     readonly property string displayFamily: fontFamily
     property bool reducedMotion: false
     readonly property int fastMotion: reducedMotion ? 0 : 185
-    readonly property int motion: reducedMotion ? 0 : 330
+    readonly property int motion: reducedMotion ? 0 : 355
     readonly property int coverMotion: reducedMotion ? 0 : 540
 }

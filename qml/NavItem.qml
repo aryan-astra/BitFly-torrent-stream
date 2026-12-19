@@ -21,7 +21,7 @@ AbstractButton {
     contentItem: Item {
         Row {
             anchors.centerIn: parent
-            spacing: 7
+            spacing: root.width < 100 ? 5 : 7
             NavIcon {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 18
@@ -32,9 +32,9 @@ AbstractButton {
             Label {
                 id: caption
                 text: root.label
-                font.pixelSize: 13
+                font.pixelSize: root.width < 100 ? 13 : 14
                 font.weight: Font.DemiBold
-                color: root.selected || root.hovered ? Theme.ink : Theme.secondary
+                color: root.selected ? Theme.accent : (root.hovered ? Theme.ink : Theme.secondary)
             }
         }
     }
