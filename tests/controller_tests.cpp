@@ -50,6 +50,45 @@ class ControllerTests final : public QObject {
         torrent.write("ee");
     }
   private slots:
+    void reopensFromMatchingOriginalAfterPurgingCachedEpisodes() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        seedEpisodes(directory);
+        const auto path = directory.filePath("episodes.torrent");
+        QString id;
+        {
+            ApplicationController controller(nullptr, directory.path());
+            QSignalSpy choose(&controller, &ApplicationController::fileSelectionRequested);
+            controller.openInput(path);
+            QTRY_COMPARE_WITH_TIMEOUT(choose.size(), 1, 10000);
+            id = choose.first().first().toString();
+        }
+        {
+            ApplicationController controller(nullptr, directory.path());
+            QTRY_VERIFY_WITH_TIMEOUT(
+                !controller.sessions().isEmpty() &&
+                    controller.sessions().first().toMap().value("needsSelection").toBool(),
+                10000);
+            QCOMPARE(controller.history().first().toMap().value("input").toString(), path);
+            QVERIFY(!controller.history().first().toMap().value("magnet").toString().isEmpty());
+            const auto managed =
+                QFileInfo(controller.sessions().first().toMap().value("savePath").toString())
+                    .absolutePath();
+            QVERIFY(QFileInfo::exists(QDir(managed).filePath(".torrent")));
+            controller.remove(id, true);
+            QTRY_VERIFY_WITH_TIMEOUT(controller.sessions().isEmpty() && !QFileInfo::exists(managed),
+                                     10000);
+        }
+        ApplicationController controller(nullptr, directory.path());
+        QSignalSpy choose(&controller, &ApplicationController::fileSelectionRequested);
+        controller.relaunch(id);
+        // The test has neither trackers nor peers. Only matching metadata can
+        // reconstruct the chooser after the managed copy has been removed.
+        QTRY_COMPARE_WITH_TIMEOUT(choose.size(), 1, 10000);
+        QCOMPARE(choose.first().first().toString(), id);
+        QCOMPARE(controller.history().first().toMap().value("input").toString(), path);
+    }
+
     void timedSeedingDoesNotResumeAfterShutdown() {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
@@ -68,8 +107,11 @@ class ControllerTests final : public QObject {
             controller.finishSession(id, "seed");
         }
         ApplicationController controller(nullptr, directory.path());
+        // The initial restore snapshot already says paused while the worker
+        // is still validating metadata and has not exposed any files yet.
         QTRY_VERIFY_WITH_TIMEOUT(
             !controller.sessions().isEmpty() &&
+                !controller.sessions().first().toMap().value("files").toList().isEmpty() &&
                 controller.sessions().first().toMap().value("state").toString() == "paused",
             10000);
         QCOMPARE(controller.sessions().first().toMap().value("selected").toInt(), 2);

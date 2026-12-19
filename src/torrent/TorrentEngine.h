@@ -36,7 +36,7 @@ class TorrentEngine final : public QObject, public ByteSource {
 
   public slots:
     void add(QString input);
-    void reopen(QString sessionId, QString input);
+    void reopen(QString sessionId, QString input, QString originalPath = {});
     void select(QString sessionId, int fileIndex);
     void pause(QString sessionId, bool paused);
     void remove(QString sessionId, bool deleteData);
@@ -75,7 +75,8 @@ class TorrentEngine final : public QObject, public ByteSource {
         std::list<QString>::iterator lru;
     };
     void addTorrent(const QString& id, const QString& input, bool restore = false,
-                    const QString& existingDir = {}, bool notifyAdded = false);
+                    const QString& existingDir = {}, bool notifyAdded = false,
+                    const QString& originalPath = {});
     void configureFiles(Torrent& t);
     void detachTorrent(Torrent& torrent);
     bool ownsDirectory(const QString& dir, const QString& id) const;

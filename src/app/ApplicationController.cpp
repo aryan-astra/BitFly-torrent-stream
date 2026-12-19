@@ -547,7 +547,13 @@ QVariantMap ApplicationController::updatedEntry(const QVariantMap& row) {
     entry["name"] = title;
     if (!row.value("magnet").toString().isEmpty())
         entry["magnet"] = row.value("magnet");
-    for (const auto* key : {"input", "savePath", "total"})
+    // A restore marker or a generated magnet must not replace a user's original
+    // .torrent path. It may be the only metadata source for a private swarm.
+    const auto input = row.value("input").toString();
+    if (input != "restore" && !input.isEmpty() &&
+        (!entry.contains("input") || !input.startsWith("magnet:", Qt::CaseInsensitive)))
+        entry["input"] = input;
+    for (const auto* key : {"savePath", "total"})
         entry[key] = row.value(key);
     // A reconnect may publish metadata before the previous selection is restored.
     const int selected = row.value("selected", -1).toInt();
@@ -1067,7 +1073,9 @@ bool ApplicationController::requestSavedPlayback(QString id, int requestedIndex)
     m_pendingRelaunch.insert(key, {qMax(-1, index), requestToken});
     setNotice("Reconnecting the saved stream…");
     emit changed();
-    QMetaObject::invokeMethod(m_context, [this, id, input] { m_engine->reopen(id, input); });
+    const auto original = entry.value("input").toString();
+    QMetaObject::invokeMethod(
+        m_context, [this, id, input, original] { m_engine->reopen(id, input, original); });
     QTimer::singleShot(90000, this, [this, key, requestToken] {
         if (m_pendingRelaunch.value(key).token != requestToken)
             return;

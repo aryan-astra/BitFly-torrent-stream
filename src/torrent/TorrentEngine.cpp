@@ -379,7 +379,7 @@ void TorrentEngine::add(QString input) {
     addTorrent(id, input);
 }
 
-void TorrentEngine::reopen(QString sessionId, QString input) {
+void TorrentEngine::reopen(QString sessionId, QString input, QString originalPath) {
     input = input.trimmed();
     if (m_stopping || !m_session || !isUuid(sessionId) || input.isEmpty() || input.size() > 16384) {
         emit error("This library entry cannot be reopened right now.");
@@ -407,11 +407,12 @@ void TorrentEngine::reopen(QString sessionId, QString input) {
             break;
         }
     }
-    addTorrent(sessionId, input, !retainedDir.isEmpty(), retainedDir, true);
+    addTorrent(sessionId, input, !retainedDir.isEmpty(), retainedDir, true, originalPath);
 }
 
 void TorrentEngine::addTorrent(const QString& id, const QString& input, bool restoring,
-                               const QString& existingDir, bool notifyAdded) {
+                               const QString& existingDir, bool notifyAdded,
+                               const QString& originalPath) {
     if (!isUuid(id) || input.isEmpty() || m_torrents.contains(id) ||
         m_torrents.size() >= MaxSessions)
         return;
@@ -435,6 +436,29 @@ void TorrentEngine::addTorrent(const QString& id, const QString& input, bool res
         if (ec) {
             emit error(QString::fromStdString(ec.message()));
             return;
+        }
+        // Private swarms can lack metadata exchange. After a cache purge, reuse
+        // the original file only for the saved torrent. Keep the magnet's
+        // tracker list even if someone has replaced the file on disk.
+        if (!originalPath.isEmpty() && QDir::isAbsolutePath(originalPath)) {
+            QFile file(originalPath);
+            const QFileInfo info(file);
+            if (info.isFile() && !isLinkOrReparsePoint(info) && info.size() > 0 &&
+                info.size() <= MaxTorrentBytes && file.open(QIODevice::ReadOnly)) {
+                const auto bytes = file.read(MaxTorrentBytes + 1);
+                if (bytes.size() == info.size()) {
+                    try {
+                        auto local = lt::load_torrent_buffer({bytes.constData(), bytes.size()});
+                        if (local.info_hashes == params.info_hashes) {
+                            params.ti = std::move(local.ti);
+                            params.merkle_trees = std::move(local.merkle_trees);
+                            params.merkle_tree_mask = std::move(local.merkle_tree_mask);
+                        }
+                    } catch (const lt::system_error&) {
+                        // A moved or malformed original still has a saved magnet.
+                    }
+                }
+            }
         }
     } else if (!restoring) {
         const QFileInfo info(input);

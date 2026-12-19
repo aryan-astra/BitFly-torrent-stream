@@ -7,7 +7,7 @@ Commands cross threads through queued invocations; snapshots are copied values.
 
 ## Engine and storage
 
-`TorrentEngine` implements `ByteSource`. Slots: add(input), reopen(id,input),
+`TorrentEngine` implements `ByteSource`. Slots: add(input), reopen(id,input,originalPath),
 select(id,index), pause(id,bool), remove(id,deleteData), purge(id), restore(),
 save(), stop(), setCacheLimitBytes(bytes), setNetworkLimits(peers,uploadKiB,
 downloadKiB=0), setDiscovery(dht,lsd,portMapping), setStreamAheadBytes(bytes),
@@ -100,7 +100,10 @@ The shelf labels each entry **On device** or **Link only**. History retains
 magnet/input, UUID, selected index, title/file path and artwork until explicit
 entry deletion; there is no silent 100/300-entry pruning.
 
-Relaunch and queued replay use reopen(id,input) with a saved selection.
+Relaunch and queued replay preserve the saved file index. If the managed
+metadata is gone, the worker checks the original `.torrent` against the
+saved magnet. Matching metadata can restore a file list without waiting
+for peers. A changed or missing file leaves the magnet as the fallback.
 Pending reconnects are deduplicated and expire after 90 seconds with a request
 generation guard. Active playback is explicit; adding input does not open a
 player. The selected local `.exe` is BitFly's default only. The picker leaves
