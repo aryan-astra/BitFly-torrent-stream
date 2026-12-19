@@ -59,6 +59,13 @@ files must come from the pinned GitHub release. No global CLI install is require
 Without the SDK, omit `-RequireInstaller` to produce just the portable ZIP and
 checksums. Use `-StageOnly` to stop after runtime deployment and architecture checks.
 
+Always deploy to a fresh stage so previous Qt plugins cannot enter a new release.
+BitFly selects the Basic Qt Quick Controls style in [main.cpp](../src/main.cpp).
+The packager omits alternate styles, their private dependencies and QML tooling
+metadata. It retains the Windows platform plugin and Qt Quick dialog fallbacks.
+If the app changes styles or imports Qt Quick Effects or NativeStyle directly,
+update [the deployment filter](../scripts/package.ps1) and test the extracted ZIP.
+
 All packages keep license and notice texts directly readable. Open
 `licenses/Qt/sbom.zip` for the original Qt kit SPDX records. Packaging checks
 each archived record against the kit before staging completes. MSVC packages

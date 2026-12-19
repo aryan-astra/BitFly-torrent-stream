@@ -134,12 +134,36 @@ $isMsvc = $qt -match 'msvc'
 # Windows 10/11 provide the D3D compiler, and the fallback uses Qt Quick's software renderer.
 $deployOptions = @(
     '--release', '--no-translations', '--no-system-d3d-compiler', '--no-opengl-sw',
-    '--skip-plugin-types', 'qmltooling', '--exclude-plugins', 'qsqlmimer,qsqlodbc,qsqlpsql',
+    '--skip-plugin-types', 'qmltooling', '--exclude-plugins', 'qsqlmimer,qsqlodbc,qsqlpsql,qtuiotouchplugin',
     '--qmldir', (Join-Path $repo 'qml')
 )
 if ($isMsvc) { $deployOptions += '--no-compiler-runtime' }
-& $windeployqt @deployOptions $exe
-if ($LASTEXITCODE -ne 0) { throw "windeployqt failed with exit code $LASTEXITCODE" }
+# main.cpp pins Basic before loading QML. Qt's import scanner also follows the
+# optional Controls styles, including NativeStyle and Effects used only by those styles.
+# Filter a private deployment so no files have to be deleted from the supplied stage.
+$unusedStyles = 'FluentWinUI3|Fusion|Imagine|Material|Universal|Windows'
+$temp = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath())
+$deployment = (New-Item -ItemType Directory -Path (Join-Path $temp "bitfly-qt-$([guid]::NewGuid())")).FullName
+try {
+    & $windeployqt @deployOptions --dir $deployment $exe
+    if ($LASTEXITCODE -ne 0) { throw "windeployqt failed with exit code $LASTEXITCODE" }
+    foreach ($file in Get-ChildItem -LiteralPath $deployment -File -Recurse) {
+        $name = [IO.Path]::GetRelativePath($deployment, $file.FullName).Replace('\', '/')
+        if ($file.Extension -eq '.qmltypes' -or
+            $name -match "^Qt6QuickControls2($unusedStyles)(StyleImpl)?\.dll$" -or
+            $name -match "^qml/QtQuick/Controls/($unusedStyles)/" -or
+            $name -match "^qml/QtQuick/Dialogs/quickimpl/qml/\+($unusedStyles)/" -or
+            $name -match '^qml/QtQuick/(NativeStyle|Effects)/' -or $name -eq 'Qt6QuickEffects.dll') { continue }
+        $target = Join-Path $stage $name
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target)) | Out-Null
+        [IO.File]::Copy($file.FullName, $target, $true)
+    }
+} finally {
+    $resolved = (Resolve-Path -LiteralPath $deployment).Path
+    if ($resolved -eq $deployment -and [IO.Path]::GetDirectoryName($resolved) -eq $temp) {
+        Remove-Item -LiteralPath $resolved -Recurse -Force
+    }
+}
 
 $triplet = if ($Architecture -eq 'x64') { 'x64-windows' } else { 'arm64-windows' }
 $runtimeDirs = [Collections.Generic.List[string]]::new()
@@ -276,6 +300,11 @@ $peFiles = @(Get-ChildItem -LiteralPath $stage -Recurse -File | Where-Object { $
 if ($peFiles.Count -eq 0) { throw 'No PE executables or DLLs found in package.' }
 foreach ($file in $peFiles) {
     Assert-PeArchitecture $file.FullName 'staged package'
+    foreach ($dll in Get-PeImports $file.FullName) {
+        if ($dll -like 'Qt6*.dll' -and !(Test-Path -LiteralPath (Join-Path $stage $dll) -PathType Leaf)) {
+            throw "Missing Qt dependency $dll imported by $($file.FullName)"
+        }
+    }
 }
 foreach ($skipped in $skippedCrt) {
     $importers = @($peFiles | Where-Object { @(Get-PeImports $_.FullName) -contains $skipped })
