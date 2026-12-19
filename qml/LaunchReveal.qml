@@ -6,7 +6,6 @@ Image {
     enabled: false
     Accessible.ignored: true
     source: "assets/bitfly-mark.png"
-    sourceSize: Qt.size(2 * width, 2 * height)
     fillMode: Image.PreserveAspectFit
     smooth: true
     mipmap: true
