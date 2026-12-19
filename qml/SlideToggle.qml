@@ -8,21 +8,30 @@ Switch {
     padding: 0
     spacing: 9
     hoverEnabled: true
-    opacity: enabled ? 1 : 0.46
+    opacity: enabled ? 1 : 0.65
     font.family: Theme.fontFamily
     font.pixelSize: 14
 
     indicator: Rectangle {
         id: track
         width: 40
-        height: 23
+        height: 22
         x: root.text ? (root.mirrored ? root.width - width : 0) : (root.width - width) / 2
         y: (root.height - height) / 2
         radius: height / 2
-        color: root.checked ? (root.hovered ? Theme.accentHover : Theme.accent)
-                            : Qt.alpha(Theme.ink, root.hovered ? 0.34 : 0.25)
+        color: Qt.alpha(Theme.ink, root.hovered ? 0.56 : 0.49)
         Behavior on color { ColorAnimation { duration: Theme.fastMotion } }
 
+        Rectangle {
+            anchors.fill: parent
+            radius: parent.radius
+            color: root.hovered ? Theme.accentHover : Theme.accent
+            opacity: root.position
+            Behavior on opacity {
+                enabled: !root.down && !Theme.reducedMotion
+                NumberAnimation { duration: Theme.fastMotion; easing.type: Easing.OutCubic }
+            }
+        }
         Rectangle {
             anchors.fill: parent
             anchors.margins: -3
@@ -34,16 +43,25 @@ Switch {
         }
         Rectangle {
             height: track.height - 4
-            width: height + (root.down ? 3 : 0)
+            width: height
             x: 2 + root.visualPosition * (track.width - width - 4)
             y: 2
             radius: height / 2
-            color: "white"
-            border.color: "#10000000"
-            Behavior on width { NumberAnimation { duration: Theme.fastMotion } }
+            color: Theme.accentInk
+            scale: root.down && !Theme.reducedMotion ? 0.90 : 1
+            Behavior on scale { NumberAnimation { duration: Theme.fastMotion; easing.type: Easing.OutCubic } }
             Behavior on x {
                 enabled: !root.down && !Theme.reducedMotion
-                NumberAnimation { duration: Theme.motion; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: Theme.fastMotion; easing.type: Easing.OutCubic }
+            }
+            NavIcon {
+                anchors.centerIn: parent
+                name: "check"
+                width: 14
+                height: 14
+                color: Theme.accent
+                opacity: root.checked ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: Theme.fastMotion } }
             }
         }
     }
