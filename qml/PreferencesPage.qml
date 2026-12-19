@@ -25,10 +25,12 @@ Item {
         }
         background: Rectangle {
             radius: Theme.radiusSmall
-            color: tab.checked ? Theme.surface : tab.hovered ? Theme.raisedHover : "transparent"
-            border.color: tab.visualFocus ? Theme.accent : "transparent"
-            border.width: 2
-            Behavior on color { ColorAnimation { duration: Theme.fastMotion } }
+            color: tab.checked ? Theme.surface : Theme.raisedHover
+            opacity: tab.checked || tab.hovered || tab.visualFocus ? 1 : 0
+            border.color: Theme.accent
+            border.width: tab.visualFocus ? 2 : 0
+            // ColorAnimation to transparent interpolates through black.
+            Behavior on opacity { NumberAnimation { duration: Theme.fastMotion } }
         }
     }
 
