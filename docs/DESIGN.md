@@ -69,22 +69,24 @@ an HTTP URL. Windows file associations stay unchanged.
 
 ## Theme and motion
 
-The light and dark themes use the original mark’s graphite and pearl tones.
-Leaf green marks controls and selections. On Home, warm streams of zeros
-and ones converge on the original logo from the left. A single white beam
-edged in gold and leaf green emerges on the right. The artwork responds to
-the pointer and fades into the background on other tabs.
-The navigation bar and bottom field have a matte, frosted finish. Text
-and icons stay sharp over the softened background.
+The interface uses neutral tones with a near-black or white background.
+Windows uses the same color for the title bar where supported. High contrast
+mode keeps the system caption colors.
 
-The theme switch starts a wave of warm, flipping zeros and ones at the button.
+On Home, upright digits flow in from the left, meet the original mark and
+emerge as a ribbon of fine lines. The pointer bends the stream. The GPU
+animation pauses when the window loses focus or Home is hidden. Software
+rendering redraws the artwork only when its geometry, theme or pointer input
+changes. The navigation bar and bottom field keep a matte, frosted finish.
+
+The theme switch reveals the next theme behind a thin edge of monochrome digits.
 The number of bits grows exponentially. Each flip has a short click, and
 moving between gallery cards produces a separate tap. The profile’s `ui.ini`
 remembers the theme, shelf layout and artwork view.
 
-Settings drops from the navigation bar on two strands of binary digits,
-swings briefly and settles. **Reduce motion** shows the settled panel and
-switches themes immediately. Sounds remain active.
+Settings uses the same short transition as the other pages. Updates shows the
+installed version and only animates progress while the updater is working.
+**Reduce motion** opens pages and switches themes immediately. Sounds remain active.
 
 See [renderer checks](TESTING.md#renderer-checks) for native launch tests.
 The offscreen QML harness checks navigation, magnet validation, theme

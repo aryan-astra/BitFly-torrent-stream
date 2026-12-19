@@ -96,13 +96,16 @@ use an isolated profile and media you have permission to share.
 
 - Start on Home. Hover over the magnet field and move away. Confirm that
   **Ctrl+L** opens the field without a mouse and that typed text stays visible.
-- Check Home in both themes and renderers. Follow the binary digits into
-  the logo from the left and the single beam out to the right. Move the
-  pointer and check that the logo stays sharp and the input remains readable.
+- Check Home in both themes and renderers. Follow the digits into the logo
+  from the left and the ribbon out to the right. Move the pointer and check
+  that the logo stays sharp and the input remains readable. Verify the native
+  Windows caption matches the background on startup and after switching
+  themes. A QML content capture omits the native title bar.
 - Switch among **Posters**, **Names** and **Frames** in both shelf layouts.
   Check the same entry with a custom cover and a frame. Also check one with
   neither. Restart with the same profile and verify the chosen view.
-- In Settings, check the entrance and compact help at 800 × 520. Repeat
+- In Settings, check compact help and the installed version at 800 × 520.
+  Verify complete icons on a scaled display with the software renderer. Repeat
   with **Reduce motion**. Listen for gallery taps and the theme change on
   a machine with audio output. Offscreen rendering cannot verify sound.
 - Confirm Cloudflare starts off. Check that showing and hiding its controls
