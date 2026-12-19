@@ -58,7 +58,7 @@ Item {
         background: Rectangle {
             radius: height / 2
             color: option.checked ? Theme.accent : option.hovered ? Theme.raisedHover : "transparent"
-            border.color: Theme.ink
+            border.color: option.checked ? Theme.accentInk : Theme.ink
             border.width: option.visualFocus ? 2 : 0
         }
     }

@@ -343,7 +343,7 @@ Control {
                 radius: height / 2
                 color: play.hovered ? Theme.secondary : Theme.ink
                 border.width: play.visualFocus ? 2 : 0
-                border.color: Theme.accent
+                border.color: Theme.window
             }
         }
         RoundAction {
