@@ -16,12 +16,13 @@ Button {
         text: root.text
         color: root.destructive ? Theme.danger
                                 : (root.highlighted ? Theme.accentInk : Theme.ink)
+        Behavior on color { ColorAnimation { duration: Theme.fastMotion } }
         font: root.font
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
     }
-    scale: root.down ? 0.97 : 1
+    scale: root.down && !Theme.reducedMotion ? 0.97 : 1
     Behavior on scale { NumberAnimation { duration: Theme.fastMotion; easing.type: Easing.OutCubic } }
     background: Rectangle {
         Behavior on color { ColorAnimation { duration: Theme.fastMotion } }

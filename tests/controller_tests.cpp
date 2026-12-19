@@ -18,6 +18,36 @@ class ControllerTests final : public QObject {
             {{"dhtEnabled", false}, {"localDiscoveryEnabled", false}, {"history", history}}));
     }
   private slots:
+    void keepsQueuedFileWhenAnotherFileIsReconnecting() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        QFile player(directory.filePath("vlc.exe"));
+        QVERIFY(player.open(QIODevice::WriteOnly));
+        player.write("fixture");
+        player.close();
+        seed(directory.path(), {QVariantMap{{"id", id},
+                                            {"selected", 3},
+                                            {"savePath", directory.path()},
+                                            {"fileName", "vlc.exe"},
+                                            {"input", directory.filePath("missing.torrent")}}});
+        {
+            SessionStore store(directory.filePath("sessions.sqlite"));
+            QVERIFY(store.put("playerPath", player.fileName()));
+        }
+        ApplicationController controller(nullptr, directory.path());
+        QSignalSpy ready(&controller, &ApplicationController::workerReady);
+        QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 10000);
+        QCOMPARE(controller.history().first().toMap().value("fileIndex", -1).toInt(), 3);
+        QVERIFY(controller.savedStreams().first().toMap().value("available").toBool());
+        controller.enqueue(id, 3);
+        controller.enqueue(id, 4);
+        controller.playQueued(0);
+        QCOMPARE(controller.queue().size(), 1);
+        controller.playQueued(0);
+        QCOMPARE(controller.queue().size(), 1);
+        QCOMPARE(controller.queue().first().toMap().value("fileIndex").toInt(), 4);
+    }
     void retainsLibraryAndOwnsArtworkPaths() {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
@@ -39,12 +69,14 @@ class ControllerTests final : public QObject {
             QSignalSpy ready(&controller, &ApplicationController::workerReady);
             QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 10000);
             QCOMPARE(controller.history().size(), history.size());
-            for (const auto& value : controller.library()) {
+            QCOMPARE(controller.savedStreams().size(), history.size());
+            for (const auto& value : controller.savedStreams()) {
                 const auto row = value.toMap();
                 QVERIFY(QUrl(row.value("thumbnail").toString())
                             .toLocalFile()
                             .startsWith(directory.path() + "/thumbnails/"));
-                QVERIFY(row.value("dimmed").toBool());
+                QVERIFY(row.contains("available"));
+                QVERIFY(!row.value("available").toBool());
             }
             QVERIFY(QFileInfo::exists(outside));
         }
@@ -100,6 +132,122 @@ class ControllerTests final : public QObject {
                      QColor(Qt::red));
         }
     }
+    void switchesArtworkOfflineAndPurgesOnlyOwnedFiles() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        const auto root = directory.filePath("cache/torrents/" + id);
+        const auto data = root + "/data";
+        QVERIFY(QDir().mkpath(data + "/clips"));
+        QFile marker(root + "/.retained");
+        QVERIFY(marker.open(QIODevice::WriteOnly));
+        QCOMPARE(marker.write(id.toUtf8()), id.size());
+        marker.close();
+        QFile video(data + "/clips/short.avi");
+        QVERIFY(video.open(QIODevice::WriteOnly));
+        QCOMPARE(video.write("payload"), 7);
+        video.close();
+        seed(directory.path(), {QVariantMap{{"id", id},
+                                            {"name", "My film"},
+                                            {"savePath", data},
+                                            {"fileName", "clips/short.avi"},
+                                            {"total", 12345},
+                                            {"thumbnailKind", "frame"}}});
+        const auto legacy = directory.filePath("thumbnails/" + id + ".png");
+        const auto frame = ownedFramePath(directory.path(), id);
+        const auto cover = ownedThumbnailPath(directory.path(), id);
+        const auto input = directory.filePath("chosen.png");
+        QImage still(64, 32, QImage::Format_RGB32);
+        still.fill(Qt::blue);
+        QVERIFY(writeArtworkImage(legacy, still));
+        QImage custom(40, 80, QImage::Format_RGB32);
+        custom.fill(Qt::red);
+        QVERIFY(custom.save(input));
+        {
+            ApplicationController controller(nullptr, directory.path());
+            QSignalSpy ready(&controller, &ApplicationController::workerReady);
+            QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 10000);
+            controller.setGeneratePreviews(false);
+            auto saved = [&] { return controller.savedStreams().first().toMap(); };
+            QCOMPARE(saved().value("fileName").toString(), "clips/short.avi");
+            QCOMPARE(saved().value("total").toInt(), 12345);
+            QCOMPARE(saved().value("artworkMode").toString(), "frame");
+            QCOMPARE(saved().value("thumbnailKind").toString(), "frame");
+            QVERIFY(saved().value("hasFrame").toBool());
+            QVERIFY(!QFile::exists(legacy));
+            QCOMPARE(QImage(frame), still);
+            controller.setLibraryArtwork(id, QUrl::fromLocalFile(input));
+            QCOMPARE(saved().value("artworkMode").toString(), "cover");
+            QCOMPARE(saved().value("thumbnailKind").toString(), "custom");
+            QCOMPARE(QUrl(saved().value("thumbnail").toString()).toLocalFile(), cover);
+            QVERIFY(saved().value("hasFrame").toBool());
+            controller.setArtworkMode(id, "frame");
+            QVERIFY(controller.error().isEmpty());
+            QCOMPARE(QUrl(saved().value("thumbnail").toString()).toLocalFile(), frame);
+            QVERIFY(saved().value("hasCustomCover").toBool());
+        }
+        {
+            ApplicationController controller(nullptr, directory.path());
+            QSignalSpy ready(&controller, &ApplicationController::workerReady);
+            QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 10000);
+            auto saved = [&] { return controller.savedStreams().first().toMap(); };
+            QCOMPARE(saved().value("thumbnailKind").toString(), "frame");
+            QCOMPARE(QImage(frame), still);
+            controller.setArtworkMode(id, "cover");
+            QCOMPARE(saved().value("thumbnailKind").toString(), "custom");
+            QCOMPARE(QImage(cover).pixelColor(0, 0), QColor(Qt::red));
+            controller.refreshPreview(id);
+            QVERIFY(!controller.error().isEmpty());
+            QCOMPARE(saved().value("thumbnailKind").toString(), "custom");
+            controller.clearError();
+            controller.resetLibraryArtwork(id);
+            QCOMPARE(saved().value("thumbnailKind").toString(), "generated");
+            QVERIFY(!saved().value("hasCustomCover").toBool());
+            QCOMPARE(QImage(cover).size(), QSize(384, 384));
+            QCOMPARE(QImage(frame), still);
+            QVERIFY(saved().value("available").toBool());
+            controller.enqueue(id, 0);
+            controller.clearDownload(id);
+            QTRY_VERIFY_WITH_TIMEOUT(!saved().value("available").toBool(), 5000);
+            QVERIFY(!QFileInfo::exists(root));
+            QCOMPARE(controller.queue().size(), 1);
+            QCOMPARE(QImage(frame), still);
+            QVERIFY(QFileInfo::exists(cover));
+            controller.removeLibraryEntry(id);
+            QTRY_VERIFY_WITH_TIMEOUT(controller.savedStreams().isEmpty(), 5000);
+            QVERIFY(controller.queue().isEmpty());
+            QVERIFY(!QFile::exists(frame));
+            QVERIFY(!QFile::exists(cover));
+            QCOMPARE(QImage(input), custom);
+        }
+    }
+    void missingFrameFallsBackToRetainedCover() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        seed(directory.path(), {QVariantMap{{"id", id},
+                                            {"name", "My film"},
+                                            {"thumbnailKind", "frame"},
+                                            {"artworkMode", "frame"},
+                                            {"hasCustomCover", true},
+                                            {"hasFrame", true}}});
+        const auto cover = ownedThumbnailPath(directory.path(), id);
+        QImage custom(64, 32, QImage::Format_RGB32);
+        custom.fill(Qt::green);
+        QVERIFY(writeArtworkImage(cover, custom));
+        ApplicationController controller(nullptr, directory.path());
+        QSignalSpy ready(&controller, &ApplicationController::workerReady);
+        QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 10000);
+        const auto saved = controller.savedStreams().first().toMap();
+        QCOMPARE(saved.value("thumbnailKind").toString(), "custom");
+        QVERIFY(!saved.value("hasFrame").toBool());
+        QCOMPARE(QImage(cover), custom);
+        controller.setArtworkMode(id, "cover");
+        controller.setGeneratePreviews(false);
+        controller.setGeneratePreviews(true);
+        QCOMPARE(controller.savedStreams().first().toMap().value("artworkMode").toString(),
+                 "cover");
+    }
     void preparesPreviewWithoutLaunchingPlayer() {
         QTemporaryDir directory;
         const auto vlc = directory.filePath("vlc.exe");
@@ -127,6 +275,9 @@ class ControllerTests final : public QObject {
         QTRY_COMPARE_WITH_TIMEOUT(controller.sessions().first().toMap().value("selected").toInt(),
                                   0, 10000);
         QVERIFY(!controller.sessions().first().toMap().value("vlcRunning").toBool());
+        QCOMPARE(controller.history().size(), 1);
+        QCOMPARE(controller.history().first().toMap().value("fileIndex", -1).toInt(), 0);
+        QVERIFY(controller.savedStreams().isEmpty());
     }
     void unavailableUpdateKeepsActiveAndPausedSessions() {
         QTemporaryDir directory;
@@ -204,9 +355,11 @@ class ControllerTests final : public QObject {
         controller.setCachePath(QUrl::fromLocalFile(next));
         QTRY_COMPARE_WITH_TIMEOUT(controller.cachePath(), QFileInfo(next).canonicalFilePath(),
                                   3000);
+        controller.enqueue("../outside", 2);
         controller.removeLibraryEntry("../outside");
         QTRY_VERIFY_WITH_TIMEOUT(!controller.error().isEmpty(), 3000);
         QCOMPARE(controller.history().size(), 1);
+        QCOMPARE(controller.queue().size(), 1);
     }
 };
 QTEST_MAIN(ControllerTests)

@@ -32,9 +32,12 @@ NetworkAssistant::NetworkAssistant(QObject* parent) : QObject(parent), m_cli(fin
         [](QProcess::CreateProcessArguments* arguments) { arguments->flags |= CREATE_NO_WINDOW; });
 #endif
     auto read = [this] {
+        if (!m_deadline.isActive())
+            return;
         m_output += m_process.readAllStandardOutput();
         m_output += m_process.readAllStandardError();
         if (m_output.size() > 8192) {
+            m_deadline.stop();
             m_output = "Cloudflare returned an unexpectedly large response.";
             m_process.kill();
         }
@@ -51,17 +54,23 @@ NetworkAssistant::NetworkAssistant(QObject* parent) : QObject(parent), m_cli(fin
     });
     connect(&m_process, &QProcess::finished, this,
             [this, read](int code, QProcess::ExitStatus exitStatus) {
-                m_deadline.stop();
+                if (!m_deadline.isActive()) {
+                    m_status = QString::fromUtf8(m_output);
+                    emit changed();
+                    return;
+                }
                 read();
+                m_deadline.stop();
                 const auto text = QString::fromUtf8(m_output).trimmed().left(2000);
                 const bool success = code == 0 && exitStatus == QProcess::NormalExit;
                 m_status = text.isEmpty() ? (success ? "Cloudflare command completed."
                                                      : "Cloudflare could not complete this action. "
                                                        "Open its app to check setup and policy.")
                                           : text;
-                emit changed();
                 if (success && !m_statusRequest)
-                    QTimer::singleShot(0, this, &NetworkAssistant::refresh);
+                    refresh();
+                else
+                    emit changed();
             });
     connect(&m_deadline, &QTimer::timeout, this, [this] {
         m_output = "Cloudflare did not respond in time. Open its app to check the connection.";
@@ -92,8 +101,8 @@ void NetworkAssistant::run(QStringList arguments) {
     m_status = "Contacting Cloudflare…";
     arguments.prepend("--no-paginate");
     arguments.prepend("--no-ansi");
-    m_process.start(m_cli, arguments, QIODevice::ReadOnly);
     m_deadline.start(10000);
+    m_process.start(m_cli, arguments, QIODevice::ReadOnly);
     emit changed();
 }
 void NetworkAssistant::refresh() {

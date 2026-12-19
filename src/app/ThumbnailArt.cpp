@@ -17,6 +17,10 @@ QString ownedThumbnailPath(const QString& root, const QString& id) {
     const auto name = QCryptographicHash::hash(id.toUtf8(), QCryptographicHash::Sha256).toHex();
     return QDir(root).filePath("thumbnails/" + QString::fromLatin1(name) + ".png");
 }
+QString ownedFramePath(const QString& root, const QString& id) {
+    const auto name = QCryptographicHash::hash(id.toUtf8(), QCryptographicHash::Sha256).toHex();
+    return QDir(root).filePath("thumbnails/" + QString::fromLatin1(name) + ".frame.png");
+}
 bool writeArtworkImage(const QString& path, const QImage& image) {
     if (image.isNull() || !QDir().mkpath(QFileInfo(path).absolutePath()))
         return false;

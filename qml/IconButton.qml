@@ -11,7 +11,7 @@ ToolButton {
     hoverEnabled: true
     opacity: enabled ? 1 : 0.48
     Accessible.name: root.hint
-    scale: root.down ? 0.9 : (root.hovered ? 1.06 : 1)
+    scale: Theme.reducedMotion ? 1 : root.down ? 0.9 : (root.hovered ? 1.06 : 1)
     Behavior on scale { NumberAnimation { duration: Theme.fastMotion; easing.type: Easing.OutCubic } }
     contentItem: Text {
         anchors.centerIn: parent
@@ -25,8 +25,9 @@ ToolButton {
         radius: Theme.radiusSmall
         color: root.hovered || root.activeFocus
                ? (root.destructive ? Theme.dangerWash : Theme.raisedHover) : "transparent"
+        Behavior on color { ColorAnimation { duration: Theme.fastMotion } }
         border.width: root.activeFocus || root.hovered ? 1 : 0
-        border.color: root.activeFocus ? Theme.accent : (root.destructive ? Theme.line : Theme.line)
+        border.color: root.activeFocus ? Theme.accent : Theme.line
     }
     ToolTip {
         visible: root.hovered || root.activeFocus

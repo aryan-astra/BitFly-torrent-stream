@@ -20,8 +20,7 @@ class NetworkAssistant;
 class ApplicationController : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantList sessions READ sessions NOTIFY changed)
-    Q_PROPERTY(QVariantList library READ library NOTIFY changed)
-    Q_PROPERTY(QVariantList history READ history NOTIFY changed)
+    Q_PROPERTY(QVariantList savedStreams READ savedStreams NOTIFY savedStreamsChanged)
     Q_PROPERTY(QVariantList queue READ queue NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QString notice READ notice NOTIFY changed)
@@ -66,7 +65,9 @@ class ApplicationController : public QObject {
     QVariantList sessions() const {
         return m_sessions;
     }
-    QVariantList library();
+    QVariantList savedStreams() const {
+        return m_savedStreams;
+    }
     QVariantList history() const {
         return m_history;
     }
@@ -155,10 +156,12 @@ class ApplicationController : public QObject {
     Q_INVOKABLE void openCloudflareClient();
     Q_INVOKABLE void setPlayerPath(QUrl url);
     Q_INVOKABLE void refreshPreview(QString id);
+    Q_INVOKABLE void setArtworkMode(QString id, QString mode);
+    Q_INVOKABLE void resetLibraryArtwork(QString id);
     Q_INVOKABLE void setLibraryArtwork(QString id, QUrl file);
     Q_INVOKABLE void openInput(QString input);
     Q_INVOKABLE void openTorrent(QUrl url);
-    Q_INVOKABLE void play(QString id, int index);
+    Q_INVOKABLE bool play(QString id, int index);
     Q_INVOKABLE void enqueue(QString id, int index);
     Q_INVOKABLE void moveQueue(int from, int to);
     Q_INVOKABLE void removeQueue(int index);
@@ -173,10 +176,12 @@ class ApplicationController : public QObject {
     Q_INVOKABLE void clearNotice();
     Q_INVOKABLE void relaunch(QString id);
     Q_INVOKABLE void removeLibraryEntry(QString id);
+    Q_INVOKABLE void clearDownload(QString id);
     Q_INVOKABLE void openStorageFolder();
     Q_INVOKABLE void revealSession(QString id);
   signals:
     void changed();
+    void savedStreamsChanged();
     void playbackEnded(QString id);
     void workerReady();
 
@@ -185,14 +190,19 @@ class ApplicationController : public QObject {
     void persist();
     void fail(QString message);
     void setNotice(QString message);
+    QVariantMap updatedEntry(const QVariantMap& row);
     void syncHistoryWithSessions();
+    void refreshSavedStreams();
     void rememberPlayback(QString id);
     void ensureThumbnail(QVariantMap& entry);
-    void capturePreview(QString id, QUrl url);
+    void capturePreview(QString id, QUrl url, bool refresh = false);
+    void requestPreview(QString id, bool refresh = false);
+    void cancelPreview(const QString& id);
     void artworkReady(QString id, QString kind);
+    void updateSessionArtwork(QVariantMap& row, const QVariantMap& entry) const;
     void applyNetworkSettings();
     void applyDiscoverySettings();
-    void requestSavedPlayback(QString id, int index);
+    bool requestSavedPlayback(QString id, int index);
     QVariantMap session(QString id) const;
     QVariantMap historyEntry(QString id) const;
     QString m_dataRoot;
@@ -206,6 +216,9 @@ class ApplicationController : public QObject {
     TorrentEngine* m_engine = nullptr;
     HttpServer* m_http = nullptr;
     QVariantList m_sessions, m_history, m_queue;
+    QVariantList m_savedStreams;
+    QSet<QString> m_savedActiveIds;
+    qint64 m_savedRefreshAt = 0;
     QString m_error, m_notice, m_vlcPath, m_playerPath, m_cachePath, m_updateMessage;
     QStringList m_storageRoots;
     QUrl m_releaseUrl;
@@ -217,9 +230,15 @@ class ApplicationController : public QObject {
     bool m_dhtEnabled = true, m_localDiscoveryEnabled = true, m_portMappingEnabled = false;
     bool m_advanced = false, m_stopping = false, m_updatePending = false;
     QHash<QString, int> m_requested;
-    QHash<QString, QVariantMap> m_pendingRelaunch;
+    struct PendingRelaunch {
+        int fileIndex;
+        QString token;
+    };
+    QHash<QString, PendingRelaunch> m_pendingRelaunch;
     QSet<QString> m_forgotten;
-    QSet<QString> m_pendingForget;
+    enum class Removal { Stop, FilesOnly, Forget };
+    void purgeSaved(const QString& id, Removal action);
+    QHash<QString, Removal> m_removals;
     QSet<QString> m_previewSelections;
     QHash<QString, qint64> m_previewFailedBytes, m_previewRetryAfter;
     QHash<QString, int> m_previewFailures;

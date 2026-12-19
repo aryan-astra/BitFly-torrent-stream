@@ -16,13 +16,14 @@ class MockByteSource final : public ByteSource {
     int emptyReads = 0;
     int demandCalls = 0;
     bool alwaysPending = false;
+    bool removed = false;
     bool pendingAfterFirstChunk = false;
     qint64 advertisedSize = -1;
     int maxChunk = 0;
     QHash<QString, int> reads;
 
     std::optional<StreamFile> describe(const QString& id) const override {
-        if (id != "session/0")
+        if (removed || id != "session/0")
             return std::nullopt;
         return StreamFile{id, "file.mp4", advertisedSize >= 0 ? advertisedSize : data.size(),
                           "video/mp4"};
@@ -218,6 +219,34 @@ class HttpTests final : public QObject {
         QCOMPARE(disconnected, 2);
         QCOMPARE(body(firstResponse), source.data);
         QCOMPARE(body(secondResponse), source.data);
+    }
+
+    void amortizesDemandAcrossContiguousVerifiedReads() {
+        MockByteSource source;
+        source.data = QByteArray(2 * 1024 * 1024, 'm');
+        HttpServer server(&source);
+        QVERIFY(server.start());
+        const QByteArray response = get(server.url("session/0"));
+        QCOMPARE(body(response), source.data);
+        QVERIFY(source.demandCalls > 0);
+        QVERIFY(source.demandCalls < source.reads.value("session/0") / 2);
+    }
+
+    void closesPendingRequestWhenStreamIsRemoved() {
+        MockByteSource source;
+        source.alwaysPending = true;
+        HttpServer server(&source);
+        QVERIFY(server.start());
+        const auto url = server.url("session/0");
+        QTcpSocket socket;
+        socket.connectToHost(url.host(), quint16(url.port()));
+        QVERIFY(socket.waitForConnected(2000));
+        socket.write("GET " + url.path(QUrl::FullyEncoded).toUtf8() +
+                     " HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        QTRY_VERIFY_WITH_TIMEOUT(source.demandCalls > 0, 1500);
+        source.removed = true;
+        QTRY_COMPARE_WITH_TIMEOUT(socket.state(), QAbstractSocket::UnconnectedState, 1500);
+        QVERIFY(body(socket.readAll()).isEmpty());
     }
 
     void disconnectStopsPendingPolling() {

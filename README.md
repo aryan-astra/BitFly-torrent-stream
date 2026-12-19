@@ -50,9 +50,10 @@ BitFly supports **v1, v2 and hybrid torrents**. Playback depends on the swarm: h
 *Sample library entries shown in the app.*
 
 - **Active sessions.** File selection, progress, buffer state and player controls in one place.
-- **Saved streams.** Magnets, selected files and artwork survive a restart. Stream an entry again from the library, or remove it and its artwork.
+- **Saved streams.** Press **Ctrl+F** to find a title or filename. Filter by **On device** or **Links only**, then sort by date, title or size. Press **Ctrl+L** to paste a new magnet.
 - **Resume in VLC.** BitFly remembers the selected video's position locally and resumes it automatically on the next launch, even when the stream URL changes. Keep BitFly open during playback; mpv and MPC-HC/BE position tracking is not supported yet.
-- **Cover previews.** Use a frame captured by VLC or choose your own artwork. Covers open from a circle into a square or landscape shape as they load.
+- **Cover or frame.** Open the **Cover** or **Frame** menu on a card. Choose a local image, use the generated cover or capture a frame with VLC during an active session. Once saved, both images are available offline.
+- **Free up space.** Stop an active session to keep its link. On a saved stream with downloaded media, choose **×** and **Delete files only** to keep the link and artwork. **Delete stream and files** removes the library entry too.
 - **Queue.** Add and reorder streams, then pick up where you left off after a restart.
 
 ## Make it yours

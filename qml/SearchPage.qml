@@ -9,9 +9,21 @@ Item {
     property bool configuring: controller.searchFeed.length === 0
     signal streamChosen()
 
-    function humanSize(bytes) {
-        const gib = Number(bytes || 0) / 1073741824
-        return gib >= 1 ? gib.toFixed(1) + " GiB" : Math.round(gib * 1024) + " MiB"
+    component SearchField: TextField {
+        id: field
+        implicitHeight: 38
+        font.family: Theme.fontFamily
+        font.pixelSize: 14
+        color: Theme.ink
+        placeholderTextColor: Theme.faint
+        leftPadding: 12
+        rightPadding: 12
+        background: Rectangle {
+            radius: Theme.radiusSmall
+            color: Theme.surface
+            border.width: field.activeFocus ? 2 : 1
+            border.color: field.activeFocus ? Theme.accent : Theme.line
+        }
     }
 
     ColumnLayout {
@@ -25,13 +37,13 @@ Item {
         RowLayout {
             Layout.fillWidth: true
             Label {
-                text: "Your indexers, one search."
+                text: root.controller.searchFeed.length ? "Search your indexers" : "Connect an indexer"
                 font.family: Theme.displayFamily
                 font.pixelSize: 23
                 color: Theme.ink
             }
             Item { Layout.fillWidth: true }
-            LinkButton {
+            QuietButton {
                 text: root.configuring ? "Hide connection" : "Connection settings"
                 onClicked: root.configuring = !root.configuring
             }
@@ -53,13 +65,13 @@ Item {
                 spacing: 7
                 Label {
                     Layout.fillWidth: true
-                    text: "Connect a Torznab feed from Jackett or Prowlarr. Searches use only the indexers you configure there."
+                    text: "Paste your Jackett or Prowlarr Torznab feed here. BitFly searches only the indexers you configured there."
                     color: Theme.secondary
                     font.pixelSize: 14
                     wrapMode: Text.Wrap
                 }
                 Label { text: "Torznab feed URL"; color: Theme.ink; font.pixelSize: 14 }
-                TextField {
+                SearchField {
                     id: feed
                     objectName: "searchFeedInput"
                     Layout.fillWidth: true
@@ -71,7 +83,7 @@ Item {
                 Label { text: "API key"; color: Theme.ink; font.pixelSize: 14 }
                 RowLayout {
                     Layout.fillWidth: true
-                    TextField {
+                    SearchField {
                         id: key
                         objectName: "searchKeyInput"
                         Layout.fillWidth: true
@@ -99,7 +111,7 @@ Item {
 
         RowLayout {
             Layout.fillWidth: true
-            TextField {
+            SearchField {
                 id: query
                 objectName: "torrentSearchInput"
                 Layout.fillWidth: true
@@ -124,6 +136,8 @@ Item {
         }
         Label {
             Layout.fillWidth: true
+            visible: text.length > 0
+            textFormat: Text.PlainText
             text: root.controller.searchBusy ? "Searching your connected indexers…" : root.controller.searchMessage
             color: Theme.secondary
             font.pixelSize: 14
@@ -140,6 +154,9 @@ Item {
             spacing: 8
             model: root.controller.searchResults
             reuseItems: true
+            populate: Transition {
+                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.motion }
+            }
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
             delegate: Rectangle {
                 id: result
@@ -149,7 +166,9 @@ Item {
                 implicitHeight: 84
                 radius: Theme.radius
                 color: Theme.surface
-                border.color: Theme.line
+                border.color: resultHover.hovered ? Theme.accent : Theme.line
+                Behavior on border.color { ColorAnimation { duration: Theme.fastMotion } }
+                HoverHandler { id: resultHover }
                 RowLayout {
                     anchors.fill: parent
                     anchors.margins: 12
@@ -160,6 +179,7 @@ Item {
                         spacing: 5
                         Label {
                             Layout.fillWidth: true
+                            textFormat: Text.PlainText
                             text: result.modelData.title || "Untitled result"
                             color: Theme.ink
                             font.pixelSize: 14
@@ -170,7 +190,8 @@ Item {
                         }
                         Label {
                             Layout.fillWidth: true
-                            text: root.humanSize(result.modelData.size) + " · " + (result.modelData.seeders || 0) + " seeders"
+                            textFormat: Text.PlainText
+                            text: Theme.humanSize(result.modelData.size) + " · " + (result.modelData.seeders || 0) + " seeders"
                                   + (result.modelData.provider ? " · " + result.modelData.provider : "")
                             color: Theme.secondary
                             font.pixelSize: 12
@@ -187,7 +208,7 @@ Item {
             Label {
                 anchors.centerIn: parent
                 width: Math.min(380, parent.width - 30)
-                visible: results.count === 0 && !root.controller.searchBusy
+                visible: results.count === 0 && !root.controller.searchBusy && !root.configuring && !root.controller.searchMessage.length
                 text: root.controller.searchFeed.length ? "Search your connected indexers above. Results appear here." : "Connect an indexer to start searching inside BitFly."
                 color: Theme.secondary
                 font.pixelSize: 14

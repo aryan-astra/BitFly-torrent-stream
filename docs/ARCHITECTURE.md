@@ -7,8 +7,9 @@ locally, CI uses MSVC 2022. Neither Electron nor embedded VLC is needed.
 
 The GUI thread owns QML, the controller, SQLite settings/queue/history and
 asynchronous owned VLC processes. A worker QThread owns the torrent engine,
-alert timer, verified-piece cache and loopback HTTP server. Queued invocations
-carry commands; copied QVariant snapshots carry UI state. libtorrent owns its
+verified-piece cache and loopback HTTP server. libtorrent wakes the worker when
+its alert queue becomes nonempty. A one-second timer drains any missed alerts.
+Queued invocations carry commands. Copied QVariant snapshots carry UI state. libtorrent owns its
 internal network/disk threads. HTTP never blocks waiting for pieces. Small
 settings transactions run on the UI thread; large media I/O belongs to libtorrent.
 
@@ -24,17 +25,19 @@ HTTP buffering and verified piece retention are bounded independently of file
 length. Content has native libtorrent disk storage: no unsafe partial-piece
 eviction or fictitious zero-storage promise. Disk limits use admission/pausing,
 not deletion of active media. Stream scheduling assigns deadlines only inside a
-bounded window ahead of the playhead, so one demand can never touch the whole
-torrent. Each session resolves its `save_path` against the storage root that was
+bounded window ahead of the playhead. Sliding the window updates the pieces
+entering and leaving it. A seek also reprioritizes the new head of the window.
+Each session resolves its `save_path` against the storage root that was
 current when it started; changing the root affects new sessions only, and the
 engine scans every known root for quota and cache accounting.
 
 Library artwork starts as deterministic local fallback art. Optional installed
 VLC scene capture reads the existing tokenized HTTP stream asynchronously, one
-owned decoder at a time with a 20-second deadline. The token is never persisted.
-Local custom artwork is bounded before decoding. PNGs use QSaveFile and hashed
-entry filenames; real/custom artwork survives metadata title changes. Only
-explicit successful library removal deletes the owned artwork.
+owned decoder at a time. A seek gets eight seconds before a fallback from the
+beginning, which gets twenty seconds. The token is never persisted.
+Local custom artwork is bounded before decoding. The cover and the frame have
+separate hashed PNG paths and a per-entry display preference. Deleting only
+downloaded media preserves these files, the queue and the saved stream.
 
 VLC, mpv and MPC-HC/BE are launched by absolute executable path and argument
 list, never a shell. Dedicated-instance options make process exit attributable
