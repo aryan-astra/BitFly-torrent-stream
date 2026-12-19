@@ -32,6 +32,8 @@ class ApplicationController : public QObject {
     Q_PROPERTY(
         bool generatePreviews MEMBER m_generatePreviews WRITE setGeneratePreviews NOTIFY changed)
     Q_PROPERTY(bool onlinePosters MEMBER m_onlinePosters WRITE setOnlinePosters NOTIFY changed)
+    Q_PROPERTY(QString posterStatus READ posterStatus NOTIFY posterStatusChanged)
+    Q_PROPERTY(bool posterBusy READ posterBusy NOTIFY posterStatusChanged)
     Q_PROPERTY(
         int downloadLimitKiB MEMBER m_downloadLimitKiB WRITE setDownloadLimitKiB NOTIFY changed)
     Q_PROPERTY(bool dhtEnabled MEMBER m_dhtEnabled WRITE setDhtEnabled NOTIFY changed)
@@ -63,7 +65,8 @@ class ApplicationController : public QObject {
     Q_PROPERTY(bool cloudflareBusy READ cloudflareBusy NOTIFY changed)
     Q_PROPERTY(QString cloudflareStatus READ cloudflareStatus NOTIFY changed)
   public:
-    explicit ApplicationController(QObject* parent = nullptr, QString directory = {});
+    explicit ApplicationController(QObject* parent = nullptr, QString directory = {},
+                                   QNetworkAccessManager* posterNetwork = nullptr);
     ~ApplicationController() override;
     QVariantList sessions() const {
         return m_sessions;
@@ -128,6 +131,9 @@ class ApplicationController : public QObject {
     void setReducedMotion(bool value);
     void setGeneratePreviews(bool value);
     void setOnlinePosters(bool value);
+    QString posterStatus() const;
+    bool posterBusy() const;
+    Q_INVOKABLE void findPosters();
     void setDownloadLimitKiB(int value);
     void setDhtEnabled(bool value);
     void setLocalDiscoveryEnabled(bool value);
@@ -189,6 +195,7 @@ class ApplicationController : public QObject {
   signals:
     void changed();
     void savedStreamsChanged();
+    void posterStatusChanged();
     void playbackEnded(QString id);
     void workerReady();
 
@@ -216,6 +223,7 @@ class ApplicationController : public QObject {
     SessionStore m_store;
     PreviewCapture* m_previews = nullptr;
     PosterService* m_posters = nullptr;
+    bool m_posterSaveFailed = false;
     SearchService* m_search = nullptr;
     UpdateService* m_updates = nullptr;
     NetworkAssistant* m_networkAssistant = nullptr;

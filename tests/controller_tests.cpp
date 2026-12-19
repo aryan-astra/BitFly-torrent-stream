@@ -12,6 +12,16 @@
 #include <QUuid>
 
 using namespace bitfly;
+class OfflinePosters final : public QNetworkAccessManager {
+  public:
+    QList<QUrl> requests;
+    QNetworkReply* createRequest(Operation, const QNetworkRequest& request, QIODevice*) override {
+        requests.append(request.url());
+        return QNetworkAccessManager::createRequest(
+            GetOperation, QNetworkRequest(QUrl("data:application/json,%7B%7D")), nullptr);
+    }
+};
+
 class ControllerTests final : public QObject {
     Q_OBJECT
     void seed(const QString& root, QVariantList history = {}) {
@@ -256,6 +266,63 @@ class ControllerTests final : public QObject {
             QVERIFY(!QFile::exists(poster));
         }
     }
+    void backfillsLegacyTitlesWithoutReplacingExplicitFrameChoices() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        seed(directory.path(),
+             {QVariantMap{{"id", id},
+                          {"name", "Dune"},
+                          {"artworkMode", "frame"},
+                          {"thumbnailKind", "frame"},
+                          {"frameRequested", true}},
+              QVariantMap{{"id", "audio"}, {"name", "Music"}, {"hasVideo", false}},
+              QVariantMap{{"id", "bad"}, {"name", "https://example.org/secret"}}});
+        QImage frame(480, 270, QImage::Format_RGB32);
+        frame.fill(Qt::red);
+        QVERIFY(writeArtworkImage(ownedFramePath(directory.path(), id), frame));
+        QImage poster(300, 450, QImage::Format_RGB32);
+        poster.fill(Qt::blue);
+        QBuffer jpeg;
+        QVERIFY(jpeg.open(QIODevice::WriteOnly));
+        QVERIFY(poster.save(&jpeg, "JPEG"));
+        OfflinePosters network;
+        {
+            ApplicationController controller(nullptr, directory.path(), &network);
+            QSignalSpy ready(&controller, &ApplicationController::workerReady);
+            QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 10000);
+            auto saved = [&] { return controller.savedStreams().first().toMap(); };
+            QVERIFY(network.requests.isEmpty());
+            QVERIFY(controller.posterStatus().isEmpty());
+            QCOMPARE(saved().value("thumbnailKind").toString(), "frame");
+            controller.findPosters();
+            controller.findPosters();
+            QVERIFY(controller.posterBusy());
+            QCOMPARE(network.requests.size(), 1);
+            QCOMPARE(network.requests.first(), QUrl("https://freeapi.pro/api/msearch?q=Dune"));
+            auto* service = controller.findChild<PosterService*>();
+            QVERIFY(service);
+            service->ready(id, jpeg.data());
+            QCOMPARE(saved().value("thumbnailKind").toString(), "poster");
+            QVERIFY(saved().value("hasFrame").toBool());
+            controller.setArtworkMode(id, "frame");
+            QCOMPARE(saved().value("thumbnailKind").toString(), "frame");
+            service->ready(id, jpeg.data());
+            QCOMPARE(saved().value("thumbnailKind").toString(), "frame");
+        }
+        {
+            ApplicationController controller(nullptr, directory.path(), &network);
+            QSignalSpy ready(&controller, &ApplicationController::workerReady);
+            QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 10000);
+            controller.findPosters();
+            QCOMPARE(network.requests.size(), 1);
+            QCOMPARE(controller.savedStreams().first().toMap().value("thumbnailKind").toString(),
+                     "frame");
+            controller.setArtworkMode(id, "cover");
+            QCOMPARE(controller.savedStreams().first().toMap().value("thumbnailKind").toString(),
+                     "poster");
+        }
+    }
     void switchesArtworkOfflineAndPurgesOnlyOwnedFiles() {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
@@ -300,6 +367,7 @@ class ControllerTests final : public QObject {
             QVERIFY(saved().value("hasFrame").toBool());
             QVERIFY(!QFile::exists(legacy));
             QCOMPARE(QImage(frame), still);
+            controller.setArtworkMode(id, "frame");
             controller.setOnlinePosters(true);
             QCOMPARE(saved().value("thumbnailKind").toString(), "frame");
             controller.setOnlinePosters(false);

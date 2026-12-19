@@ -106,7 +106,8 @@ static bool hasCachedMedia(const QVariantMap& row) {
            file.canonicalFilePath().startsWith(canonicalRoot + '/', Qt::CaseInsensitive);
 }
 
-ApplicationController::ApplicationController(QObject* parent, QString directory)
+ApplicationController::ApplicationController(QObject* parent, QString directory,
+                                             QNetworkAccessManager* posterNetwork)
     : QObject(parent),
       m_dataRoot(directory.isEmpty() ? dataRoot() : QDir(directory).absolutePath()),
       m_store(m_dataRoot + "/sessions.sqlite") {
@@ -146,19 +147,24 @@ ApplicationController::ApplicationController(QObject* parent, QString directory)
         m_releaseUrl = QUrl("https://github.com/aryan-astra/BitFly-torrent-stream/releases/latest");
     m_networkAssistant = new NetworkAssistant(this);
     connect(m_networkAssistant, &NetworkAssistant::changed, this, &ApplicationController::changed);
-    m_posters = new PosterService(m_network, this);
+    m_posters = new PosterService(posterNetwork ? *posterNetwork : m_network, this);
+    connect(m_posters, &PosterService::statusChanged, this,
+            &ApplicationController::posterStatusChanged);
     connect(m_posters, &PosterService::ready, this,
             [this](const QString& id, const QByteArray& jpeg) {
                 const auto entry = historyEntry(id);
-                if (!m_onlinePosters || m_stopping || m_removals.contains(id) ||
-                    entry.value("artworkMode") != "cover" || entry.value("hasCustomCover").toBool())
+                if (!m_onlinePosters || m_stopping || m_removals.value(id) == Removal::Forget ||
+                    entry.isEmpty() || entry.value("artworkChoice") == "frame" ||
+                    entry.value("hasCustomCover").toBool())
                     return;
                 if (writePoster(ownedPosterPath(m_dataRoot, id), jpeg))
                     artworkReady(id, "poster");
+                else
+                    m_posterSaveFailed = true;
             });
     m_previews = new PreviewCapture(this);
     connect(m_previews, &PreviewCapture::ready, this,
-            [this](QString id) { artworkReady(id, "frame"); });
+            [this](QString id) { artworkReady(id, "captured"); });
     connect(m_previews, &PreviewCapture::started, this, [this](QString id) {
         m_previewStatus[id] = "Generating video preview…";
         emit changed();
@@ -605,10 +611,19 @@ void ApplicationController::ensureThumbnail(QVariantMap& entry) {
     entry.remove("thumbTitle");
     const bool hasFrame = QFileInfo(frame).isFile();
     const bool hasPoster = QFileInfo(poster).isFile() && QImageReader(poster).size().isValid();
-    if (legacyEntry)
-        entry["artworkMode"] = custom || hasPoster ? "cover" : "frame";
-    if (m_onlinePosters && !custom && !hasFrame && !entry.value("frameRequested").toBool())
-        entry["artworkMode"] = "cover";
+    // Previous versions also marked automatic VLC captures as user requests. Retain those
+    // frames as fallbacks and track explicit choices separately from capture completion.
+    if (!entry.contains("artworkChoice")) {
+        if (entry.value("artworkMode") == "cover" && hasFrame && !hasPoster)
+            entry["artworkChoice"] = "cover";
+        else if (entry.value("artworkMode") == "frame" && (custom || hasPoster))
+            entry["artworkChoice"] = "frame";
+        else
+            entry["artworkChoice"] = "auto";
+    }
+    entry.remove("frameRequested");
+    const auto choice = entry.value("artworkChoice").toString();
+    entry["artworkMode"] = choice == "auto" ? (custom || hasPoster ? "cover" : "frame") : choice;
     const bool showFrame = entry.value("artworkMode") == "frame" && hasFrame;
     entry["hasPoster"] = hasPoster;
     entry["hasCustomCover"] = custom;
@@ -617,15 +632,11 @@ void ApplicationController::ensureThumbnail(QVariantMap& entry) {
                              : custom    ? "custom"
                              : hasPoster ? "poster"
                                          : "none";
-    if (m_onlinePosters && !m_stopping && !custom && !hasPoster &&
-        entry.value("artworkMode") == "cover") {
+    if (m_onlinePosters && !m_stopping && !custom && !hasPoster && choice != "frame" &&
+        entry.value("hasVideo", true).toBool()) {
         const auto name = entry.value("name").toString();
         const auto query = posterQuery(name);
-        // Older saved entries predate the video flag. Require evidence of a movie or series.
-        const bool likelyVideo = videoFile(name) || videoFile(entry.value("fileName").toString()) ||
-                                 query.series || query.year != 0;
-        if (entry.value("hasVideo", likelyVideo).toBool())
-            m_posters->enqueue(id, query);
+        m_posters->enqueue(id, query);
     }
     if (!showFrame && !custom && !hasPoster) {
         entry.remove("thumbnail");
@@ -1157,23 +1168,43 @@ void ApplicationController::setGeneratePreviews(bool value) {
 void ApplicationController::setOnlinePosters(bool value) {
     if (value == m_onlinePosters)
         return;
-    m_onlinePosters = value;
-    if (!value) {
-        m_posters->clear();
-    } else {
-        for (auto& item : m_history) {
-            auto entry = item.toMap();
-            const bool waitingForFrame = needsFrame(entry);
-            ensureThumbnail(entry);
-            if (waitingForFrame && !needsFrame(entry))
-                cancelPreview(entry.value("id").toString());
-            item = entry;
-        }
-        for (auto& item : m_sessions) {
-            auto row = item.toMap();
-            updateSessionArtwork(row, historyEntry(row.value("id").toString()));
-            item = row;
-        }
+    if (value) {
+        findPosters();
+        return;
+    }
+    m_onlinePosters = false;
+    m_posters->clear();
+    persist();
+    emit changed();
+}
+
+QString ApplicationController::posterStatus() const {
+    if (!m_onlinePosters)
+        return {};
+    if (!posterBusy() && m_posterSaveFailed)
+        return "Could not save some posters. Check available space.";
+    return m_posters->status();
+}
+
+bool ApplicationController::posterBusy() const {
+    return m_posters->busy();
+}
+
+void ApplicationController::findPosters() {
+    if (m_stopping || posterBusy())
+        return;
+    m_onlinePosters = true;
+    m_posterSaveFailed = false;
+    m_posters->resetResults();
+    for (auto& item : m_history) {
+        auto entry = item.toMap();
+        ensureThumbnail(entry);
+        item = entry;
+    }
+    for (auto& item : m_sessions) {
+        auto row = item.toMap();
+        updateSessionArtwork(row, historyEntry(row.value("id").toString()));
+        item = row;
     }
     persist();
     emit changed();
@@ -1235,7 +1266,8 @@ void ApplicationController::capturePreview(QString id, QUrl url, bool refresh) {
                        refresh ? QRandomGenerator::global()->bounded(30, 91) : 3);
 }
 void ApplicationController::artworkReady(QString id, QString kind) {
-    if (m_stopping || m_forgotten.contains(id) || m_removals.contains(id))
+    if (m_stopping || m_forgotten.contains(id) ||
+        (m_removals.contains(id) && (kind != "poster" || m_removals.value(id) == Removal::Forget)))
         return;
     cancelPreview(id);
     for (auto& value : m_history) {
@@ -1251,8 +1283,8 @@ void ApplicationController::artworkReady(QString id, QString kind) {
         }
         if (kind == "frame" || kind == "custom")
             m_posters->cancel(id);
-        row["artworkMode"] = kind == "frame" ? "frame" : "cover";
-        row["frameRequested"] = kind == "frame";
+        if (kind != "captured" && kind != "poster")
+            row["artworkChoice"] = kind == "frame" ? "frame" : "cover";
         if (kind == "custom" || kind == "reset")
             row["hasCustomCover"] = kind == "custom";
         ensureThumbnail(row);
@@ -1322,7 +1354,7 @@ void ApplicationController::refreshPreview(QString id) {
         fail("Resume this stream to capture a new frame.");
         return;
     }
-    if (historyEntry(id).value("artworkMode") != "frame")
+    if (historyEntry(id).value("artworkChoice") != "frame")
         artworkReady(id, "frame");
     requestPreview(id, true);
 }
