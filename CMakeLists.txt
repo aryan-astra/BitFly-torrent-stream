@@ -152,6 +152,7 @@ if(BUILD_TESTING)
     realLibtorrentStreamsRangesAndRestores:v2-corrupt-resume
     realLibtorrentStreamsRangesAndRestores:v1-quota
     realLibtorrentStreamsRangesAndRestores:v1-saver
+    realLibtorrentStreamsRangesAndRestores:v2-saver
     -o "${CMAKE_CURRENT_BINARY_DIR}/test-results/recovery.txt,txt" -o -,txt)
   set_tests_properties(recovery PROPERTIES TIMEOUT 300 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   add_test(NAME lifecycle COMMAND integration_tests
