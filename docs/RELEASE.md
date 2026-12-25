@@ -102,7 +102,9 @@ invalid feed on a subsequent release fails the build.
 To exercise deltas locally, add `-PreviousReleaseDir <directory>` to the
 packaging command and supply the previous tag's verified feed and full package.
 The packager applies each delta with `vpk delta patch` and requires the result
-to match the new full package's SHA-256. Each published feed includes only
+to match the new full package's SHA-256. If the patch leaves obsolete empty
+directories, the verifier removes only those extra directory entries from
+the scratch copy before comparing hashes. Each published feed includes only
 the packages attached to that tag. The previous full package and Velopack's
 local bookkeeping files stay out of the release.
 
