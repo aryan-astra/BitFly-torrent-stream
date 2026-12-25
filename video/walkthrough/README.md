@@ -1,6 +1,6 @@
 # BitFly in two minutes
 
-[Watch the film](https://aryan-astra.github.io/BitFly-torrent-stream/watch.html) · [1080p MP4](../../website/assets/BitFly.mp4) · [Windows downloads](https://github.com/aryan-astra/BitFly-torrent-stream/releases/latest)
+[Windows downloads](https://github.com/aryan-astra/BitFly-torrent-stream/releases/latest)
 
 This is a tour of the development build. The native Qt screens use demo data, including the library, progress, settings and search results. The magnet field, queue movements and playback diagrams are animated illustrations. The single-film magnet and the multi-film collection are separate examples. No live swarm, actual download speeds or active user library appear in the film.
 
@@ -39,7 +39,7 @@ npm run poster
 npm run render
 ```
 
-For Studio, run `npm run dev -- --no-open` and open its local URL. The media preparation step copies the mark, UI sounds and preview screenshots from the repository and pre-decodes the short 30 fps inserts into ignored frames. Remotion renders 3,600 frames at 1920 × 1080, with stereo AAC, into `out/BitFly.mp4`. The web copy uses H.264 with the MP4 index at the front for streaming.
+For Studio, run `npm run dev -- --no-open` and open its local URL. The media preparation step copies the mark, UI sounds and preview screenshots from the repository and pre-decodes the short 30 fps inserts into ignored frames. Remotion renders 3,600 frames at 1920 × 1080, with stereo AAC, into `out/BitFly.mp4`.
 
 ## Sources and credits
 

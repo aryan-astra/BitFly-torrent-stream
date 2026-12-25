@@ -4,11 +4,9 @@
 
 BitFly is an open-source torrent streaming app for Windows. Paste a magnet link or open a `.torrent` file, choose a video, and watch in VLC, mpv, MPC-HC or MPC-BE while BitFly downloads the rest.
 
-[![Watch the 2-minute BitFly walkthrough](website/assets/walkthrough.jpg)](https://aryan-astra.github.io/BitFly-torrent-stream/watch.html)
+**[Download stable v1.0.4](#get-bitfly)** · [Screenshots](#screenshots)
 
-**[Watch the 2-minute preview](https://aryan-astra.github.io/BitFly-torrent-stream/watch.html)** · [Download stable v1.0.4](#get-bitfly) · [Screenshots](#screenshots)
-
-The video and screenshots show the **development build**. The stable v1.0.4 release predates the redesigned interface, subtitle tools and Storage Saver.
+The screenshots show the **development build**. The stable v1.0.4 release predates the redesigned interface, subtitle tools and Storage Saver.
 
 [Project website](https://aryan-astra.github.io/BitFly-torrent-stream/) · [Guía en español](https://aryan-astra.github.io/BitFly-torrent-stream/es/) · [Guia em português](https://aryan-astra.github.io/BitFly-torrent-stream/pt-br/)
 
@@ -134,5 +132,3 @@ No BitFly account, ads or telemetry. See the [privacy notice](website/privacy.ht
 ## Credits and support
 
 Made by [Aryan Shukla](https://github.com/aryan-astra) · [MIT license](LICENSE) · [Donate via Buy Me a Coffee](https://buymeacoffee.com/ryanlovescaffeine)
-
-The walkthrough uses edited, muted excerpts from *Big Buck Bunny*, (c) copyright 2008, Blender Foundation / www.bigbuckbunny.org, under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). See the [walkthrough sources and credits](video/walkthrough/README.md).
