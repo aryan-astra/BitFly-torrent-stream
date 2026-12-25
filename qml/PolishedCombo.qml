@@ -7,6 +7,7 @@ ComboBox {
     property bool compact: false
     property string iconName
     property string placeholderText
+    onActivated: Theme.playSound("select")
     property int elide: Text.ElideRight
     readonly property color symbolColor: !enabled ? Theme.controlEdge : down ? Theme.accent : Theme.secondary
 
@@ -100,6 +101,7 @@ ComboBox {
     }
 
     popup: Popup {
+        onAboutToShow: Theme.playSound("press")
         y: root.height + 5
         width: Math.max(root.width, 156)
         padding: 5

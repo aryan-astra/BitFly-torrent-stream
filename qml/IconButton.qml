@@ -7,6 +7,8 @@ ToolButton {
     property string glyph
     property string hint
     property bool destructive: false
+    property string soundCue: destructive || iconName === "close" ? "back" : "press"
+    onClicked: Theme.playSound(soundCue)
     property int iconSize: 18
     readonly property color foreground: destructive && (hovered || visualFocus || down) ? Theme.danger
                                        : checked ? Theme.accent

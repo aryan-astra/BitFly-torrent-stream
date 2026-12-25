@@ -5,6 +5,8 @@ Button {
     id: root
     property string iconName
     property bool destructive: false
+    property string soundCue: destructive ? "back" : "press"
+    onClicked: Theme.playSound(soundCue)
     property color foreground: !enabled ? Theme.faint : destructive ? Theme.danger
                                : highlighted ? Theme.accentInk : Theme.ink
     implicitHeight: 32

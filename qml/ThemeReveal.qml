@@ -52,6 +52,7 @@ Item {
             returning = false
             progress = 0
             if (Theme.reducedMotion || !target || !target.visible || width <= 0 || height <= 0) {
+                if (sound) sound.play(toDark ? "dark" : "light")
                 switchRequested()
                 return
             }

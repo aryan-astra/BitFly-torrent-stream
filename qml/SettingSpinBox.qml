@@ -4,6 +4,7 @@ import QtQuick.Controls
 
 SpinBox {
     id: root
+    onValueModified: Theme.playSound("tick")
     implicitWidth: 138
     implicitHeight: 32
     padding: 2

@@ -3,6 +3,7 @@ import QtQuick.Controls
 
 Switch {
     id: root
+    onToggled: Theme.playSound(checked ? "select" : "back")
     implicitWidth: implicitContentWidth
     implicitHeight: 32
     padding: 0

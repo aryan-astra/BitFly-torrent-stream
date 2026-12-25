@@ -3,6 +3,8 @@ import QtQuick.Controls
 
 Button {
     id: root
+    property string soundCue: "press"
+    onClicked: Theme.playSound(soundCue)
     implicitHeight: 28
     horizontalPadding: 5
     verticalPadding: 0

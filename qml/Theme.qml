@@ -2,6 +2,13 @@ pragma Singleton
 import QtQuick
 
 QtObject {
+    // A blank cue lets actions with validation play feedback only after it succeeds or fails.
+    function playSound(cue: string) {
+        // qmllint disable unqualified
+        if (cue && typeof themeChime !== "undefined") themeChime.play(cue)
+        // qmllint enable unqualified
+    }
+
     function humanSize(bytes, empty = "0 B") {
         if (!(bytes > 0)) return empty
         const units = ["B", "KiB", "MiB", "GiB", "TiB"]
