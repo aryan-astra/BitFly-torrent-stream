@@ -55,7 +55,8 @@ endif()
 add_library(bitfly_stream STATIC src/stream/HttpServer.cpp src/stream/HttpServer.h)
 target_include_directories(bitfly_stream PUBLIC src)
 target_link_libraries(bitfly_stream PUBLIC Qt6::Core Qt6::Network)
-add_library(bitfly_torrent STATIC src/torrent/TorrentEngine.cpp src/torrent/TorrentEngine.h)
+add_library(bitfly_torrent STATIC src/torrent/TorrentEngine.cpp src/torrent/TorrentEngine.h
+    src/torrent/StreamingDisk.cpp)
 add_library(bitfly_rules STATIC src/torrent/StreamingRules.cpp)
 target_include_directories(bitfly_rules PUBLIC src)
 target_link_libraries(bitfly_rules PUBLIC Qt6::Core)
@@ -78,6 +79,9 @@ target_compile_definitions(bitfly_app PRIVATE BITFLY_VERSION="${PROJECT_VERSION}
 target_link_libraries(bitfly_app PUBLIC bitfly_stream bitfly_torrent bitfly_platform Qt6::Gui Qt6::Network)
 qt_add_executable(BitFly WIN32 src/main.cpp src/app/ThemeChime.h)
 if(MINGW)
+  foreach(target BitFly bitfly_app bitfly_platform bitfly_torrent bitfly_rules bitfly_stream)
+    target_compile_options(${target} PRIVATE "$<$<CONFIG:Release>:-Os>")
+  endforeach()
   target_link_options(BitFly PRIVATE "$<$<CONFIG:Release,MinSizeRel>:-s>")
 endif()
 target_include_directories(BitFly PRIVATE packaging)
@@ -136,6 +140,7 @@ if(BUILD_TESTING)
     realLibtorrentStreamsRangesAndRestores:v1-corrupt-resume
     realLibtorrentStreamsRangesAndRestores:v2-corrupt-resume
     realLibtorrentStreamsRangesAndRestores:v1-quota
+    realLibtorrentStreamsRangesAndRestores:v1-saver
     -o "${CMAKE_CURRENT_BINARY_DIR}/test-results/recovery.txt,txt" -o -,txt)
   set_tests_properties(recovery PROPERTIES TIMEOUT 300 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   add_test(NAME lifecycle COMMAND integration_tests
