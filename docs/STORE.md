@@ -106,6 +106,13 @@ $display = if ($env:BITFLY_STORE_DISPLAY_NAME) { $env:BITFLY_STORE_DISPLAY_NAME 
       on external dependencies (10.2.4), privacy (10.5), content rights,
       age ratings and user-generated content. Check rights for the review
       media and sample artwork. Provide a working support contact.
+- [ ] Check [financial transactions (§10.8)](https://learn.microsoft.com/windows/apps/publish/store-policies#108-financial-transactions).
+      Identify Buy Me a Coffee in Partner Center for builds that include Donate.
+      The button opens the system browser. Support is voluntary and unlocks
+      no content. Verify the checkout and confirmation flow before submission.
+- [ ] Confirm TheSubtitleDB's terms and update the privacy declaration for
+      optional title, episode and language lookups. Test both local attachment
+      and the default state with automatic subtitle search disabled.
 - [ ] Verify [third-party notices](../THIRD_PARTY_NOTICES.md), actual deployed
       DLLs, compatible distribution terms and the corresponding source offer.
       For [Qt LGPL](https://www.qt.io/development/open-source-lgpl-obligations),
