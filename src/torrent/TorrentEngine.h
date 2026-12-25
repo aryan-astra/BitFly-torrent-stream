@@ -44,6 +44,7 @@ class TorrentEngine final : public QObject, public ByteSource {
     void setNetworkLimits(int connections, int uploadKiB, int downloadKiB = 0);
     void setDiscovery(bool dht, bool lsd, bool portMapping);
     void setStreamAheadBytes(qint64 bytes);
+    void setStorageSaver(bool enabled);
     void setStorageRoot(QString path);
     void adoptStorageRoots(QStringList roots);
     void purge(QString sessionId);
@@ -78,6 +79,7 @@ class TorrentEngine final : public QObject, public ByteSource {
                     const QString& existingDir = {}, bool notifyAdded = false,
                     const QString& originalPath = {});
     void configureFiles(Torrent& t);
+    void updateSaverConnections();
     void detachTorrent(Torrent& torrent);
     bool ownsDirectory(const QString& dir, const QString& id) const;
     bool removeOwnedDirectory(const QString& dir, const QString& id) const;
@@ -127,6 +129,9 @@ class TorrentEngine final : public QObject, public ByteSource {
     int m_resumePending = 0;
     bool m_stopping = false;
     bool m_storagePressure = false;
+    bool m_storageSaver = false;
+    int m_peerDelaySeconds = -1;
+    bool m_closeRedundantPeers = true;
     QElapsedTimer m_uptime, m_lastDiskScan;
 };
 } // namespace bitfly

@@ -1,4 +1,5 @@
 #include "TorrentEngine.h"
+#include "StreamingDisk.h"
 
 #include <QCollator>
 #include <QDir>
@@ -48,6 +49,14 @@ constexpr int MaxTorrentPieces = 2000000;
 constexpr int MaxPieceBytes = 16 * 1024 * 1024;
 constexpr int MaxSessions = 256;
 constexpr int MaxStreamWindowPieces = 4096;
+constexpr int SaverLookAhead = 16 * 1024 * 1024;
+
+void forgetPayload(lt::add_torrent_params& params) {
+    params.have_pieces.clear();
+    params.verified_pieces.clear();
+    params.unfinished_pieces.clear();
+    params.flags &= ~lt::torrent_flags::seed_mode;
+}
 
 lt::settings_pack tunedSettings(int connections, int uploadKiB, int downloadKiB, bool dht, bool lsd,
                                 bool portMapping) {
@@ -232,6 +241,13 @@ struct TorrentEngine::Torrent {
     QSet<int> playableFiles;
     bool needsSelection = false, prioritiesPending = false;
     int applyingFile = -1;
+    bool storageSaver = false;
+    int storageRollovers = 0;
+    QSet<int> issuedPieces;
+
+    QString dataPath() const {
+        return QDir(dir).filePath(storageSaver ? VolatileDirectory : "data");
+    }
 
     std::vector<lt::download_priority_t> priorities(int index) const {
         std::vector<lt::download_priority_t> result(size_t(files.size()), lt::dont_download);
@@ -248,7 +264,8 @@ struct TorrentEngine::Torrent {
         prioritiesPending = true;
         applyingFile = selected;
         handle.set_flags(lt::torrent_flags::upload_mode);
-        handle.prioritize_files(priorities(applyingFile));
+        // In saver mode only explicit piece deadlines may request payload.
+        handle.prioritize_files(priorities(storageSaver ? -1 : applyingFile));
     }
     qint64 lastDemandMs = -1, metadataStartedMs = -1, lastWindowOffset = 0;
     bool metadataChecked = false, userPaused = false, streamReadyEmitted = false;
@@ -265,9 +282,11 @@ TorrentEngine::TorrentEngine(QString cacheRoot, QObject* parent) : QObject(paren
         QTimer::singleShot(0, this, [this, rootError] { emit error(rootError); });
         return;
     }
-    m_session = std::make_unique<lt::session>(tunedSettings(m_connectionsLimit, m_uploadLimitKiB,
-                                                            m_downloadLimitKiB, m_dhtEnabled,
-                                                            m_lsdEnabled, m_portMappingEnabled));
+    lt::session_params parameters(tunedSettings(m_connectionsLimit, m_uploadLimitKiB,
+                                                m_downloadLimitKiB, m_dhtEnabled, m_lsdEnabled,
+                                                m_portMappingEnabled));
+    parameters.disk_io_constructor = makeStreamingDisk;
+    m_session = std::make_unique<lt::session>(std::move(parameters));
     m_uptime.start();
     m_lastDiskScan.invalidate();
     // libtorrent notifies on the transition from an empty alert queue. Only wake
@@ -488,7 +507,11 @@ void TorrentEngine::addTorrent(const QString& id, const QString& input, bool res
         emit error("Could not mark managed torrent storage as app-owned.");
         return;
     }
-    const QString dataDir = QDir(dir).filePath("data");
+    // A session keeps the storage backend it was created with. In particular
+    // switching this preference must never convert or purge retained payloads.
+    const QString volatileDir = QDir(dir).filePath(VolatileDirectory);
+    const bool storageSaver = restoring ? QFileInfo(volatileDir).isDir() : m_storageSaver;
+    const QString dataDir = storageSaver ? volatileDir : QDir(dir).filePath("data");
     QDir().mkpath(dataDir);
     const QString canonicalRoot = managedRootFor(dir);
     const QString canonicalData = QFileInfo(dataDir).canonicalFilePath();
@@ -580,6 +603,8 @@ void TorrentEngine::addTorrent(const QString& id, const QString& input, bool res
     }
     params.file_priorities.clear();
     params.piece_priorities.clear();
+    if (storageSaver)
+        forgetPayload(params);
     params.flags &= ~lt::torrent_flags::auto_managed;
     params.flags |= lt::torrent_flags::duplicate_is_error | lt::torrent_flags::upload_mode;
     if (!params.ti) {
@@ -593,6 +618,7 @@ void TorrentEngine::addTorrent(const QString& id, const QString& input, bool res
     }
     auto* t = new Torrent;
     t->id = id;
+    t->storageSaver = storageSaver;
     t->dir = dir;
     t->input = input;
     t->reusedRetained = retained;
@@ -600,6 +626,7 @@ void TorrentEngine::addTorrent(const QString& id, const QString& input, bool res
     t->requestedFile = savedFile;
     params.userdata = t;
     m_torrents.insert(id, t);
+    updateSaverConnections();
     m_session->async_add_torrent(std::move(params));
     if (!restoring || notifyAdded)
         emit sessionAdded(id, input);
@@ -732,7 +759,7 @@ void TorrentEngine::configureFiles(Torrent& t) {
         }
         return;
     }
-    if (ti->files().file_size(lt::file_index_t(t.selected)) > m_diskQuotaLimit) {
+    if (!t.storageSaver && ti->files().file_size(lt::file_index_t(t.selected)) > m_diskQuotaLimit) {
         t.error = "Selected media is larger than the configured cache quota.";
         t.handle.pause();
         emit selectionRejected(t.id, t.selected);
@@ -763,8 +790,12 @@ void TorrentEngine::configureFiles(Torrent& t) {
 }
 
 bool TorrentEngine::selectedFilesFit(const Torrent& changed, int changedIndex) const {
+    if (changed.storageSaver)
+        return true;
     qint64 remaining = 0;
     for (const auto* t : m_torrents) {
+        if (t->storageSaver)
+            continue;
         const auto ti = t->handle.is_valid() ? t->handle.torrent_file() : nullptr;
         if (!ti)
             continue;
@@ -797,7 +828,9 @@ void TorrentEngine::select(QString sessionId, int fileIndex) {
     if (!t->metadataChecked) {
         t->requestedFile = fileIndex;
         t->userPaused = false;
-        if (t->handle.is_valid() && !t->handle.torrent_file() && !m_storagePressure)
+        updateSaverConnections();
+        if (t->handle.is_valid() && !t->handle.torrent_file() &&
+            (t->storageSaver || !m_storagePressure))
             t->handle.resume();
         return;
     }
@@ -806,7 +839,7 @@ void TorrentEngine::select(QString sessionId, int fileIndex) {
         emit selectionRejected(sessionId, fileIndex);
         return;
     }
-    if (ti->files().file_size(lt::file_index_t(fileIndex)) > m_diskQuotaLimit) {
+    if (!t->storageSaver && ti->files().file_size(lt::file_index_t(fileIndex)) > m_diskQuotaLimit) {
         emit selectionRejected(sessionId, fileIndex);
         emit error("Selected media is larger than the configured cache quota.");
         return;
@@ -819,10 +852,11 @@ void TorrentEngine::select(QString sessionId, int fileIndex) {
     resetStreamWindow(*t);
     t->streamReadyEmitted = false;
     t->userPaused = false;
+    updateSaverConnections();
     if (t->selected == fileIndex && !t->stream.id.isEmpty() && t->error.isEmpty()) {
         // Play can arrive while the automatic selection is already buffering.
         // Keep its peers and pending reads instead of interrupting the transfer.
-        if (!t->prioritiesPending && !m_storagePressure) {
+        if (!t->prioritiesPending && (t->storageSaver || !m_storagePressure)) {
             t->handle.resume();
             maybeStreamReady(*t);
         }
@@ -841,13 +875,14 @@ void TorrentEngine::select(QString sessionId, int fileIndex) {
 void TorrentEngine::pause(QString sessionId, bool paused) {
     if (auto* t = m_torrents.value(sessionId, nullptr)) {
         t->userPaused = paused;
+        updateSaverConnections();
         if (!t->handle.is_valid())
             return;
         if (paused) {
             resetStreamWindow(*t);
             t->handle.pause();
-        } else if (m_storagePressure || !t->error.isEmpty() || t->needsSelection ||
-                   t->prioritiesPending)
+        } else if ((m_storagePressure && !t->storageSaver) || !t->error.isEmpty() ||
+                   t->needsSelection || t->prioritiesPending)
             t->handle.pause();
         else {
             if (!t->metadataChecked)
@@ -896,6 +931,7 @@ void TorrentEngine::remove(QString sessionId, bool deleteData) {
     }
     QFile::remove(QDir(t->dir).filePath(".bitfly-session"));
     m_torrents.remove(sessionId);
+    updateSaverConnections();
     resetStreamWindow(*t);
     const bool hasHandle = m_session && t->handle.is_valid();
     t->deleteDataOnRemove = deleteData;
@@ -959,8 +995,8 @@ void TorrentEngine::demandBackground(const QString& id, qint64 offset, qint64 le
 }
 
 void TorrentEngine::schedule(Torrent& t, qint64 offset, qint64 length, bool background) {
-    if (m_stopping || m_storagePressure || t.userPaused || t.prioritiesPending ||
-        !t.error.isEmpty())
+    if (m_stopping || (m_storagePressure && !t.storageSaver) || t.userPaused ||
+        t.prioritiesPending || !t.error.isEmpty())
         return;
     auto reads =
         scheduledPieces(t.fileOffset, t.stream.size, offset, std::min(length, StartupBytes),
@@ -972,6 +1008,14 @@ void TorrentEngine::schedule(Torrent& t, qint64 offset, qint64 length, bool back
         t.lastWindowOffset = offset;
         t.demandLength = std::min(length, StartupBytes);
         applyStreamWindow(t, offset);
+        if (t.storageSaver && t.streamReadyEmitted && length > 64 * 1024) {
+            // Keep verified look-ahead in the shared LRU. These copies stay
+            // readable when libtorrent releases its backing blocks.
+            for (int piece = t.window.first;
+                 piece >= 0 && piece <= t.window.last() && reads.size() < CachePieceLookAhead;
+                 ++piece)
+                reads.append(piece);
+        }
     }
     reads.removeIf([&](int piece) { return m_cache.contains(cacheKey(t.id, piece)); });
     if (reads.isEmpty())
@@ -980,7 +1024,11 @@ void TorrentEngine::schedule(Torrent& t, qint64 offset, qint64 length, bool back
     // Let an older connection or a container probe advance one piece at a
     // time without pulling the playback window back to its own position.
     if (background && t.backgroundDeadlines.size() < 2 && !t.window.contains(head) &&
-        !t.backgroundDeadlines.contains(head) && !t.readPending.contains(head)) {
+        !t.backgroundDeadlines.contains(head) && !t.readPending.contains(head) &&
+        (!t.storageSaver ||
+         !needsStorageReset(t.issuedPieces, {head}, StreamStorageBytes / t.pieceSize))) {
+        if (t.storageSaver)
+            t.issuedPieces.insert(head);
         t.backgroundDeadlines.insert(head);
         t.handle.set_piece_deadline(lt::piece_index_t(head), 1000, {});
     }
@@ -1004,12 +1052,45 @@ void TorrentEngine::applyStreamWindow(Torrent& t, qint64 offset) {
                            : std::min(StartupBytes, t.stream.size);
     const qint64 now = m_uptime.elapsed();
     const auto& old = t.window;
+    const auto ahead =
+        t.storageSaver ? std::min<qint64>(SaverLookAhead, m_streamAheadBytes) : m_streamAheadBytes;
+    if (t.storageSaver && t.streamReadyEmitted) {
+        // Skip the verified prefix after a reset, so peers can download beyond
+        // it while the player is still consuming the prefetched bytes.
+        const auto buffered = cachedBytes(t, offset, ahead, nullptr);
+        if (buffered >= t.demandLength && t.demandLength <= 64 * 1024)
+            return;
+        offset += buffered;
+    }
     auto next = planStreamWindow(old, now, t.fileOffset, end, offset, t.demandLength, t.pieceSize,
-                                 t.pieceCount, m_streamAheadBytes, t.payloadRate);
+                                 t.pieceCount, ahead, t.payloadRate);
     if (next.first < 0 || (next.first == old.first && next.requestedLast == old.requestedLast &&
                            next.last() == old.last()))
         return;
-    const bool seek = next.seeksFrom(old);
+    bool seek = next.seeksFrom(old);
+    if (t.storageSaver) {
+        QSet<int> requested;
+        for (int piece = next.first; piece <= next.last(); ++piece)
+            requested.insert(piece);
+        if (!t.streamReadyEmitted)
+            requested.unite(t.bootstrapPieces);
+        if (needsStorageReset(t.issuedPieces, requested, StreamStorageBytes / t.pieceSize)) {
+            // libtorrent 2.0 cannot retract a single HAVE. Reset the picker
+            // before the disk backend releases any blocks. The separate
+            // verified LRU still serves recent player reads across this reset.
+            t.handle.clear_piece_deadlines();
+            std::vector<std::pair<lt::piece_index_t, lt::download_priority_t>> unwanted;
+            for (int piece : std::as_const(t.issuedPieces))
+                unwanted.emplace_back(lt::piece_index_t(piece), lt::dont_download);
+            t.handle.prioritize_pieces(unwanted);
+            t.handle.force_recheck();
+            t.issuedPieces.clear();
+            t.unavailable.clear();
+            ++t.storageRollovers;
+            seek = true;
+        }
+        t.issuedPieces.unite(requested);
+    }
     if (seek) {
         // Empty the time-critical queue before posting the new head. This
         // also lets libtorrent cancel outstanding non-critical requests.
@@ -1048,7 +1129,8 @@ void TorrentEngine::resetStreamWindow(Torrent& t) {
 
 void TorrentEngine::requestPieceReads(Torrent& t) {
     if (!t.handle.is_valid() || t.prioritiesPending || t.userPaused || m_stopping ||
-        m_storagePressure || !t.error.isEmpty() || t.readPending.size() >= CacheConcurrentReads)
+        (m_storagePressure && !t.storageSaver) || !t.error.isEmpty() ||
+        t.readPending.size() >= CacheConcurrentReads)
         return;
     for (int piece : std::as_const(t.readWanted)) {
         if (t.readPending.size() >= CacheConcurrentReads)
@@ -1118,7 +1200,7 @@ void TorrentEngine::cachePiece(const QString& key, QByteArray bytes) {
 
 void TorrentEngine::maybeStreamReady(Torrent& t) {
     if (t.streamReadyEmitted || t.stream.size <= 0 || t.userPaused || t.prioritiesPending ||
-        m_storagePressure || !t.error.isEmpty() || m_stopping)
+        (m_storagePressure && !t.storageSaver) || !t.error.isEmpty() || m_stopping)
         return;
     const qint64 target = std::min(StartupBytes, t.stream.size);
     const qint64 buffered = cachedBytes(t, 0, target, nullptr);
@@ -1163,7 +1245,7 @@ void TorrentEngine::setCacheLimitBytes(qint64 bytes) {
     m_diskQuotaLimit = std::max<qint64>(0, bytes);
     for (auto* t : m_torrents) {
         const auto ti = t->handle.is_valid() ? t->handle.torrent_file() : nullptr;
-        if (!ti || t->selected < 0)
+        if (!ti || t->selected < 0 || t->storageSaver)
             continue;
         if (!selectedFilesFit(*t, t->selected)) {
             t->error =
@@ -1204,10 +1286,38 @@ void TorrentEngine::setDiscovery(bool dht, bool lsd, bool portMapping) {
     m_session->apply_settings(settings);
 }
 
+void TorrentEngine::setStorageSaver(bool enabled) {
+    m_storageSaver = enabled;
+}
+
+void TorrentEngine::updateSaverConnections() {
+    const bool needed = std::any_of(m_torrents.cbegin(), m_torrents.cend(), [](const Torrent* t) {
+        return t->storageSaver && !t->userPaused;
+    });
+    if (!m_session || needed == (m_peerDelaySeconds >= 0))
+        return;
+    // Each completed window looks finished to libtorrent. Keep its seeders
+    // between windows and allow prompt reconnection after force_recheck.
+    // These settings are session-wide. Restore them when saver playback stops.
+    lt::settings_pack settings;
+    if (needed) {
+        const auto previous = m_session->get_settings();
+        m_closeRedundantPeers = previous.get_bool(lt::settings_pack::close_redundant_connections);
+        m_peerDelaySeconds = previous.get_int(lt::settings_pack::min_reconnect_time);
+    }
+    settings.set_bool(lt::settings_pack::close_redundant_connections,
+                      !needed && m_closeRedundantPeers);
+    settings.set_int(lt::settings_pack::min_reconnect_time, needed ? 1 : m_peerDelaySeconds);
+    m_session->apply_settings(settings);
+    if (!needed)
+        m_peerDelaySeconds = -1;
+}
+
 void TorrentEngine::setStreamAheadBytes(qint64 bytes) {
     m_streamAheadBytes = std::clamp<qint64>(bytes, 8LL * 1024 * 1024, 8LL * 1024 * 1024 * 1024);
     for (auto* t : m_torrents)
-        if (t->metadataChecked && t->selected >= 0 && !t->userPaused && !m_storagePressure)
+        if (t->metadataChecked && t->selected >= 0 && !t->userPaused &&
+            (t->storageSaver || !m_storagePressure))
             applyStreamWindow(*t, t->lastWindowOffset);
 }
 
@@ -1327,10 +1437,12 @@ void TorrentEngine::scanManagedStorage() {
         if (t->handle.is_valid()) {
             const bool active =
                 t->lastDemandMs >= 0 && m_uptime.elapsed() - t->lastDemandMs < 120000;
-            if (m_storagePressure && (!active || atQuota || available < LowDiskFreeBytes))
+            if (!t->storageSaver && m_storagePressure &&
+                (!active || atQuota || available < LowDiskFreeBytes))
                 t->handle.pause();
-            else if (!m_storagePressure && !t->userPaused && t->error.isEmpty() &&
-                     !t->prioritiesPending && (!t->metadataChecked || t->selected >= 0))
+            else if ((t->storageSaver || !m_storagePressure) && !t->userPaused &&
+                     t->error.isEmpty() && !t->prioritiesPending &&
+                     (!t->metadataChecked || t->selected >= 0))
                 t->handle.resume();
         }
 }
@@ -1411,7 +1523,7 @@ void TorrentEngine::poll() {
             Torrent* t = nullptr;
             for (auto* candidate : m_torrents)
                 if (candidate == cookie &&
-                    sameManagedPath(QDir(candidate->dir).filePath("data"),
+                    sameManagedPath(candidate->dataPath(),
                                     QString::fromStdString(added->params.save_path))) {
                     t = candidate;
                     break;
@@ -1419,7 +1531,7 @@ void TorrentEngine::poll() {
             Torrent* removing = nullptr;
             for (auto* candidate : m_removing)
                 if (candidate == cookie &&
-                    sameManagedPath(QDir(candidate->dir).filePath("data"),
+                    sameManagedPath(candidate->dataPath(),
                                     QString::fromStdString(added->params.save_path))) {
                     removing = candidate;
                     break;
@@ -1438,7 +1550,7 @@ void TorrentEngine::poll() {
                 t->metadataStartedMs = m_uptime.elapsed();
                 if (t->handle.torrent_file())
                     validateMetadata(*t);
-                else if (t->userPaused || m_storagePressure)
+                else if (t->userPaused || (m_storagePressure && !t->storageSaver))
                     t->handle.pause();
                 else
                     t->handle.resume();
@@ -1512,6 +1624,8 @@ void TorrentEngine::poll() {
             for (auto* t : m_torrents)
                 if (t->handle == done->handle) {
                     auto params = done->params;
+                    if (t->storageSaver)
+                        forgetPayload(params);
                     // A save may race the disk thread's priority update. Record
                     // the user's choice, including an all-zero pending selection.
                     if (t->metadataChecked) {
@@ -1586,7 +1700,8 @@ void TorrentEngine::poll() {
     if (!m_stopping && m_session) {
         for (auto* t : m_torrents) {
             if (!t->prioritiesPending || !t->handle.is_valid() ||
-                t->handle.get_file_priorities() != t->priorities(t->applyingFile))
+                t->handle.get_file_priorities() !=
+                    t->priorities(t->storageSaver ? -1 : t->applyingFile))
                 continue;
             t->prioritiesPending = false;
             if (t->applyingFile != t->selected) {
@@ -1596,7 +1711,7 @@ void TorrentEngine::poll() {
             if (t->selected < 0 || !t->error.isEmpty())
                 continue;
             t->handle.unset_flags(lt::torrent_flags::upload_mode);
-            if (!t->userPaused && !m_storagePressure) {
+            if (!t->userPaused && (t->storageSaver || !m_storagePressure)) {
                 t->handle.resume();
                 maybeStreamReady(*t);
             }
@@ -1620,12 +1735,14 @@ QVariantMap TorrentEngine::snapshot(Torrent& t) {
                     {"selected", t.selected},
                     {"needsSelection", t.needsSelection},
                     {"input", t.input},
-                    {"savePath", QDir::toNativeSeparators(QDir(t.dir).filePath("data"))}};
+                    {"storageSaver", t.storageSaver},
+                    {"storageRollovers", t.storageRollovers},
+                    {"savePath", QDir::toNativeSeparators(t.dataPath())}};
     if (t.metadataChecked && t.handle.is_valid()) {
         const auto s = t.handle.status({});
         if (t.needsSelection && t.error.isEmpty())
             out["state"] = "Choose a file";
-        else if (t.userPaused || m_storagePressure || !t.error.isEmpty())
+        else if (t.userPaused || (m_storagePressure && !t.storageSaver) || !t.error.isEmpty())
             out["state"] = "paused";
         else
             out["state"] = t.prioritiesPending ? "preparing" : statusName(s.state);
@@ -1658,7 +1775,7 @@ QVariantMap TorrentEngine::snapshot(Torrent& t) {
             bootstrap = double(present) / t.bootstrapPieces.size();
         }
         out["buffer"] = std::min(startupTarget ? double(buffered) / startupTarget : 0.0, bootstrap);
-    } else if (t.userPaused || m_storagePressure || !t.error.isEmpty()) {
+    } else if (t.userPaused || (m_storagePressure && !t.storageSaver) || !t.error.isEmpty()) {
         out["state"] = "paused";
     } else if (t.metadataStartedMs >= 0 && m_uptime.elapsed() - t.metadataStartedMs >= 30000) {
         // A slow magnet can still resolve. Do not turn a wait into a permanent error.
