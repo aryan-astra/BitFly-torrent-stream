@@ -54,6 +54,7 @@ BitFly supports **v1, v2 and hybrid torrents**. Playback depends on the swarm: h
 Use **Ctrl+1** through **Ctrl+4** for Library, Queue, Search and Settings. The sun and moon switch changes the theme. **Settings → General → Reduce motion** skips the transition.
 
 - **Active sessions.** File selection, progress, buffer state and player controls in one place.
+- **Subtitles.** Choose **CC** beside the current video to attach an SRT, VTT, ASS or SSA file. You can also search by title and language, then select a release to download and attach it. VLC can load the file while playing. Other supported players use it at launch.
 - **Saved streams.** Scroll, drag or use the arrow keys to browse cards, or switch to the grid. Choose **Play** even on a saved link. BitFly reconnects and downloads any missing pieces.
 - **Find a stream.** Use the bottom field in Library to filter by title or filename. Narrow the list to **On device** or **Links only**, and sort by date, title or size. **Ctrl+F** opens this filter unless you’re on Search, where it focuses the search field.
 - **Search across BitFly.** Press **Ctrl+3** and type a title or filename to find saved streams, active videos and queued items together. To include online results, [connect an indexer](docs/SEARCH.md) and submit the query.
@@ -68,6 +69,8 @@ Use **Ctrl+1** through **Ctrl+4** for Library, Queue, Search and Settings. The s
 | --- | --- |
 | **General → Media player** | Click **Choose player…** and select a detected player or **Browse…** for a trusted local `.exe` that accepts an HTTP stream URL. This sets the default for BitFly only. Windows file associations stay unchanged. |
 | **General → Download folder** | Choose where new sessions save files. BitFly manages the cache automatically. Existing files stay in place. |
+| **General → Storage Saver** | Enable this before adding a stream to hold video pieces in a limited memory buffer. Old pieces expire as you watch. Rewinding may use extra data and require peers. Existing downloads stay on disk. |
+| **General → Find missing subtitles** | Off by default. If BitFly finds no existing track, it can look up the title and preferred language on [TheSubtitleDB](https://github.com/thesubtitledb/subtitledb-integrations). It remembers your choice per file. After a miss, automatic lookup waits 24 hours. Manual search is always available. |
 | **Network** | Adjust bandwidth, peer limits and discovery. New profiles start with unlimited downloads, a 256 KiB/s upload limit and 100–400 peer slots based on CPU capacity. |
 | **Network → Cloudflare One Client** | Turn on controls for a separately installed client. The integration starts off. Turning it off leaves any existing connection alone. |
 | **Advanced** | Adjust read-ahead (256 MiB by default), choose a seeding duration after playback (off by default) or inspect stream details. BitTorrent can still upload pieces during downloads. |
