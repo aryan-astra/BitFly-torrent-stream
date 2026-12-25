@@ -1,11 +1,73 @@
+#include "../src/app/InteractionSound.h"
 #include "../src/app/Renderer.h"
 #include <QTest>
+#include <algorithm>
 
 using namespace bitfly;
 
 class RendererTests : public QObject {
     Q_OBJECT
   private slots:
+    void bundledSoundsRenderAndDrain() {
+        for (const auto* name :
+             {"press", "select", "back", "confirm", "error", "light", "dark", "tick"}) {
+            sound::Queue queue;
+            sound::Mixer mixer;
+            sound::Samples pcm;
+            QVERIFY2(queue.push({sound::namedCue(QString::fromLatin1(name))}), name);
+            int peak = 0, blocks = 0;
+            while (mixer.render(queue.take(), pcm)) {
+                for (auto value : pcm)
+                    peak = std::max(peak, std::abs(int(value)));
+                QVERIFY2(++blocks <= 100, name);
+            }
+            QVERIFY2(peak > 100 && peak < 31000, name);
+        }
+    }
+    void repeatsStayBoundedAndDoNotSuppressResults() {
+        using namespace std::chrono_literals;
+        using sound::Cue;
+        sound::Queue queue;
+        const auto now = sound::Queue::Clock::time_point{};
+        QVERIFY(!queue.push({sound::namedCue(u"unknown")}, now));
+        QVERIFY(queue.push({Cue::Press}, now));
+        for (int i = 0; i < 1000; ++i)
+            QVERIFY(!queue.push({Cue::Tick}, now + 20ms));
+        QVERIFY(queue.push({Cue::Error}, now + 20ms));
+        const auto requests = queue.take();
+        QCOMPARE(requests[sound::Control].cue, Cue::Press);
+        QCOMPARE(requests[sound::Notice].cue, Cue::Error);
+        QVERIFY(queue.empty());
+        QVERIFY(!queue.push({Cue::Tick}, now + 39ms));
+        QVERIFY(queue.push({Cue::Tick}, now + 40ms));
+    }
+    void interruptionReleasesOnlyTheTheme() {
+        using sound::Cue;
+        sound::Mixer mixed, control;
+        sound::Queue queue;
+        sound::Samples pcm, reference;
+        QVERIFY(queue.push({Cue::Dark}));
+        QVERIFY(mixed.render(queue.take(), pcm));
+        QVERIFY(queue.push({Cue::StopReveal}));
+        QVERIFY(queue.push({Cue::Tick, -0.18f}));
+        QVERIFY(mixed.render(queue.take(), pcm));
+        QVERIFY(mixed.render({}, pcm));
+        sound::Queue tick;
+        QVERIFY(tick.push({Cue::Tick, -0.18f}));
+        QVERIFY(control.render(tick.take(), reference));
+        QVERIFY(control.render({}, reference));
+        QVERIFY(pcm == reference);
+    }
+    void shortenedRevealsFadeAndStopOnTime() {
+        sound::Queue queue;
+        sound::Mixer mixer;
+        sound::Samples pcm;
+        QVERIFY(queue.push({sound::Cue::Light, 0, 30}));
+        for (int i = 0; i < 3; ++i)
+            QVERIFY(mixer.render(queue.take(), pcm));
+        QCOMPARE(pcm.back(), 0);
+        QVERIFY(!mixer.render({}, pcm));
+    }
     void rendererOptionsPreserveInput() {
         const QString magnet = "magnet:?xt=urn:btih:0123456789012345678901234567890123456789";
         QStringList args{"BitFly.exe", magnet};

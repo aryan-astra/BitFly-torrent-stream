@@ -1,0 +1,132 @@
+#include "InteractionSound.h"
+#include <QFile>
+#include <QtEndian>
+#include <algorithm>
+#include <utility>
+#include <vector>
+
+namespace bitfly::sound {
+namespace {
+constexpr std::array names{"",      "press", "select", "back", "confirm",
+                           "error", "light", "dark",   "tick"};
+static_assert(names.size() == size_t(Cue::StopReveal));
+
+// The bundled clips share a format, but encoders may include extra RIFF chunks.
+std::vector<qint16> loadClip(const char* name) {
+    QFile file(QStringLiteral(":/sounds/%1.wav").arg(QLatin1StringView(name)));
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    const auto wav = file.readAll();
+    if (!wav.startsWith("RIFF") || wav.mid(8, 4) != "WAVE")
+        return {};
+    bool pcm = false;
+    for (qsizetype offset = 12; offset + 8 <= wav.size();) {
+        const auto* chunk = wav.constData() + offset;
+        const auto* data = chunk + 8;
+        const auto size = qFromLittleEndian<quint32>(chunk + 4);
+        if (size > wav.size() - offset - 8)
+            return {};
+        const QByteArrayView id(chunk, 4);
+        if (id == "fmt ") {
+            pcm = size >= 16 && qFromLittleEndian<quint16>(data) == 1 &&
+                  qFromLittleEndian<quint16>(data + 2) == 1 &&
+                  qFromLittleEndian<quint32>(data + 4) == rate &&
+                  qFromLittleEndian<quint16>(data + 14) == 16;
+        } else if (id == "data" && pcm && size % 2 == 0 && size > 0) {
+            std::vector<qint16> samples(size / 2);
+            qFromLittleEndian<qint16>(data, samples.size(), samples.data());
+            return samples;
+        }
+        offset += 8 + size + (size & 1);
+    }
+    return {};
+}
+
+std::span<const qint16> clip(Cue cue) {
+    // Decode once, on the audio worker. Voices only advance views into this bank.
+    static const auto clips = [] {
+        std::array<std::vector<qint16>, names.size()> bank;
+        for (size_t i = 1; i < names.size(); ++i) {
+            bank[i] = loadClip(names[i]);
+            if (bank[i].empty())
+                qWarning("Missing or invalid BitFly sound: %s", names[i]);
+        }
+        return bank;
+    }();
+    return clips[size_t(cue)];
+}
+} // namespace
+
+Cue namedCue(QStringView name) {
+    for (size_t i = 1; i < names.size(); ++i) {
+        if (name == QLatin1StringView(names[i]))
+            return Cue(i);
+    }
+    return Cue::None;
+}
+
+bool Queue::push(Trigger trigger, Clock::time_point now) {
+    using namespace std::chrono_literals;
+    const auto cue = trigger.cue;
+    if (cue == Cue::None)
+        return false;
+    if (cue == Cue::Light || cue == Cue::Dark || cue == Cue::StopReveal) {
+        pending[Reveal] = trigger;
+        return true;
+    }
+    const auto channel = cue == Cue::Confirm || cue == Cue::Error ? Notice : Control;
+    if (now < next[channel])
+        return false;
+    next[channel] = now + (channel == Notice ? 120ms : 40ms);
+    pending[channel] = trigger;
+    return true;
+}
+
+bool Queue::empty() const {
+    return std::none_of(pending.begin(), pending.end(),
+                        [](const Trigger& t) { return t.cue != Cue::None; });
+}
+
+Requests Queue::take() {
+    return std::exchange(pending, {});
+}
+
+bool Mixer::render(const Requests& requests, Samples& pcm) {
+    constexpr std::array gains{0.42f, 0.48f, 0.35f};
+    std::array<float, 2 * block> mix{};
+    bool active = false;
+    for (size_t channel = 0; channel < voices.size(); ++channel) {
+        auto& voice = voices[channel];
+        const auto add = [&](bool interrupted) {
+            const size_t count = std::min<size_t>(voice.samples.size(), block);
+            active |= count != 0;
+            // Release a replaced voice over one block to avoid clicks. The
+            // regular last 5 ms also taper when a reveal is shorter than its clip.
+            for (size_t i = 0; i < count; ++i) {
+                const float tail = float(voice.samples.size() - i - 1) / (rate / 200);
+                const float fade = interrupted ? float(block - 1 - i) / block : 1.f;
+                const float value = voice.samples[i] * gains[channel] * std::min(fade, tail);
+                mix[2 * i] += value * (1 - voice.pan);
+                mix[2 * i + 1] += value * (1 + voice.pan);
+            }
+            voice.samples = voice.samples.subspan(count);
+        };
+        const auto& trigger = requests[channel];
+        if (trigger.cue != Cue::None) {
+            add(true);
+            voice = {};
+            if (trigger.cue != Cue::StopReveal) {
+                const auto samples = clip(trigger.cue);
+                const size_t limit = std::clamp(trigger.durationMs, 1, 5000) * (rate / 1000);
+                voice = {samples.first(std::min(limit, samples.size())), trigger.pan};
+            }
+        }
+        add(false);
+    }
+    if (active) {
+        std::transform(mix.begin(), mix.end(), pcm.begin(),
+                       [](float s) { return qint16(std::clamp(s, -31000.f, 31000.f)); });
+    }
+    return active;
+}
+} // namespace bitfly::sound
