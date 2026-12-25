@@ -1,10 +1,14 @@
-![BitFly — a little less waiting. Paper clouds, film frames and a coral magnet in a blue sky.](docs/branding/bitfly-banner.png)
-
 # <img src="qml/assets/bitfly-mark.png" width="34" height="34" alt=""> BitFly
 
 **Press play before the download is done.**
 
-BitFly is an open-source torrent streaming app for Windows. Paste a magnet link or open a `.torrent` file, choose the video, and watch in VLC, mpv, or MPC-HC/BE while BitFly downloads the rest.
+BitFly is an open-source torrent streaming app for Windows. Paste a magnet link or open a `.torrent` file, choose a video, and watch in VLC, mpv, MPC-HC or MPC-BE while BitFly downloads the rest.
+
+[![Watch the 2-minute BitFly walkthrough](website/assets/walkthrough.jpg)](https://aryan-astra.github.io/BitFly-torrent-stream/watch.html)
+
+**[Watch the 2-minute preview](https://aryan-astra.github.io/BitFly-torrent-stream/watch.html)** · [Download stable v1.0.4](#get-bitfly) · [Screenshots](#screenshots)
+
+The video and screenshots show the **development build**. The stable v1.0.4 release predates the redesigned interface, subtitle tools and Storage Saver.
 
 [Project website](https://aryan-astra.github.io/BitFly-torrent-stream/) · [Guía en español](https://aryan-astra.github.io/BitFly-torrent-stream/es/) · [Guia em português](https://aryan-astra.github.io/BitFly-torrent-stream/pt-br/)
 
@@ -19,14 +23,14 @@ BitFly is an open-source torrent streaming app for Windows. Paste a magnet link 
 | **x64** · Intel / AMD | [Download](https://github.com/aryan-astra/BitFly-torrent-stream/releases/download/v1.0.4/BitFly-1.0.4-windows-x64-setup.exe) | [Download](https://github.com/aryan-astra/BitFly-torrent-stream/releases/download/v1.0.4/BitFly-1.0.4-windows-x64.zip) | [Checksum](https://github.com/aryan-astra/BitFly-torrent-stream/releases/download/v1.0.4/BitFly-1.0.4-windows-x64-SHA256SUMS.txt) |
 | **ARM64** · Windows on Arm | [Download](https://github.com/aryan-astra/BitFly-torrent-stream/releases/download/v1.0.4/BitFly-1.0.4-windows-arm64-setup.exe) | [Download](https://github.com/aryan-astra/BitFly-torrent-stream/releases/download/v1.0.4/BitFly-1.0.4-windows-arm64.zip) | [Checksum](https://github.com/aryan-astra/BitFly-torrent-stream/releases/download/v1.0.4/BitFly-1.0.4-windows-arm64-SHA256SUMS.txt) |
 
-The installer works per user; the portable ZIP runs without installation. Both keep settings and library data in your Windows user profile. The ZIP needs to be replaced manually to stay portable when updating.
+The installer works per user. The portable ZIP runs without installation. Both keep settings and library data in your Windows user profile. For portable updates, extract each new ZIP into a fresh folder.
 
 Requires **Windows 10 1809+ on x64, or Windows 11 on x64 / ARM64**, and an installed media player. VLC 3.x is recommended and is required for video-frame previews. Players are installed separately.
 
 <details>
 <summary>Verify a download's SHA-256</summary>
 
-Download the matching checksum file, then compare its value in PowerShell:
+Download the matching checksum file and compare its value with the hash PowerShell reports.
 
 ```powershell
 Get-FileHash .\BitFly-1.0.4-windows-x64.zip -Algorithm SHA256
@@ -35,32 +39,39 @@ Get-Content .\BitFly-1.0.4-windows-x64-SHA256SUMS.txt
 
 </details>
 
-## Try the new interface
+## Screenshots
 
-The downloads above are the published 1.0.4 release. These instructions describe the **development build**. Windows users moving to the first Velopack release will need a [one-time installer migration](docs/RELEASE.md).
+These development screenshots use demo data and original cover illustrations. Select any image to enlarge it.
 
-**The development build automatically sends cleaned video titles to FreeAPI.pro** to find missing posters. It checks saved videos at startup and new videos as you add them. Matching images come from Amazon. This can reveal what you watch. There is no off switch. See the [privacy notice](website/privacy.html).
+| Home | Choose files |
+| --- | --- |
+| [![Home with the magnet input](docs/screenshots/preview/dark.png)](docs/screenshots/preview/dark.png) | [![Choose files and set their play order](docs/screenshots/preview/files.png)](docs/screenshots/preview/files.png) |
+| **Library** | **Active sessions** |
+| [![Browse saved streams by poster](docs/screenshots/preview/library.png)](docs/screenshots/preview/library.png) | [![Check download progress and playback buffers](docs/screenshots/preview/sessions.png)](docs/screenshots/preview/sessions.png) |
+| **Subtitles** | **Settings** |
+| [![Attach a subtitle file or search by language](docs/screenshots/preview/subtitles.png)](docs/screenshots/preview/subtitles.png) | [![Choose a player, download folder and storage mode](docs/screenshots/preview/general.png)](docs/screenshots/preview/general.png) |
 
-1. BitFly opens on **Home**. Hover over or tap the small magnet field at the bottom to expand it. Paste a magnet or use the folder button to open a `.torrent` file. **Ctrl+L** returns here and focuses the field.
-2. With multiple playable files, **Choose files** opens before media downloads start. Play a single file directly, or select several and use the arrows to set the order. **Ctrl+F** finds a filename in the picker. You can reopen it from Library.
-3. **Play now** starts the first selection and queues the rest. **Add to queue** saves the order for later. A torrent with one playable file starts buffering automatically. Press **Play** on its Library card when ready.
+## Using the development build
 
-BitFly gives your current file priority. Seeking in the player moves that priority to the new position. A piece crossing a file boundary can contain a small part of an adjacent file.
+**The development build automatically sends cleaned video titles to FreeAPI.pro** to find missing posters at startup and when you add videos. Matching images come from Amazon. This can reveal what you watch, even before playback. There is no off switch. See the [privacy notice](website/privacy.html).
 
-BitFly supports **v1, v2 and hybrid torrents**. Playback depends on the swarm: healthy peers help; a quiet or unavailable swarm can leave you waiting.
+1. Press **Ctrl+L** to focus the input on **Home**. Paste a magnet link or use the folder button to open a `.torrent` file.
+2. For multiple videos, **Choose files** opens before media downloads start. Use **Ctrl+F** to find a file and the arrows to arrange your selections.
+3. **Play now** starts the first selection and queues the rest. **Add to queue** saves the order for later. A single video starts buffering automatically. Press **Play** on its Library card when ready.
+
+BitFly supports **v1, v2 and hybrid torrents**. Seeking moves download priority to the new playback position. Playback still depends on available peers. A piece that crosses a file boundary can include part of an adjacent file.
 
 ## Library and playback
 
 Use **Ctrl+1** through **Ctrl+4** for Library, Queue, Search and Settings. The sun and moon switch changes the theme. **Settings → General → Reduce motion** skips the transition.
 
-- **Active sessions.** File selection, progress, buffer state and player controls in one place.
+- **Active sessions.** Check progress and buffer status, reopen the file picker or launch your player.
 - **Subtitles.** Choose **CC** beside the current video to attach an SRT, VTT, ASS or SSA file. You can also search by title and language, then select a release to download and attach it. VLC can load the file while playing. Other supported players use it at launch.
-- **Saved streams.** Scroll, drag or use the arrow keys to browse cards, or switch to the grid. Choose **Play** even on a saved link. BitFly reconnects and downloads any missing pieces.
-- **Find a stream.** Use the bottom field in Library to filter by title or filename. Narrow the list to **On device** or **Links only**, and sort by date, title or size. **Ctrl+F** opens this filter unless you’re on Search, where it focuses the search field.
-- **Search across BitFly.** Press **Ctrl+3** and type a title or filename to find saved streams, active videos and queued items together. To include online results, [connect an indexer](docs/SEARCH.md) and submit the query.
-- **Resume in VLC.** Keep BitFly open while you watch. It saves the video's position locally and resumes it the next time you play that file, even if the stream URL changes. Only VLC supports position tracking.
+- **Saved streams.** Browse cards with the arrow keys or switch to the grid. Press **Play** on a saved link to reconnect and download missing pieces.
+- **Find a stream.** In Library, press **Ctrl+F** to search by title or filename. Narrow the list to **On device** or **Links only**, or sort by date, title or size.
+- **Search across BitFly.** Press **Ctrl+3** to find saved streams, active videos and queued items together. For online results, [connect Jackett or Prowlarr](docs/SEARCH.md). Direct builds also offer **Search on EXT**, which opens your browser and may expose your query publicly.
+- **Resume in VLC.** Keep BitFly open while you watch. It saves your position locally and resumes the file even if its stream URL changes. Only VLC supports position tracking.
 - **Artwork.** Switch between **Posters**, **Names** and **Frames** for the whole saved library. Use the image button to choose a local cover or capture a frame from an active video with VLC. Changing views leaves [automatic poster searches](docs/INTEGRATIONS.md#online-posters) running.
-- **Free up space.** Stop an active session to keep its link. On a saved stream with downloaded media, choose the trash icon and **Delete files only** to keep the link and artwork. **Delete stream and files** removes the library entry too.
 - **Queue.** Move a focused entry with **Alt+↑** or **Alt+↓**. The order survives a restart. A normal player exit can advance the queue, even when you closed the player manually.
 
 ## Make it yours
@@ -68,20 +79,20 @@ Use **Ctrl+1** through **Ctrl+4** for Library, Queue, Search and Settings. The s
 | In Settings | What it does |
 | --- | --- |
 | **General → Media player** | Click **Choose player…** and select a detected player or **Browse…** for a trusted local `.exe` that accepts an HTTP stream URL. This sets the default for BitFly only. Windows file associations stay unchanged. |
-| **General → Download folder** | Choose where new sessions save files. BitFly manages the cache automatically. Existing files stay in place. |
-| **General → Storage Saver** | Enable this before adding a stream to hold video pieces in a limited memory buffer. Old pieces expire as you watch. Rewinding may use extra data and require peers. Existing downloads stay on disk. |
-| **General → Find missing subtitles** | Off by default. If BitFly finds no existing track, it can look up the title and preferred language on [TheSubtitleDB](https://github.com/thesubtitledb/subtitledb-integrations). It remembers your choice per file. After a miss, automatic lookup waits 24 hours. Manual search is always available. |
+| **General → Download folder** | Choose where new sessions save files. Existing downloads stay in place. |
+| **General → Storage Saver** | Keep new streams in a limited memory buffer. Older pieces drop out as you watch, so rewinding may require peers and more data. |
+| **General → Find missing subtitles** | Off by default. When enabled, BitFly sends the title, language and any episode details to [TheSubtitleDB](https://github.com/thesubtitledb/subtitledb-integrations) if no track is detected. It waits 24 hours after a miss before trying again automatically. |
 | **Network** | Adjust bandwidth, peer limits and discovery. New profiles start with unlimited downloads, a 256 KiB/s upload limit and 100–400 peer slots based on CPU capacity. |
 | **Network → Cloudflare One Client** | Turn on controls for a separately installed client. The integration starts off. Turning it off leaves any existing connection alone. |
 | **Advanced** | Adjust read-ahead (256 MiB by default), choose a seeding duration after playback (off by default) or inspect stream details. BitTorrent can still upload pieces during downloads. |
-| **Updates** | A Velopack installation checks at startup. Choose when to download and restart. The Store manages [Store builds](docs/STORE.md). Replace portable copies manually. |
-
-[Search](docs/SEARCH.md) can show results from your Jackett or Prowlarr feed. Direct builds also offer an explicit **Search on EXT** browser action. EXT may show your query publicly.
+| **Updates** | The first Velopack release requires a [one-time manual installation](docs/RELEASE.md) for users on v1.0.4 or earlier. After that, the installer version checks at startup. The Store manages [Store builds](docs/STORE.md). |
 
 <details>
-<summary>Can BitFly delete played pieces to save disk space?</summary>
+<summary>Can I stream without keeping a video on disk?</summary>
 
-No. Read-ahead controls which pieces receive priority. BitFly checks that the selected media fits on the drive with 1 GiB to spare. It keeps downloaded pieces until you remove them. Use **Delete files only** on a saved stream to reclaim space and keep its link.
+Yes. In the development build, enable **Storage Saver** before adding a stream. You won’t have an offline copy. BitFly still saves session details, artwork and playback progress.
+
+Existing downloads stay on disk. To reclaim space, stop the session and choose **Delete files only** on its saved Library entry. This keeps the link and artwork. **Delete stream and files** removes the entry too.
 
 </details>
 
@@ -116,8 +127,12 @@ The [build guide](docs/BUILD.md) covers dependency setup and other toolchains.
 
 [Integrations](docs/INTEGRATIONS.md) · [Architecture](docs/ARCHITECTURE.md) · [Testing](docs/TESTING.md) · [Contributing](CONTRIBUTING.md) · [Release process](docs/RELEASE.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-The stable x64 and ARM64 release passed hosted build, test and package checks. Local streaming tests have shown intermittent range timeouts; Windows 10, ARM64 playback and a real installer upgrade still need hardware validation. See [validation notes](docs/STATUS.md).
+Local streaming tests have shown intermittent range timeouts. Windows 10, ARM64 playback and a real installer upgrade still need hardware validation. See [validation notes](docs/STATUS.md).
 
 No BitFly account, ads or telemetry. See the [privacy notice](website/privacy.html) for local storage and connections to peers, trackers, search, poster and update services.
 
-Made by [Aryan Shukla](https://github.com/aryan-astra), with C++ and Qt Quick. [MIT licensed](LICENSE); dependency licenses and redistribution notes are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+## Credits and support
+
+Made by [Aryan Shukla](https://github.com/aryan-astra) · [MIT license](LICENSE) · [Donate via Buy Me a Coffee](https://buymeacoffee.com/ryanlovescaffeine)
+
+The walkthrough uses edited, muted excerpts from *Big Buck Bunny*, (c) copyright 2008, Blender Foundation / www.bigbuckbunny.org, under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). See the [walkthrough sources and credits](video/walkthrough/README.md).
