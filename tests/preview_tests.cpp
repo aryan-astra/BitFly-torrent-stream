@@ -1,3 +1,5 @@
+#include "OfflineMedia.h"
+#include "app/SubtitleTracks.h"
 #include "app/ApplicationController.h"
 #include "app/Platform.h"
 #include "app/PreviewCapture.h"
@@ -110,7 +112,7 @@ class PreviewTests final : public QObject {
         QTemporaryDir source, data;
         const auto video =
             QFileInfo(QStringLiteral(BITFLY_PREVIEW_FIXTURE)).dir().filePath("preview-intro.avi");
-        const QString name = tailIndex ? "movie.mp4" : "movie.avi";
+        const QString name = tailIndex ? "movie.mp4" : "Dune.avi";
         if (tailIndex) {
             QFile input(QFileInfo(video).dir().filePath("preview-tail.mp4"));
             QVERIFY(input.open(QIODevice::ReadOnly));
@@ -173,7 +175,10 @@ class PreviewTests final : public QObject {
                                    {"vlcPath", findVlc()},
                                    {"streamAheadMiB", 8}}));
         }
-        ApplicationController controller(nullptr, data.path());
+        OfflinePosters posters;
+        OfflineSubtitles subtitles;
+        ApplicationController controller(nullptr, data.path(), &posters, &subtitles);
+        controller.setAutoSubtitles(true);
         QSignalSpy worker(&controller, &ApplicationController::workerReady);
         QTRY_VERIFY_WITH_TIMEOUT(!worker.isEmpty(), 10000);
         bool interrupted = false;
@@ -221,6 +226,7 @@ class PreviewTests final : public QObject {
         QVERIFY(extraStarts.isEmpty());
         QVERIFY(!controller.sessions().first().toMap().value("vlcRunning").toBool());
         if (!tailIndex) {
+            QVERIFY(subtitles.requests.isEmpty());
             // The real player must report progress and seek on the next launch.
             auto player = [&controller]() -> QProcess* {
                 for (auto* process : controller.findChildren<QProcess*>())
@@ -258,6 +264,11 @@ class PreviewTests final : public QObject {
                                       10000);
             QCOMPARE(status(first, "?command=pl_forcepause").value("state").toString(),
                      QString("paused"));
+            // A real VLC status poll should detect the missing track, then add
+            // the downloaded subtitle without restarting the player.
+            QTRY_COMPARE_WITH_TIMEOUT(controller.subtitleName(id, 0), QString("Dune \u00b7 EN"), 8000);
+            QTRY_VERIFY_WITH_TIMEOUT(hasSubtitleTrack(status(first)), 8000);
+            QCOMPARE(subtitles.requests.size(), 2);
             // VLC can report a requested timestamp before its decoder has caught up.
             // Require playback to advance beyond the seek before pausing for resume.
             status(first, "?command=seek&val=2");
@@ -285,6 +296,8 @@ class PreviewTests final : public QObject {
             QTRY_VERIFY_WITH_TIMEOUT(player(), 10000);
             QVERIFY(player()->arguments().contains("--start-time=" + QString::number(savedTime)));
             QTRY_VERIFY_WITH_TIMEOUT(status(player()).value("time").toInt() >= savedTime, 10000);
+            QVERIFY(player()->arguments().join(' ').contains("--sub-file="));
+            QCOMPARE(subtitles.requests.size(), 2);
             player()->kill();
             QTRY_VERIFY_WITH_TIMEOUT(!player(), 5000);
         }
