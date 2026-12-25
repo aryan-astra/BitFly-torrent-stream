@@ -7,6 +7,7 @@ Rectangle {
     required property var session
     required property bool autoCapture
     signal chooseRequested()
+    signal subtitlesRequested(string id, int fileIndex, string fileName)
     signal playRequested(string id, int fileIndex)
     signal queueRequested(string id, int fileIndex)
     signal pauseRequested(string id, bool paused)
@@ -171,6 +172,14 @@ Rectangle {
                 text: root.selectedFile ? root.selectedFile.name : "Preparing selection…"
                 color: Theme.ink
                 elide: Text.ElideMiddle
+            }
+            IconButton {
+                objectName: "subtitles_" + root.session.id
+                visible: !!root.selectedFile
+                glyph: "CC"
+                hint: "Subtitles"
+                Accessible.name: "Subtitles for " + (root.selectedFile?.name ?? root.title)
+                onClicked: root.subtitlesRequested(root.session.id, root.selectedFile.index, root.selectedFile.name)
             }
             QuietButton {
                 objectName: "changeFiles_" + root.session.id

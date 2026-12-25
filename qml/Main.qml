@@ -54,10 +54,11 @@ ApplicationWindow {
     property string pendingArtworkId: ""
     property var waitingForChoice: []
     readonly property FilePicker picker: filePicker.item as FilePicker
+    readonly property SubtitlePicker subtitles: subtitleLoader.item as SubtitlePicker
     readonly property bool choosingFiles: picker?.visible ?? false
     readonly property bool dialogBusy: removeDialog.visible || endedDialog.visible
         || playerChooser.visible || torrentDialog.visible || artworkDialog.visible
-        || playerFile.visible || cacheDialog.visible
+        || playerFile.visible || cacheDialog.visible || (subtitles?.visible ?? false)
 
     // Metadata for several magnets can arrive together. Never replace an open
     // selection, or reopen it on the next transfer progress update.
@@ -119,6 +120,9 @@ ApplicationWindow {
         window.syncRows(activeSessions, app.sessions)
         if (choosingFiles && !app.sessions.some(entry => entry.id === picker.sessionId))
             picker.close()
+        if (subtitles?.visible && !app.sessions.some(entry =>
+                entry.id === subtitles.sessionId && entry.selected === subtitles.fileIndex))
+            subtitles.close()
     }
 
     ListModel {
@@ -472,6 +476,10 @@ ApplicationWindow {
                                             session: payload
                                             autoCapture: app.generatePreviews
                                             onChooseRequested: window.chooseFiles(rowId)
+                                            onSubtitlesRequested: (id, fileIndex, fileName) => {
+                                                subtitleLoader.active = true
+                                                window.subtitles.present(id, fileIndex, fileName)
+                                            }
                                             onPlayRequested: (id, fileIndex) => app.play(id, fileIndex)
                                             onQueueRequested: (id, fileIndex) => app.enqueue(id, fileIndex)
                                             onPauseRequested: (id, paused) => app.pause(id, paused)
@@ -690,6 +698,11 @@ ApplicationWindow {
             }
             onClosed: Qt.callLater(window.showNextChoice)
         }
+    }
+    Loader {
+        id: subtitleLoader
+        active: false
+        sourceComponent: SubtitlePicker { controller: app }
     }
     FileDialog {
         id: torrentDialog
