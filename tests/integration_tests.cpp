@@ -127,7 +127,7 @@ class LocalTracker final : public QThread {
     std::atomic<int> m_requestCount{0};
 };
 
-lt::settings_pack loopbackSeedSettings() {
+lt::settings_pack loopbackSeedSettings(int uploadLimit = 256 * 1024) {
     lt::settings_pack seedSettings;
     seedSettings.set_str(lt::settings_pack::listen_interfaces, "127.0.0.1:0");
     seedSettings.set_bool(lt::settings_pack::enable_dht, false);
@@ -141,7 +141,7 @@ lt::settings_pack loopbackSeedSettings() {
     // Multiple libtorrent sessions in this process otherwise share the default peer ID and
     // reject each other as self-connections, preventing a realistic local swarm test.
     seedSettings.set_str(lt::settings_pack::peer_fingerprint, "BFSEEDER-TEST-000001");
-    seedSettings.set_int(lt::settings_pack::upload_rate_limit, 256 * 1024);
+    seedSettings.set_int(lt::settings_pack::upload_rate_limit, uploadLimit);
     const lt::alert_category_t seedAlerts = lt::alert_category::error | lt::alert_category::peer |
                                             lt::alert_category::connect |
                                             lt::alert_category::status;
@@ -227,8 +227,8 @@ void putLe32(QByteArray& bytes, qsizetype offset, quint32 value) {
     qToLittleEndian(value, reinterpret_cast<uchar*>(bytes.data() + offset));
 }
 
-QByteArray makeMedia() {
-    QByteArray media(MediaSize, '\0');
+QByteArray makeMedia(qsizetype size) {
+    QByteArray media(size, Qt::Uninitialized);
     std::memcpy(media.data(), "RIFF", 4);
     putLe32(media, 4, quint32(media.size() - 8));
     std::memcpy(media.data() + 8, "WAVEfmt ", 8);
@@ -241,8 +241,10 @@ QByteArray makeMedia() {
     qToLittleEndian<quint16>(16, reinterpret_cast<uchar*>(media.data() + 34));
     std::memcpy(media.data() + 36, "data", 4);
     putLe32(media, 40, quint32(media.size() - 44));
+    // Distinguish pieces even for MiB-aligned seeks after an eviction.
+    char* samples = media.data();
     for (qsizetype i = 44; i < media.size(); ++i)
-        media[i] = char((quint64(i) * 31 + (quint64(i) >> 8) * 17) & 0xff);
+        samples[i] = char((quint64(i) * 31 + (quint64(i) >> 8) * 17 + (quint64(i) >> 20)) & 0xff);
     return media;
 }
 
@@ -325,15 +327,21 @@ class IntegrationTests final : public QObject {
         QVERIFY(QFileInfo::exists(QDir(retainedDir).filePath(".retained")));
         QTRY_COMPARE_WITH_TIMEOUT(removed.count(), 1, 5000);
         QVERIFY(removed.first().at(2).toBool());
+        // Changing the default must never convert or discard an existing download.
+        engine.setStorageSaver(true);
         engine.reopen(id, magnet);
         QTRY_VERIFY_WITH_TIMEOUT(!findSession(sessions, id).isEmpty(), 5000);
         QCOMPARE(added.count(), 2);
         QCOMPARE(QDir::cleanPath(findSession(sessions, id).value("savePath").toString()),
                  QDir::cleanPath(dataDir));
-        QVERIFY(QFileInfo::exists(payload.fileName()));
+        QVERIFY(!findSession(sessions, id).value("storageSaver").toBool());
+        QVERIFY(payload.open(QIODevice::ReadOnly));
+        QCOMPARE(payload.readAll(), QByteArray("keep these bytes"));
+        payload.close();
 
         engine.remove(id, false);
         QTRY_COMPARE_WITH_TIMEOUT(removed.count(), 2, 5000);
+        engine.setStorageSaver(false);
         engine.purge(id);
         QVERIFY(!QFileInfo::exists(retainedDir));
 
@@ -651,18 +659,21 @@ class IntegrationTests final : public QObject {
         QTest::newRow("v1-corrupt-resume") << QStringLiteral("v1") << QStringLiteral("resume");
         QTest::newRow("v2-corrupt-resume") << QStringLiteral("v2") << QStringLiteral("resume");
         QTest::newRow("v1-quota") << QStringLiteral("v1") << QStringLiteral("quota");
+        QTest::newRow("v1-saver") << QStringLiteral("v1") << QStringLiteral("saver");
     }
 
     void realLibtorrentStreamsRangesAndRestores() {
         QFETCH(QString, mode);
         QFETCH(QString, fault);
+        const bool saver = fault == "saver";
+        constexpr int MiB = 1024 * 1024;
         QTemporaryDir temp;
         QVERIFY(temp.isValid());
         const QString seedDir = temp.filePath("seed");
         const QString cacheDir = temp.filePath("cache");
         QVERIFY(QDir().mkpath(seedDir));
         QVERIFY(QDir().mkpath(cacheDir));
-        const QByteArray expected = makeMedia();
+        const QByteArray expected = makeMedia(saver ? 128 * MiB : MediaSize);
         QFile sourceFile(QDir(seedDir).filePath("fixture.wav"));
         QVERIFY(sourceFile.open(QIODevice::WriteOnly));
         QCOMPARE(sourceFile.write(expected), qint64(expected.size()));
@@ -670,7 +681,8 @@ class IntegrationTests final : public QObject {
 
         LocalTracker tracker;
         QVERIFY(tracker.open());
-        lt::session seeder(loopbackSeedSettings());
+        const int uploadLimit = saver ? 16 * MiB : 256 * 1024;
+        lt::session seeder(loopbackSeedSettings(uploadLimit));
         QTRY_VERIFY_WITH_TIMEOUT(seeder.listen_port() != 0, 10000);
         tracker.setPeerPort(seeder.listen_port());
 
@@ -682,7 +694,7 @@ class IntegrationTests final : public QObject {
         else if (mode == "v2")
             createFlags = lt::create_torrent::v2_only;
         const int pieceSize = (mode == "v1" || mode == "v1magnet") ? 16 * 1024 : 256 * 1024;
-        lt::create_torrent creator(files, pieceSize, createFlags);
+        lt::create_torrent creator(files, saver ? MiB : pieceSize, createFlags);
         // libtorrent deliberately omits the ut_metadata extension for private torrents, so a
         // private fixture can never resolve from a magnet link. Keep the .torrent rows private
         // to exercise that path and make the magnet rows public, as real magnet swarms are.
@@ -707,7 +719,7 @@ class IntegrationTests final : public QObject {
         seedParams.flags &= ~(lt::torrent_flags::paused | lt::torrent_flags::auto_managed);
         const lt::torrent_handle seedHandle = seeder.add_torrent(std::move(seedParams), seedError);
         QVERIFY2(!seedError, seedError.message().c_str());
-        seedHandle.set_upload_limit(256 * 1024);
+        seedHandle.set_upload_limit(uploadLimit);
         QTRY_VERIFY_WITH_TIMEOUT(seedHandle.status().is_seeding, 10000);
         QStringList seedDiagnostics;
         QTimer seedAlertTimer;
@@ -719,6 +731,10 @@ class IntegrationTests final : public QObject {
         engine->setDiscovery(false, false, false);
         if (fault == "quota")
             engine->setCacheLimitBytes(0);
+        if (saver) {
+            engine->setStorageSaver(true);
+            engine->setCacheLimitBytes(8 * MiB);
+        }
         QVariantList latestSessions;
         connect(engine.get(), &bitfly::TorrentEngine::sessionsChanged, this,
                 [&](const QVariantList& value) { latestSessions = value; });
@@ -776,6 +792,16 @@ class IntegrationTests final : public QObject {
         const QString id = latestSessions.first().toMap().value("id").toString();
         QVERIFY(!id.isEmpty());
         const QString sessionDir = QDir(cacheDir).filePath("torrents/" + id);
+        const auto onlyMetadataOnDisk = [&] {
+            QDirIterator files(sessionDir, QDir::Files | QDir::Hidden | QDir::System,
+                               QDirIterator::Subdirectories);
+            while (files.hasNext()) {
+                const QFileInfo file(files.next());
+                if (file.absolutePath() != sessionDir || !file.fileName().startsWith('.'))
+                    return false;
+            }
+            return true;
+        };
         if (mode == "v1magnet" || mode == "v2")
             QVERIFY(QFileInfo::exists(QDir(sessionDir).filePath(".magnet")));
         else
@@ -822,6 +848,7 @@ class IntegrationTests final : public QObject {
         QVERIFY(engine->readVerified(id + "/invalid", 0, 4096).isEmpty());
         QCOMPARE(engine->readVerified(id + "/0", 16377, 8192), expected.mid(16377, 8192));
         QCOMPARE(stateAtReady.value("selected").toInt(), 0);
+        QCOMPARE(stateAtReady.value("storageSaver").toBool(), saver);
         QVERIFY(!stateAtReady.value("selectedName").toString().isEmpty());
         QVERIFY(!stateAtReady.value("savePath").toString().isEmpty());
         QCOMPARE(stateAtReady.value("uploadLimitKiB").toInt(), 64);
@@ -856,10 +883,16 @@ class IntegrationTests final : public QObject {
         QVERIFY(streamUrl.isValid());
         QElapsedTimer seekTimer;
         seekTimer.start();
-        const QList<QPair<qint64, qint64>> ranges{
-            {0, 64 * 1024 - 1},
-            {4 * 1024 * 1024 + 37, 4 * 1024 * 1024 + 37 + 16383},
-            {MediaSize - 32768, MediaSize - 1}};
+        QList<QPair<qint64, qint64>> ranges;
+        if (saver) {
+            // Cross both the 96 MiB storage limit and the shared 64 MiB read cache.
+            for (int offset = 0; offset < 104 * MiB; offset += 8 * MiB)
+                ranges.append({offset, offset + 8 * MiB - 1});
+        } else {
+            ranges = {{0, 64 * 1024 - 1},
+                      {4 * MiB + 37, 4 * MiB + 37 + 16383},
+                      {MediaSize - 32768, MediaSize - 1}};
+        }
         for (const auto& range : ranges) {
             const HttpResult response = getRange(streamUrl, range.first, range.second);
             QVERIFY2(
@@ -885,6 +918,24 @@ class IntegrationTests final : public QObject {
                                 .join(QStringLiteral(" | ")))));
             QCOMPARE(response.status, 206);
             QCOMPARE(response.body, expected.mid(range.first, range.second - range.first + 1));
+            if (saver) {
+                QVERIFY2(onlyMetadataOnDisk(), "Storage saver wrote a payload file.");
+                QVERIFY(findSession(latestSessions, id).value("downloaded").toLongLong() <=
+                        96 * MiB);
+            }
+        }
+        if (saver) {
+            QTRY_VERIFY_WITH_TIMEOUT(
+                findSession(latestSessions, id).value("storageRollovers").toInt() > 0, 5000);
+            QCOMPARE(ready.count(), 1);
+            constexpr qint64 rewindOffset = 4 * MiB + 37;
+            QVERIFY(engine->readVerified(streamId, rewindOffset, 4096).isEmpty());
+            const auto uploaded = seedHandle.status().total_payload_upload;
+            const auto rewind = getRange(streamUrl, rewindOffset, rewindOffset + 4095);
+            QVERIFY2(rewind.error.isEmpty(), qPrintable(rewind.error));
+            QCOMPARE(rewind.status, 206);
+            QCOMPARE(rewind.body, expected.mid(rewindOffset, 4096));
+            QVERIFY(seedHandle.status().total_payload_upload > uploaded);
         }
         qInfo().noquote()
             << QStringLiteral(
@@ -1036,6 +1087,8 @@ class IntegrationTests final : public QObject {
 
         auto restored = std::make_unique<bitfly::TorrentEngine>(cacheDir);
         restored->setDiscovery(false, false, false);
+        if (saver)
+            restored->setCacheLimitBytes(8 * MiB);
         QVariantList restoredSessions;
         connect(restored.get(), &bitfly::TorrentEngine::sessionsChanged, this,
                 [&](const QVariantList& value) { restoredSessions = value; });
@@ -1047,6 +1100,7 @@ class IntegrationTests final : public QObject {
         QTRY_VERIFY_WITH_TIMEOUT(restoredReady.count() > 0, 60000);
         const auto restoredMap = findSession(restoredSessions, id);
         QCOMPARE(restoredMap.value("selected").toInt(), 0);
+        QCOMPARE(restoredMap.value("storageSaver").toBool(), saver);
         QVERIFY(restoredMap.value("magnet").toString().contains("&tr="));
         QTRY_VERIFY_WITH_TIMEOUT(
             findSession(restoredSessions, id).value("downloaded").toLongLong() > 0, 10000);
@@ -1058,6 +1112,8 @@ class IntegrationTests final : public QObject {
         QVERIFY2(resumed.error.isEmpty(), qPrintable(resumed.error));
         QCOMPARE(resumed.status, 206);
         QCOMPARE(resumed.body, expected.left(8192));
+        if (saver)
+            QVERIFY(onlyMetadataOnDisk());
         if (fault == "resume") {
             bool fallbackObserved = false;
             for (const auto& diagnostic : restoreDiagnostics)
