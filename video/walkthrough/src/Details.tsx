@@ -317,7 +317,7 @@ export const Preferences = () => {
         />
         <div
           style={{
-            ...abs(12, 591 - 288 * focus, 964, 120),
+            ...abs(12, 591 - 288 * focus, 964, 138 - 18 * focus),
             border: '4px solid ' + orange,
             borderRadius: 22,
             opacity: out(f, 36, 24) * (1 - ease(f, 140, 17) + ease(f, 198, 18)),
