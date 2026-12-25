@@ -161,7 +161,8 @@ if(BUILD_TESTING)
     restoresActiveSessionsFromTheirOriginalStorageRoot
     storageRootChangesKeepOldRootsManagedForSafePurge
     -o "${CMAKE_CURRENT_BINARY_DIR}/test-results/lifecycle.txt,txt" -o -,txt)
-  set_tests_properties(lifecycle PROPERTIES TIMEOUT 90 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  # Both multi-file cases may need a reconnect to the single loopback seeder.
+  set_tests_properties(lifecycle PROPERTIES TIMEOUT 210 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   qt_add_executable(services_tests tests/services_tests.cpp)
   target_link_libraries(services_tests PRIVATE bitfly_platform Qt6::Test)
   add_test(NAME services COMMAND services_tests

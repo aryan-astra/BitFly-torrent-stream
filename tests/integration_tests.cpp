@@ -630,7 +630,9 @@ class IntegrationTests final : public QObject {
         QCOMPARE(row().value("selected").toInt(), 2);
         engine->setCacheLimitBytes(8 * 1024 * 1024);
         engine->select(id, 0);
-        QTRY_VERIFY_WITH_TIMEOUT(ready.contains(id + "/0"), 20000);
+        // Completing episode 2 can disconnect the only seed. Libtorrent's
+        // default reconnect interval is 60 seconds, even on loopback.
+        QTRY_VERIFY_WITH_TIMEOUT(ready.contains(id + "/0"), 70000);
         QCOMPARE(engine->readVerified(id + "/0", 0, 4096), QByteArray(4096, 'a'));
         QVERIFY(!engine->describe(id + "/2"));
         engine->pause(id, true);
@@ -815,7 +817,10 @@ class IntegrationTests final : public QObject {
             QVERIFY(QFileInfo::exists(QDir(cacheDir).filePath("torrents/" + id + "/.torrent")));
             engine->setCacheLimitBytes(64 * 1024 * 1024);
         }
-        engine->select(id, 0);
+        // The only playable file is auto-selected. If it finished buffering
+        // during the metadata wait, selecting it again is a second Play request.
+        if (ready.isEmpty())
+            engine->select(id, 0);
         if (ready.isEmpty() && !ready.wait(60000)) {
             const QString snapshot =
                 QString::fromUtf8(QJsonDocument::fromVariant(findSession(latestSessions, id))
@@ -842,6 +847,7 @@ class IntegrationTests final : public QObject {
                     .arg(seedDiagnostics.join(QStringLiteral(" | ")));
             QFAIL(qPrintable(diagnostic + QLatin1Char(' ') + seederState));
         }
+        QCOMPARE(ready.count(), 1);
         QCOMPARE(ready.first().at(0).toString(), id);
         const qint64 startupMs = startupTimer.elapsed();
         QCOMPARE(stateAtReady.value("buffer").toDouble(), 1.0);
