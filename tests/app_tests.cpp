@@ -1,7 +1,10 @@
 #include "../src/app/Platform.h"
 #include "../src/app/SessionStore.h"
+#include "../src/app/SubtitleTracks.h"
 #include "../src/app/ThumbnailArt.h"
 
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
@@ -15,7 +18,92 @@ using namespace bitfly;
 
 class AppTests final : public QObject {
     Q_OBJECT
+    static bool writeFile(const QString& path, const QByteArray& content) {
+        QFile file(path);
+        return file.open(QIODevice::WriteOnly) && file.write(content) == content.size();
+    }
+
   private slots:
+    void passesSubtitlesAsSeparatePlayerArguments() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto path = directory.filePath("Selected + one & two.srt");
+        QVERIFY(writeFile(path, "1\n00:00:00,010 --> 00:00:02,000\nHere\n"));
+        const auto native = QDir::toNativeSeparators(path);
+        const QUrl url("http://127.0.0.1:4001/episode%201");
+        const auto stream = url.toString(QUrl::FullyEncoded);
+        const auto vlc = playerArguments("VLC.exe", url, 20, path);
+        QVERIFY(vlc.contains("--start-time=20"));
+        QVERIFY(vlc.contains("--sub-file=" + native));
+        QCOMPARE(vlc.last(), stream);
+        const auto mpv = playerArguments("mpv.exe", url, 0, path);
+        QCOMPARE(mpv.mid(mpv.size() - 3), (QStringList{"--sub-file=" + native, "--", stream}));
+        for (const auto& player : {"mpc-hc64.exe", "mpc-be.exe"}) {
+            QVERIFY(playerSupportsSubtitles(player));
+            QCOMPARE(playerArguments(player, url, 0, path),
+                     (QStringList{"/new", "/close", "/sub", native, stream}));
+        }
+        QVERIFY(!playerSupportsSubtitles("other.exe"));
+        QCOMPARE(playerArguments("other.exe", url, 0, path), QStringList{stream});
+        QCOMPARE(playerArguments("vlc.exe", url, 0, "https://example.org/sub.srt"),
+                 playerArguments("vlc.exe", url));
+        QVERIFY(playerArguments("vlc.exe", QUrl("http://example.org/"), 0, path).isEmpty());
+        QVERIFY(QFile::remove(path));
+        QCOMPARE(playerArguments("vlc.exe", url, 0, path), playerArguments("vlc.exe", url));
+    }
+
+    void findsOnlyMatchingSidecarsAndPrefersRequestedLanguage() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto video = directory.filePath("[Series].S01E01.mkv");
+        const QByteArray cue = "1\r\n00:00:00,000 --> 00:00:01,000\r\nHello\r\n";
+        QVERIFY(writeFile(directory.filePath("[Series].S01E010.srt"), cue));
+        QVERIFY(writeFile(directory.filePath("[Series].S01E01.Part2.srt"), cue));
+        QVERIFY(writeFile(directory.filePath("[Series].S01E01.srt"), QByteArray(1024, '\0')));
+        QVERIFY(writeFile(directory.filePath("[Series].S01E01.en.vtt"), "WEBVTT\n\n"));
+        QVERIFY(localSubtitlePath(video, "en").isEmpty());
+        const auto fallback = directory.filePath("[Series].S01E01.srt");
+        QVERIFY(writeFile(fallback, cue));
+        QCOMPARE(localSubtitlePath(video, "en"), fallback);
+        const auto hindi = directory.filePath("[Series].S01E01.hi.ass");
+        QVERIFY(
+            writeFile(hindi, "[Script Info]\n[Events]\nDialogue: 0,0:00:00.01,0:00:02.00,Here\n"));
+        QCOMPARE(localSubtitlePath(video, "hi"), hindi);
+        QVERIFY(QDir(directory.path()).mkdir("Subs"));
+        const auto english = directory.filePath("Subs/[Series].S01E01.eng.sdh.vtt");
+        QVERIFY(writeFile(english, "WEBVTT\n\n00:01.100 --> 00:02.200\nHello\n"));
+        QCOMPARE(localSubtitlePath(video, "en"), english);
+        QCOMPARE(localSubtitlePath(video, "fr"), fallback);
+        QVERIFY(!validSubtitleFile("relative.srt"));
+        QVERIFY(!validSubtitleFile("//server/share/untrusted.srt"));
+    }
+
+    void recognizesEmbeddedTracksInCachedHeadersAndVlcStatus() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto video = directory.filePath("video.mkv");
+        const auto ebml = QByteArray::fromHex("1a45dfa3");
+        QVERIFY(writeFile(video, ebml + "title S_TEXT/UTF8"));
+        QVERIFY(!hasEmbeddedSubtitle(video));
+        QVERIFY(writeFile(video, ebml + QByteArray::fromHex("868b") + "S_TEXT/UTF8"));
+        QVERIFY(hasEmbeddedSubtitle(video));
+        const auto mp4 = directory.filePath("video.mp4");
+        const auto handler = QByteArray::fromHex("0000001466747970") + QByteArray(300000, '\0') +
+                             "hdlr" + QByteArray(8, '\0');
+        QVERIFY(writeFile(mp4, handler + "vide"));
+        QVERIFY(!hasEmbeddedSubtitle(mp4));
+        QVERIFY(writeFile(mp4, handler + "sbtl"));
+        QVERIFY(hasEmbeddedSubtitle(mp4));
+        QJsonObject categories{{"meta", QJsonObject{{"Type", "Subtitle"}}},
+                               {"Stream 0", QJsonObject{{"Type", "Video"}}}};
+        const auto status = [&] {
+            return QJsonObject{{"information", QJsonObject{{"category", categories}}}};
+        };
+        QVERIFY(!hasSubtitleTrack(status()));
+        categories.insert("Stream 1", QJsonObject{{"Type", "Subtitle"}});
+        QVERIFY(hasSubtitleTrack(status()));
+    }
+
     void parsesStableVersions() {
         const auto release = stableVersion("1.2.3");
         QVERIFY(release);

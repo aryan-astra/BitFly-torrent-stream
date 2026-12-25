@@ -1,4 +1,5 @@
 #include "Platform.h"
+#include "SubtitleTracks.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
@@ -18,8 +19,8 @@ bool prefersReducedMotion() {
 #endif
     return false;
 }
-static bool localPlayerPath(const QString& path) {
-    if (!path.endsWith(".exe", Qt::CaseInsensitive) || path.contains(QChar::Null))
+bool localFilePath(const QString& path) {
+    if (path.contains(QChar::Null))
         return false;
 #ifdef Q_OS_WIN
     // Reject UNC/device paths, alternate streams and mapped shares before probing the file.
@@ -34,6 +35,11 @@ static bool localPlayerPath(const QString& path) {
     if (!QDir::isAbsolutePath(path) || path.startsWith("//"))
         return false;
 #endif
+    return true;
+}
+static bool localPlayerPath(const QString& path) {
+    if (!path.endsWith(".exe", Qt::CaseInsensitive) || !localFilePath(path))
+        return false;
     static const QStringList nonPlayers = {"bitfly.exe",
                                            "cmd.exe",
                                            "powershell.exe",
@@ -142,21 +148,41 @@ QStringList installedPlayerPaths(const QString& vlcPath) {
     }
     return players;
 }
-QStringList playerArguments(const QString& path, const QUrl& url, int resumeSeconds) {
+static bool isMediaPlayerClassic(const QString& name) {
+    return name == "mpc-hc.exe" || name == "mpc-hc64.exe" || name == "mpc-be.exe" ||
+           name == "mpc-be64.exe";
+}
+bool playerSupportsSubtitles(const QString& path) {
+    const auto name = QFileInfo(path).fileName().toLower();
+    return name == "vlc.exe" || name == "mpv.exe" || isMediaPlayerClassic(name);
+}
+QStringList playerArguments(const QString& path, const QUrl& url, int resumeSeconds,
+                            const QString& subtitlePath) {
     if (!url.isValid() || url.scheme() != "http" || url.host() != "127.0.0.1" ||
         !url.userInfo().isEmpty())
         return {};
     const auto stream = url.toString(QUrl::FullyEncoded);
     const auto name = QFileInfo(path).fileName().toLower();
-    if (name == "vlc.exe")
-        return {"--no-one-instance", "--play-and-exit",
-                "--start-time=" + QString::number(qMax(0, resumeSeconds)), stream};
-    if (name == "mpv.exe")
-        return {"--force-window=yes", "--keep-open=no", "--", stream};
-    if (name == "mpc-hc.exe" || name == "mpc-hc64.exe" || name == "mpc-be.exe" ||
-        name == "mpc-be64.exe")
-        return {"/new", "/close", stream};
-    return {stream};
+    const auto subtitle =
+        validSubtitleFile(subtitlePath) ? QDir::toNativeSeparators(subtitlePath) : QString();
+    QStringList args;
+    if (name == "vlc.exe") {
+        args << "--no-one-instance" << "--play-and-exit"
+             << "--start-time=" + QString::number(qMax(0, resumeSeconds));
+        if (!subtitle.isEmpty())
+            args << "--sub-file=" + subtitle;
+    } else if (name == "mpv.exe") {
+        args << "--force-window=yes" << "--keep-open=no";
+        if (!subtitle.isEmpty())
+            args << "--sub-file=" + subtitle;
+        args << "--";
+    } else if (isMediaPlayerClassic(name)) {
+        args << "/new" << "/close";
+        if (!subtitle.isEmpty())
+            args << "/sub" << subtitle;
+    }
+    args << stream;
+    return args;
 }
 QByteArray protectSecret(const QString& secret) {
     if (secret.isEmpty())

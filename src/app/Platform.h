@@ -7,9 +7,12 @@
 namespace bitfly {
 QString findVlc(const QString& preferred = {});
 bool validVlc(const QString& path);
+bool localFilePath(const QString& path);
 bool validPlayer(const QString& path);
 QStringList installedPlayerPaths(const QString& vlcPath);
-QStringList playerArguments(const QString& path, const QUrl& url, int resumeSeconds = 0);
+bool playerSupportsSubtitles(const QString& path);
+QStringList playerArguments(const QString& path, const QUrl& url, int resumeSeconds = 0,
+                            const QString& subtitlePath = {});
 QByteArray protectSecret(const QString& secret);
 QString unprotectSecret(const QByteArray& secret);
 bool prefersReducedMotion();
