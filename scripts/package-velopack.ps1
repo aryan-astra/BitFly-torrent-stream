@@ -64,7 +64,24 @@ try {
         $delta = Join-Path $packages "BitFly.Desktop-$Version-$channel-delta.nupkg"
         $patched = Join-Path $work 'restored.nupkg'
         & dotnet @vpk delta patch --base $basePackage --patch $delta --output $patched | Out-Host
-        if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $patched).Hash -ne ($feed.Assets | Where-Object Type -CEQ Full).SHA256) {
+        if ($LASTEXITCODE -ne 0) { throw "vpk delta patch failed with exit code $LASTEXITCODE." }
+        $full = $feed.Assets | Where-Object Type -CEQ Full
+        if ((Get-FileHash -LiteralPath $patched).Hash -ne $full.SHA256) {
+            # vpk 1.2.161 leaves empty directories behind after removing a Qt
+            # module. Normalize only the scratch reconstruction, never a release.
+            $target = [IO.Compression.ZipFile]::OpenRead((Join-Path $packages $full.FileName))
+            try {
+                $restored = [IO.Compression.ZipFile]::Open($patched, [IO.Compression.ZipArchiveMode]::Update)
+                try {
+                    foreach ($entry in @($restored.Entries)) {
+                        if ($entry.FullName -clike 'lib/app/*/' -and !$entry.Length -and !$target.GetEntry($entry.FullName)) {
+                            $entry.Delete()
+                        }
+                    }
+                } finally { $restored.Dispose() }
+            } finally { $target.Dispose() }
+        }
+        if ((Get-FileHash -LiteralPath $patched).Hash -ne $full.SHA256) {
             throw 'The generated delta did not reproduce the new full package.'
         }
     }
