@@ -1,8 +1,8 @@
 #include "OfflineMedia.h"
-#include "app/SubtitleTracks.h"
 #include "app/ApplicationController.h"
 #include "app/Platform.h"
 #include "app/PreviewCapture.h"
+#include "app/SubtitleTracks.h"
 #include "app/ThumbnailArt.h"
 #include "core/ByteSource.h"
 #include "stream/HttpServer.h"
@@ -266,7 +266,8 @@ class PreviewTests final : public QObject {
                      QString("paused"));
             // A real VLC status poll should detect the missing track, then add
             // the downloaded subtitle without restarting the player.
-            QTRY_COMPARE_WITH_TIMEOUT(controller.subtitleName(id, 0), QString("Dune \u00b7 EN"), 8000);
+            QTRY_COMPARE_WITH_TIMEOUT(controller.subtitleName(id, 0), QString("Dune \u00b7 EN"),
+                                      8000);
             QTRY_VERIFY_WITH_TIMEOUT(hasSubtitleTrack(status(first)), 8000);
             QCOMPARE(subtitles.requests.size(), 2);
             // VLC can report a requested timestamp before its decoder has caught up.
