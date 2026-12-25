@@ -179,7 +179,7 @@ Rectangle {
             }
             IconButton {
                 objectName: "subtitles_" + root.session.id
-                visible: !!root.selectedFile
+                visible: /\.(mp4|mkv|avi|webm|mov|m4v|ts|m2ts|wmv|mpg|mpeg)$/i.test(root.selectedFile?.name ?? "")
                 glyph: "CC"
                 hint: "Subtitles"
                 Accessible.name: "Subtitles for " + (root.selectedFile?.name ?? root.title)
