@@ -34,6 +34,11 @@ ApplicationWindow {
     palette.base: Theme.surface
 
     property string page: "Home"
+    function navigate(destination: string) {
+        if (page === destination) return
+        Theme.playSound("select")
+        page = destination
+    }
     property bool fanView: true
     property string artworkView: "poster"
     onArtworkViewChanged: if (settingsStore.item) settingsStore.item.artworkView = artworkView
@@ -147,7 +152,7 @@ ApplicationWindow {
         sequence: "Ctrl+F"
         enabled: window.page !== "Search" && !window.dialogBusy && !window.choosingFiles
         onActivated: {
-            window.page = "Library"
+            window.navigate("Library")
             magnetDock.focusSearch()
             libraryScroll.revealToolbar()
         }
@@ -156,7 +161,7 @@ ApplicationWindow {
         sequence: "Ctrl+L"
         enabled: !window.dialogBusy && !window.choosingFiles
         onActivated: {
-            window.page = "Home"
+            window.navigate("Home")
             magnetDock.activate()
         }
     }
@@ -189,10 +194,10 @@ ApplicationWindow {
         target: Theme
         function onDarkChanged() { if (settingsStore.item) settingsStore.item.dark = Theme.dark }
     }
-    Shortcut { sequence: "Ctrl+1"; enabled: !window.choosingFiles; onActivated: window.page = "Library" }
-    Shortcut { sequence: "Ctrl+2"; enabled: !window.choosingFiles; onActivated: window.page = "Queue" }
-    Shortcut { sequence: "Ctrl+3"; enabled: !window.choosingFiles; onActivated: window.page = "Search" }
-    Shortcut { sequence: "Ctrl+4"; enabled: !window.choosingFiles; onActivated: window.page = "Settings" }
+    Shortcut { sequence: "Ctrl+1"; enabled: !window.choosingFiles && !window.dialogBusy; onActivated: window.navigate("Library") }
+    Shortcut { sequence: "Ctrl+2"; enabled: !window.choosingFiles && !window.dialogBusy; onActivated: window.navigate("Queue") }
+    Shortcut { sequence: "Ctrl+3"; enabled: !window.choosingFiles && !window.dialogBusy; onActivated: window.navigate("Search") }
+    Shortcut { sequence: "Ctrl+4"; enabled: !window.choosingFiles && !window.dialogBusy; onActivated: window.navigate("Settings") }
 
     ThemeReveal {
         id: themeReveal
@@ -277,7 +282,7 @@ ApplicationWindow {
                             label: "Home"
                             iconName: "home"
                             selected: window.page === label
-                            onClicked: window.page = label
+                            onClicked: window.navigate(label)
                         }
                         NavItem {
                             objectName: "navLibrary"
@@ -285,7 +290,7 @@ ApplicationWindow {
                             label: "Library"
                             iconName: "library"
                             selected: window.page === label
-                            onClicked: window.page = label
+                            onClicked: window.navigate(label)
                         }
                         NavItem {
                             objectName: "navQueue"
@@ -293,7 +298,7 @@ ApplicationWindow {
                             label: "Queue"
                             iconName: "queue"
                             selected: window.page === label
-                            onClicked: window.page = label
+                            onClicked: window.navigate(label)
                         }
                         NavItem {
                             objectName: "navSearch"
@@ -301,7 +306,7 @@ ApplicationWindow {
                             label: "Search"
                             iconName: "search"
                             selected: window.page === label
-                            onClicked: window.page = label
+                            onClicked: window.navigate(label)
                         }
                         NavItem {
                             objectName: "navSettings"
@@ -309,7 +314,7 @@ ApplicationWindow {
                             label: "Settings"
                             iconName: "settings"
                             selected: window.page === label
-                            onClicked: window.page = label
+                            onClicked: window.navigate(label)
                         }
                     }
                 }
@@ -678,6 +683,7 @@ ApplicationWindow {
                     showError(app.error || "Check your selection and try again.")
                     return
                 }
+                Theme.playSound("confirm")
                 close()
                 window.page = playNow ? "Library" : "Queue"
                 if (playNow) libraryScroll.positionViewAtBeginning()
@@ -693,6 +699,7 @@ ApplicationWindow {
         onAccepted: {
             magnetDock.cancel()
             app.openTorrent(selectedFile)
+            Theme.playSound("confirm")
             window.page = "Library"
             libraryScroll.positionViewAtBeginning()
         }
@@ -797,7 +804,7 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 spacing: 8
                 Item { Layout.fillWidth: true }
-                QuietButton { objectName: "cancelRemoval"; text: "Cancel"; onClicked: removeDialog.close() }
+                QuietButton { objectName: "cancelRemoval"; text: "Cancel"; soundCue: "back"; onClicked: removeDialog.close() }
                 QuietButton {
                     objectName: "clearDownload"
                     visible: window.pendingRemovalIsLibrary && window.pendingHasFiles
