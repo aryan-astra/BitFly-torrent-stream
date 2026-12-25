@@ -43,7 +43,7 @@ class Mixer {
   private:
     struct Voice {
         std::span<const qint16> samples;
-        float pan = 0;
+        float left = 0, right = 0;
     };
     std::array<Voice, ChannelCount> voices{};
 };

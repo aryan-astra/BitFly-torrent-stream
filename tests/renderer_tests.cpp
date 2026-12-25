@@ -68,6 +68,28 @@ class RendererTests : public QObject {
         QCOMPARE(pcm.back(), 0);
         QVERIFY(!mixer.render({}, pcm));
     }
+    void rapidOverlappingSoundsKeepHeadroom() {
+        using namespace std::chrono_literals;
+        using sound::Cue;
+        sound::Queue queue;
+        sound::Mixer mixer;
+        sound::Samples pcm;
+        const auto start = sound::Queue::Clock::time_point{};
+        int peak = 0;
+        for (int i = 0; i < 100; ++i) {
+            const auto now = start + i * 10ms;
+            if (i % 4 == 0)
+                QVERIFY(queue.push({Cue::Tick, i % 8 ? -0.18f : 0.18f}, now));
+            if (i % 12 == 0)
+                QVERIFY(queue.push({i % 24 ? Cue::Confirm : Cue::Error}, now));
+            if (i % 25 == 0)
+                QVERIFY(queue.push({i % 50 ? Cue::Light : Cue::Dark}, now));
+            QVERIFY(mixer.render(queue.take(), pcm));
+            for (auto value : pcm)
+                peak = std::max(peak, std::abs(int(value)));
+        }
+        QVERIFY(peak > 100 && peak < 31000);
+    }
     void rendererOptionsPreserveInput() {
         const QString magnet = "magnet:?xt=urn:btih:0123456789012345678901234567890123456789";
         QStringList args{"BitFly.exe", magnet};

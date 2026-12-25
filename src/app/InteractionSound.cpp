@@ -7,9 +7,16 @@
 
 namespace bitfly::sound {
 namespace {
-constexpr std::array names{"",      "press", "select", "back", "confirm",
-                           "error", "light", "dark",   "tick"};
-static_assert(names.size() == size_t(Cue::StopReveal));
+// Short mechanical clicks need a little more gain than sustained tones with
+// the same peak. Leave headroom for a notice and a theme playing over a tap.
+struct ClipInfo {
+    const char* name;
+    float gain;
+};
+constexpr ClipInfo cues[]{{"", 0},          {"press", 0.56f},   {"select", 0.42f},
+                          {"back", 0.32f},  {"confirm", 0.48f}, {"error", 0.35f},
+                          {"light", 0.30f}, {"dark", 0.32f},    {"tick", 0.60f}};
+static_assert(std::size(cues) == size_t(Cue::StopReveal));
 
 // The bundled clips share a format, but encoders may include extra RIFF chunks.
 std::vector<qint16> loadClip(const char* name) {
@@ -45,11 +52,11 @@ std::vector<qint16> loadClip(const char* name) {
 std::span<const qint16> clip(Cue cue) {
     // Decode once, on the audio worker. Voices only advance views into this bank.
     static const auto clips = [] {
-        std::array<std::vector<qint16>, names.size()> bank;
-        for (size_t i = 1; i < names.size(); ++i) {
-            bank[i] = loadClip(names[i]);
+        std::array<std::vector<qint16>, std::size(cues)> bank;
+        for (size_t i = 1; i < bank.size(); ++i) {
+            bank[i] = loadClip(cues[i].name);
             if (bank[i].empty())
-                qWarning("Missing or invalid BitFly sound: %s", names[i]);
+                qWarning("Missing or invalid BitFly sound: %s", cues[i].name);
         }
         return bank;
     }();
@@ -58,8 +65,8 @@ std::span<const qint16> clip(Cue cue) {
 } // namespace
 
 Cue namedCue(QStringView name) {
-    for (size_t i = 1; i < names.size(); ++i) {
-        if (name == QLatin1StringView(names[i]))
+    for (size_t i = 1; i < std::size(cues); ++i) {
+        if (name == QLatin1StringView(cues[i].name))
             return Cue(i);
     }
     return Cue::None;
@@ -92,7 +99,6 @@ Requests Queue::take() {
 }
 
 bool Mixer::render(const Requests& requests, Samples& pcm) {
-    constexpr std::array gains{0.42f, 0.48f, 0.35f};
     std::array<float, 2 * block> mix{};
     bool active = false;
     for (size_t channel = 0; channel < voices.size(); ++channel) {
@@ -105,9 +111,9 @@ bool Mixer::render(const Requests& requests, Samples& pcm) {
             for (size_t i = 0; i < count; ++i) {
                 const float tail = float(voice.samples.size() - i - 1) / (rate / 200);
                 const float fade = interrupted ? float(block - 1 - i) / block : 1.f;
-                const float value = voice.samples[i] * gains[channel] * std::min(fade, tail);
-                mix[2 * i] += value * (1 - voice.pan);
-                mix[2 * i + 1] += value * (1 + voice.pan);
+                const float value = voice.samples[i] * std::min(fade, tail);
+                mix[2 * i] += value * voice.left;
+                mix[2 * i + 1] += value * voice.right;
             }
             voice.samples = voice.samples.subspan(count);
         };
@@ -118,7 +124,9 @@ bool Mixer::render(const Requests& requests, Samples& pcm) {
             if (trigger.cue != Cue::StopReveal) {
                 const auto samples = clip(trigger.cue);
                 const size_t limit = std::clamp(trigger.durationMs, 1, 5000) * (rate / 1000);
-                voice = {samples.first(std::min(limit, samples.size())), trigger.pan};
+                const float gain = cues[size_t(trigger.cue)].gain;
+                voice = {samples.first(std::min(limit, samples.size())), gain * (1 - trigger.pan),
+                         gain * (1 + trigger.pan)};
             }
         }
         add(false);
