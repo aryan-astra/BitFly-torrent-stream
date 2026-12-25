@@ -33,7 +33,10 @@ Item {
         objectName: "artworkView_" + mode
         activeFocusOnTab: checked || activeFocus
         checked: root.artworkView === mode
-        onClicked: root.artworkViewRequested(mode)
+        onClicked: {
+            if (root.artworkView !== mode) Theme.playSound("select")
+            root.artworkViewRequested(mode)
+        }
         Keys.onLeftPressed: choices.step(option, -1)
         Keys.onRightPressed: choices.step(option, 1)
         width: 78
@@ -126,6 +129,7 @@ Item {
         }
         IconButton {
             objectName: "switchShelf"
+            soundCue: "select"
             iconName: root.fanView ? "grid" : "cards"
             hint: root.fanView ? "Show grid" : "Show card fan"
             onClicked: root.switchView()

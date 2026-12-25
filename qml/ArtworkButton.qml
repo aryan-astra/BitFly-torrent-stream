@@ -31,6 +31,7 @@ IconButton {
         id: option
         required property string symbol
         property bool offered: true
+        onTriggered: Theme.playSound(symbol === "trash" ? "back" : "select")
         implicitHeight: 36
         visible: offered
         height: offered ? implicitHeight : 0

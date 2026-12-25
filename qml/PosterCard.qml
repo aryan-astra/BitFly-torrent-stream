@@ -40,7 +40,7 @@ Item {
             id: artHover
             cursorShape: Qt.PointingHandCursor
         }
-        TapHandler { onTapped: root.playRequested(root.itemId) }
+        TapHandler { onTapped: play.click() }
         Rectangle {
             anchors.fill: parent
             radius: art.currentCornerRadius
@@ -83,7 +83,7 @@ Item {
         wrapMode: Text.Wrap
         maximumLineCount: root.namesOnly ? 3 : 2
         HoverHandler { id: titleHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: root.playRequested(root.itemId) }
+        TapHandler { onTapped: play.click() }
     }
 
     MediaLabel {
@@ -102,6 +102,7 @@ Item {
         anchors.right: parent.right
         spacing: 2
         QuietButton {
+            id: play
             objectName: "playSaved_" + root.itemId
             text: "Play"
             iconName: "play"

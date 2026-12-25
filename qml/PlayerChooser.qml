@@ -16,6 +16,7 @@ Popup {
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     function choose(player) {
         if (!player) return
+        Theme.playSound("select")
         controller.setPlayerPath(player.url)
         close()
     }
@@ -109,7 +110,7 @@ Popup {
         RowLayout {
             Layout.fillWidth: true
             Item { Layout.fillWidth: true }
-            QuietButton { text: "Cancel"; onClicked: chooser.close() }
+            QuietButton { text: "Cancel"; soundCue: "back"; onClicked: chooser.close() }
             QuietButton {
                 id: browseButton
                 text: "Browse\u2026"

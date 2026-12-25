@@ -77,8 +77,8 @@ Control {
     }
     Keys.onLeftPressed: previous()
     Keys.onRightPressed: next()
-    Keys.onReturnPressed: if (itemId) playRequested(itemId)
-    Keys.onEnterPressed: if (itemId) playRequested(itemId)
+    Keys.onReturnPressed: if (itemId) play.click()
+    Keys.onEnterPressed: if (itemId) play.click()
 
     NumberAnimation {
         id: slide
@@ -237,7 +237,7 @@ Control {
                 if (ordinal !== root.destination)
                     root.moveTo(ordinal, true)
                 else if (!slide.running)
-                    root.playRequested(root.itemId)
+                    play.click()
             }
             onCanceled: {
                 if (dragging) root.moveTo(root.destination)
@@ -321,6 +321,7 @@ Control {
 
         RoundAction {
             objectName: "driftPrevious"
+            soundCue: "" // moveTo already plays the directional cue.
             enabled: root.count > 1
             hint: "Previous title"
             iconName: "down"
@@ -348,6 +349,7 @@ Control {
         }
         RoundAction {
             objectName: "driftNext"
+            soundCue: ""
             enabled: root.count > 1
             hint: "Next title"
             iconName: "down"
