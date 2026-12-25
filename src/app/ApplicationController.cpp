@@ -4,6 +4,8 @@
 #include "PosterService.h"
 #include "PreviewCapture.h"
 #include "SearchService.h"
+#include "SubtitleService.h"
+#include "SubtitleTracks.h"
 #include "ThumbnailArt.h"
 #include "UpdateService.h"
 #include "stream/HttpServer.h"
@@ -23,6 +25,7 @@
 #include <QNetworkReply>
 #include <QProcessEnvironment>
 #include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTcpServer>
@@ -89,22 +92,33 @@ static void copyArtwork(QVariantMap& row, const QVariantMap& entry) {
         row[key] = entry.value(key);
 }
 
-static bool hasCachedMedia(const QVariantMap& row) {
-    const QString root = row.value("savePath").toString();
-    const QString relative = row.value("fileName", row.value("selectedName")).toString();
+static QString cachedVideoPath(const QString& root, const QString& relative) {
     if (root.isEmpty() || relative.isEmpty() || QDir::isAbsolutePath(relative))
-        return false;
+        return {};
     const QString clean = QDir::cleanPath(relative);
     if (clean == ".." || clean.startsWith("../"))
-        return false;
+        return {};
     const QFileInfo file(QDir(root).filePath(clean));
     const QString canonicalRoot = QFileInfo(root).canonicalFilePath();
-    return !canonicalRoot.isEmpty() && file.isFile() && file.size() > 0 &&
-           file.canonicalFilePath().startsWith(canonicalRoot + '/', Qt::CaseInsensitive);
+    if (canonicalRoot.isEmpty() || !file.isFile() || file.size() <= 0 ||
+        !file.canonicalFilePath().startsWith(canonicalRoot + '/', Qt::CaseInsensitive))
+        return {};
+    return file.canonicalFilePath();
+}
+
+static bool hasCachedMedia(const QVariantMap& row) {
+    const QString relative = row.value("fileName", row.value("selectedName")).toString();
+    return !cachedVideoPath(row.value("savePath").toString(), relative).isEmpty();
+}
+
+static bool validLanguage(const QString& language) {
+    static const QRegularExpression pattern("^[a-z]{2}$");
+    return language.size() == 2 && pattern.match(language).hasMatch();
 }
 
 ApplicationController::ApplicationController(QObject* parent, QString directory,
-                                             QNetworkAccessManager* posterNetwork)
+                                             QNetworkAccessManager* posterNetwork,
+                                             QNetworkAccessManager* subtitleNetwork)
     : QObject(parent),
       m_dataRoot(directory.isEmpty() ? dataRoot() : QDir(directory).absolutePath()),
       m_store(m_dataRoot + "/sessions.sqlite") {
@@ -123,6 +137,10 @@ ApplicationController::ApplicationController(QObject* parent, QString directory,
         m_playerPath = m_vlcPath;
     m_reducedMotion = m_store.get("reducedMotion", prefersReducedMotion()).toBool();
     m_generatePreviews = m_store.get("generatePreviews", true).toBool();
+    m_autoSubtitles = m_store.get("autoSubtitles", false).toBool();
+    m_subtitleLanguage = m_store.get("subtitleLanguage", "en").toString();
+    if (!validLanguage(m_subtitleLanguage))
+        m_subtitleLanguage = "en";
     // A normal launch always fills in missing artwork. Isolated diagnostics
     // stay offline unless they explicitly supply a fixture or poster transport.
     m_onlinePosters =
@@ -143,6 +161,13 @@ ApplicationController::ApplicationController(QObject* parent, QString directory,
     connect(m_search, &SearchService::changed, this, &ApplicationController::changed);
     connect(m_search, &SearchService::inputReady, this, &ApplicationController::openInput);
     connect(m_search, &SearchService::torrentReady, this, &ApplicationController::openTorrent);
+    m_subtitleNetwork = subtitleNetwork ? subtitleNetwork : &m_network;
+    m_subtitles = new SubtitleService(*m_subtitleNetwork, m_dataRoot + "/subtitles", this);
+    connect(m_subtitles, &SubtitleService::changed, this, &ApplicationController::subtitlesChanged);
+    connect(m_subtitles, &SubtitleService::ready, this, [this](const QString& path) {
+        if (!m_stopping && !m_subtitleId.isEmpty())
+            attachSubtitle(m_subtitleId, m_subtitleIndex, path, m_subtitleRelease);
+    });
     m_updates = new UpdateService(BITFLY_VERSION, this, !directory.isEmpty());
     connect(m_updates, &UpdateService::changed, this, &ApplicationController::changed);
     if (updateMode() != "store")
@@ -370,9 +395,7 @@ ApplicationController::ApplicationController(QObject* parent, QString directory,
                                 streamId != id + "/" + QString::number(m_requested.value(id)))
                                 return;
                             capturePreview(id, previewUrl);
-                            if (!m_requested.remove(id))
-                                return;
-                            launch(id, url);
+                            preparePlayback(id, url);
                         });
                     });
             if (!m_http->start())
@@ -399,6 +422,8 @@ ApplicationController::~ApplicationController() {
     m_stopping = true;
     disconnect(m_updates, nullptr, this, nullptr);
     m_search->cancel();
+    m_subtitles->cancel();
+    cancelAutomaticSubtitles();
     m_posters->clear();
     delete m_previews;
     m_previews = nullptr;
@@ -451,6 +476,8 @@ void ApplicationController::persist() {
         {"reducedMotion", m_reducedMotion},
         {"generatePreviews", m_generatePreviews},
         {"onlinePosters", m_onlinePosters},
+        {"autoSubtitles", m_autoSubtitles},
+        {"subtitleLanguage", m_subtitleLanguage},
         {"downloadLimitKiB", m_downloadLimitKiB},
         {"dhtEnabled", m_dhtEnabled},
         {"localDiscoveryEnabled", m_localDiscoveryEnabled},
@@ -794,7 +821,253 @@ bool ApplicationController::submitFiles(QString id, QVariantList indices, bool p
     return true;
 }
 
-void ApplicationController::launch(QString id, QUrl url) {
+void ApplicationController::setAutoSubtitles(bool enabled) {
+    if (m_autoSubtitles == enabled)
+        return;
+    m_autoSubtitles = enabled;
+    if (!enabled)
+        cancelAutomaticSubtitles();
+    persist();
+    emit subtitlesChanged();
+}
+
+void ApplicationController::setSubtitleLanguage(QString language) {
+    language = language.trimmed().toLower();
+    if (!validLanguage(language) || m_subtitleLanguage == language)
+        return;
+    m_subtitleLanguage = language;
+    cancelAutomaticSubtitles();
+    persist();
+    emit subtitlesChanged();
+}
+
+QString ApplicationController::videoName(const QString& id, int index) const {
+    if (index < 0 || m_stopping || m_removals.contains(id))
+        return {};
+    for (const auto& value : session(id).value("files").toList()) {
+        const auto file = value.toMap();
+        if (file.value("index", -1).toInt() == index && file.value("playable").toBool()) {
+            const auto name = file.value("name").toString();
+            return videoFile(name) ? name : QString{};
+        }
+    }
+    return {};
+}
+
+QVariantMap ApplicationController::subtitleChoice(const QString& id, int index) const {
+    const auto choices = historyEntry(id).value("subtitles").toMap();
+    const auto choice = choices.value(QString::number(index)).toMap();
+    // Only automatic matches are tied to a language preference. Keep explicit choices.
+    return choice.value("autoLanguage", m_subtitleLanguage) == m_subtitleLanguage ? choice
+                                                                                  : QVariantMap{};
+}
+
+QString ApplicationController::subtitlePath(const QString& id, int index) const {
+    const auto path = subtitleChoice(id, index).value("path").toString();
+    return !path.isEmpty() && validSubtitleFile(path) ? path : QString{};
+}
+
+QString ApplicationController::subtitleName(QString id, int index) const {
+    if (subtitlePath(id, index).isEmpty())
+        return {};
+    return subtitleChoice(id, index).value("label").toString();
+}
+
+bool ApplicationController::saveSubtitleChoice(const QString& id, int index,
+                                               const QVariantMap& choice) {
+    if (videoName(id, index).isEmpty())
+        return false;
+    for (auto& item : m_history) {
+        auto entry = item.toMap();
+        if (entry.value("id") != id)
+            continue;
+        auto choices = entry.value("subtitles").toMap();
+        choices[QString::number(index)] = choice;
+        entry["subtitles"] = choices;
+        item = entry;
+        persist();
+        if (!m_store.error().isEmpty())
+            return false;
+        if (auto* player = m_players.value(id);
+            player && player->property("fileIndex").toInt() == index &&
+            (choice.contains("path") || choice.contains("cleared"))) {
+            // Dispatch on the next live VLC poll, even if the decoder is still opening.
+            player->setProperty("subtitleCommand", choice.value("path", ""));
+            player->setProperty("subtitlesChecked", true);
+        }
+        emit subtitlesChanged();
+        return true;
+    }
+    return false;
+}
+
+bool ApplicationController::setSubtitle(QString id, int index, QUrl file) {
+    if (m_subtitleId == id && m_subtitleIndex == index)
+        cancelSubtitleSearch();
+    const auto path = file.toLocalFile();
+    return attachSubtitle(id, index, path, QFileInfo(path).fileName());
+}
+
+bool ApplicationController::attachSubtitle(const QString& id, int index, const QString& path,
+                                           const QString& label) {
+    if (!validSubtitleFile(path)) {
+        m_subtitleFeedback = "Choose a readable SRT, VTT, ASS or SSA subtitle file.";
+    } else if (!saveSubtitleChoice(id, index, {{"path", path}, {"label", label}})) {
+        m_subtitleFeedback = "Could not save subtitles for this video.";
+    } else {
+        if (auto* lookup = m_autoLookups.value(id);
+            lookup && lookup->property("fileIndex").toInt() == index)
+            lookup->cancel();
+        auto* player = m_players.value(id);
+        m_subtitleFeedback = player && player->property("vlcControl").toBool() &&
+                                     player->property("fileIndex").toInt() == index
+                                 ? "Subtitle saved and queued for VLC."
+                                 : "Subtitle saved for the next playback.";
+        emit subtitlesChanged();
+        return true;
+    }
+    emit subtitlesChanged();
+    return false;
+}
+
+void ApplicationController::clearSubtitle(QString id, int index) {
+    if (m_subtitleId == id && m_subtitleIndex == index)
+        cancelSubtitleSearch();
+    // Respect an explicit removal even if automatic fetching is enabled.
+    if (saveSubtitleChoice(id, index, {{"cleared", true}}))
+        m_subtitleFeedback = "Subtitle removed for this video.";
+    else
+        m_subtitleFeedback = "Could not remove subtitles for this video.";
+    emit subtitlesChanged();
+}
+
+QVariantList ApplicationController::subtitleResults() const {
+    return m_subtitleId.isEmpty() ? QVariantList{} : m_subtitles->results();
+}
+bool ApplicationController::subtitleBusy() const {
+    return m_subtitles->busy();
+}
+QString ApplicationController::subtitleMessage() const {
+    if (!m_subtitleFeedback.isEmpty())
+        return m_subtitleFeedback;
+    return m_subtitleId.isEmpty() ? QString{} : m_subtitles->message();
+}
+
+void ApplicationController::searchSubtitles(QString id, int index, QString query,
+                                            QString language) {
+    cancelSubtitleSearch();
+    const auto name = videoName(id, index);
+    language = language.isEmpty() ? m_subtitleLanguage : language.trimmed().toLower();
+    if (name.isEmpty() || !validLanguage(language)) {
+        m_subtitleFeedback = "Choose a video and a subtitle language.";
+        emit subtitlesChanged();
+        return;
+    }
+    m_subtitleId = id;
+    m_subtitleIndex = index;
+    query = query.trimmed();
+    m_subtitles->search(query.isEmpty() ? QFileInfo(name).fileName() : query, language, false);
+}
+
+void ApplicationController::downloadSubtitle(QString id, int index, int resultIndex) {
+    if (id != m_subtitleId || index != m_subtitleIndex || videoName(id, index).isEmpty() ||
+        resultIndex < 0 || resultIndex >= subtitleResults().size() || subtitleBusy())
+        return;
+    m_subtitleFeedback.clear();
+    const auto result = subtitleResults().at(resultIndex).toMap();
+    m_subtitleRelease =
+        result.value("name").toString() + " · " + result.value("language").toString().toUpper();
+    m_subtitles->download(resultIndex);
+}
+
+void ApplicationController::cancelSubtitleSearch() {
+    m_subtitleId.clear();
+    m_subtitleIndex = -1;
+    m_subtitleRelease.clear();
+    m_subtitleFeedback.clear();
+    m_subtitles->cancel();
+    emit subtitlesChanged();
+}
+
+void ApplicationController::cancelAutomaticSubtitles() {
+    for (auto* lookup : m_autoLookups.values())
+        lookup->cancel();
+}
+
+bool ApplicationController::findMissingSubtitle(const QString& id, int index,
+                                                const QUrl& waitingPlayer) {
+    if (!m_autoSubtitles || m_autoLookups.contains(id) ||
+        (m_subtitleId == id && m_subtitleIndex == index))
+        return false;
+    const auto name = videoName(id, index);
+    const auto choice = subtitleChoice(id, index);
+    const auto now = QDateTime::currentSecsSinceEpoch();
+    if (name.isEmpty() || choice.value("cleared").toBool() || !subtitlePath(id, index).isEmpty() ||
+        now - choice.value("checked").toLongLong() < 24 * 60 * 60)
+        return false;
+    // Cache misses across restarts. Explicit searches never use this cooldown.
+    const auto language = m_subtitleLanguage;
+    if (!saveSubtitleChoice(id, index, {{"checked", now}, {"autoLanguage", language}}))
+        return false;
+    auto* lookup = new SubtitleService(*m_subtitleNetwork, m_dataRoot + "/subtitles", this);
+    lookup->setProperty("fileIndex", index);
+    m_autoLookups.insert(id, lookup);
+    connect(
+        lookup, &SubtitleService::ready, this,
+        [this, id, index, language, lookup](const QString& path) {
+            if (m_autoSubtitles && language == m_subtitleLanguage && validSubtitleFile(path) &&
+                !subtitleChoice(id, index).value("cleared").toBool() &&
+                subtitlePath(id, index).isEmpty()) {
+                const auto release =
+                    lookup->results().value(0).toMap().value("name", "Online subtitles").toString();
+                saveSubtitleChoice(id, index,
+                                   {{"path", path},
+                                    {"autoLanguage", language},
+                                    {"label", release + " · " + language.toUpper()}});
+            }
+        });
+    const auto resumePlayback = [this, id, index, waitingPlayer] {
+        if (!waitingPlayer.isEmpty() && !m_stopping && m_requested.value(id, -1) == index) {
+            m_requested.remove(id);
+            launch(id, index, waitingPlayer, subtitlePath(id, index));
+        }
+    };
+    connect(lookup, &SubtitleService::changed, this, [this, lookup, id, resumePlayback] {
+        if (lookup->busy() || m_autoLookups.value(id) != lookup)
+            return;
+        m_autoLookups.remove(id);
+        lookup->deleteLater();
+        resumePlayback();
+    });
+    // Slow downloads may still populate the cache without holding up the player.
+    if (!waitingPlayer.isEmpty())
+        QTimer::singleShot(5000, lookup, resumePlayback);
+    lookup->search(QFileInfo(name).fileName(), language, true);
+    return true;
+}
+
+void ApplicationController::preparePlayback(QString id, QUrl url) {
+    const int index = m_requested.value(id, -1);
+    if (index < 0 || m_stopping || m_autoLookups.contains(id))
+        return;
+    QString subtitle = subtitlePath(id, index);
+    const auto name = videoName(id, index);
+    if (!name.isEmpty() && subtitle.isEmpty() && playerSupportsSubtitles(m_playerPath) &&
+        !subtitleChoice(id, index).value("cleared").toBool()) {
+        const auto video = cachedVideoPath(session(id).value("savePath").toString(), name);
+        if (!video.isEmpty())
+            subtitle = localSubtitlePath(video, m_subtitleLanguage);
+        // VLC reports embedded tracks and accepts a new file while playing. For players
+        // with launch-only subtitle support, bound the wait for an automatic match.
+        if (m_autoSubtitles && subtitle.isEmpty() && !validVlc(m_playerPath) &&
+            !hasEmbeddedSubtitle(video) && findMissingSubtitle(id, index, url))
+            return;
+    }
+    m_requested.remove(id);
+    launch(id, index, url, subtitle);
+}
+
+void ApplicationController::launch(QString id, int index, QUrl url, const QString& subtitle) {
     if (m_stopping || m_players.contains(id))
         return;
     if (!url.isValid() || url.scheme() != "http" || url.host() != "127.0.0.1") {
@@ -803,6 +1076,8 @@ void ApplicationController::launch(QString id, QUrl url) {
     }
     auto* process = new QProcess(this);
     m_players.insert(id, process);
+    process->setProperty("fileIndex", index);
+    process->setProperty("subtitlesChecked", !subtitle.isEmpty());
     // A dedicated VLC instance makes its lifetime attributable to this session.
     process->setStandardOutputFile(QProcess::nullDevice());
     process->setStandardErrorFile(QProcess::nullDevice());
@@ -846,18 +1121,18 @@ void ApplicationController::launch(QString id, QUrl url) {
     const auto row = session(id);
     const QString input = row.value("magnet").toString().isEmpty() ? row.value("input").toString()
                                                                    : row.value("magnet").toString();
-    const QString identity =
-        magnetKey(input) + ":" + QString::number(row.value("selected", -1).toInt());
+    const QString identity = magnetKey(input) + ":" + QString::number(index);
     const QString progressKey =
         "playback/" +
         QString::fromLatin1(
             QCryptographicHash::hash(identity.toUtf8(), QCryptographicHash::Sha256).toHex());
     const bool vlc = validVlc(m_playerPath);
     const int resume = vlc ? qBound(0, m_store.get(progressKey, 0).toInt(), 604800) : 0;
-    auto arguments = playerArguments(m_playerPath, url, resume);
+    auto arguments = playerArguments(m_playerPath, url, resume, subtitle);
     if (vlc) {
         QTcpServer reservation;
         if (reservation.listen(QHostAddress::LocalHost, 0)) {
+            process->setProperty("vlcControl", true);
             const auto port = reservation.serverPort();
             const QByteArray password = QUuid::createUuid().toByteArray(QUuid::Id128);
             const auto media = arguments.takeLast();
@@ -870,13 +1145,24 @@ void ApplicationController::launch(QString id, QUrl url) {
             connect(process, &QProcess::finished, poll, &QTimer::stop);
             connect(
                 poll, &QTimer::timeout, process,
-                [this, process, poll, port, password, progressKey, resume] {
+                [this, id, index, process, poll, port, password, progressKey, resume] {
                     if (m_stopping || process->state() != QProcess::Running ||
                         poll->property("busy").toBool())
                         return;
                     poll->setProperty("busy", true);
-                    QNetworkRequest request(QUrl("http://127.0.0.1:" + QString::number(port) +
-                                                 "/requests/status.json"));
+                    QUrl endpoint("http://127.0.0.1:" + QString::number(port) +
+                                  "/requests/status.json");
+                    const auto command = process->property("subtitleCommand");
+                    if (command.isValid() && poll->property("playing").toBool()) {
+                        // VLC 3's addsubtitle expects the native path, URL-encoded once.
+                        const auto path = QDir::toNativeSeparators(command.toString());
+                        endpoint.setQuery(path.isEmpty() ? QString("command=subtitle_track&val=-1")
+                                                         : "command=addsubtitle&val=" +
+                                                               QString::fromLatin1(
+                                                                   QUrl::toPercentEncoding(path)));
+                        process->setProperty("subtitleCommand", {});
+                    }
+                    QNetworkRequest request(endpoint);
                     request.setRawHeader("Authorization", "Basic " + (":" + password).toBase64());
                     // A VLC restart or a stalled status response can leave a stale socket.
                     request.setRawHeader("Connection", "close");
@@ -887,7 +1173,7 @@ void ApplicationController::launch(QString id, QUrl url) {
                     connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
                     connect(process, &QObject::destroyed, reply, &QNetworkReply::abort);
                     connect(reply, &QNetworkReply::finished, process,
-                            [this, reply, poll, progressKey, resume] {
+                            [this, id, index, process, reply, poll, progressKey, resume] {
                                 poll->setProperty("busy", false);
                                 const bool success =
                                     reply->error() == QNetworkReply::NoError &&
@@ -907,6 +1193,13 @@ void ApplicationController::launch(QString id, QUrl url) {
                                     poll->start(interval);
                                 if (state != "playing" && state != "paused")
                                     return;
+                                poll->setProperty("playing", true);
+                                if (m_autoSubtitles &&
+                                    !process->property("subtitlesChecked").toBool()) {
+                                    process->setProperty("subtitlesChecked", true);
+                                    if (!hasSubtitleTrack(status))
+                                        findMissingSubtitle(id, index);
+                                }
                                 const int time = status.value("time").toInt(-1),
                                           length = status.value("length").toInt();
                                 if (time < 0 || time > 604800 || (length > 0 && time > length))
@@ -1001,6 +1294,8 @@ void ApplicationController::pause(QString id, bool paused) {
     m_timedSeeds.remove(id);
     if (paused) {
         m_requested.remove(id);
+        if (auto* lookup = m_autoLookups.value(id))
+            lookup->cancel();
         cancelPreview(id);
     } else if (needsFrame(historyEntry(id))) {
         m_previewFailedBytes[id] = -1;
@@ -1018,6 +1313,10 @@ void ApplicationController::remove(QString id, bool deleteData) {
     m_removals.insert(id, Removal::Stop);
     m_awaitingMetadata.remove(id);
     m_requested.remove(id);
+    if (auto* lookup = m_autoLookups.value(id))
+        lookup->cancel();
+    if (m_subtitleId == id)
+        cancelSubtitleSearch();
     cancelPreview(id);
     m_timedSeeds.remove(id);
     QMetaObject::invokeMethod(m_context,

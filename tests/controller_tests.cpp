@@ -6,12 +6,59 @@
 #include <QDir>
 #include <QFile>
 #include <QImage>
+#include <QNetworkReply>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
 #include <QUuid>
+#include <algorithm>
 
 using namespace bitfly;
+class SubtitleReply final : public QNetworkReply {
+  public:
+    SubtitleReply(const QNetworkRequest& request, QObject* parent) : QNetworkReply(parent) {
+        setRequest(request);
+        setUrl(request.url());
+        setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 200);
+        m_bytes =
+            url().path() == "/get/123"
+                ? QByteArray("1\n00:00:00,000 --> 00:00:02,000\nHello\n")
+                : QByteArray(
+                      R"({"title":{"name":"Dune","media_type":"movie","year":2021},)"
+                      R"("subtitles":{"items":[{"id":123,"language":"en","format":"srt",)"
+                      R"("cues":1,"release_name":"Dune","download_url":"https://api.thesubtitledb.org/get/123"}]}})");
+        open(QIODevice::ReadOnly);
+        QTimer::singleShot(0, this, [this] {
+            setFinished(true);
+            emit readyRead();
+            emit finished();
+        });
+    }
+    void abort() override {}
+    qint64 bytesAvailable() const override {
+        return m_bytes.size() + QNetworkReply::bytesAvailable();
+    }
+    qint64 readData(char* data, qint64 length) override {
+        const auto n = qMin<qint64>(length, m_bytes.size());
+        std::copy_n(m_bytes.constData(), n, data);
+        m_bytes.remove(0, n);
+        return n ? n : -1;
+    }
+
+  private:
+    QByteArray m_bytes;
+};
+
+class OfflineSubtitles final : public QNetworkAccessManager {
+  public:
+    QList<QUrl> requests;
+    QNetworkReply* createRequest(Operation, const QNetworkRequest& request, QIODevice*) override {
+        requests.append(request.url());
+        return new SubtitleReply(request, this);
+    }
+};
+
 class OfflinePosters final : public QNetworkAccessManager {
   public:
     QList<QUrl> requests;
@@ -50,6 +97,81 @@ class ControllerTests final : public QObject {
         torrent.write("ee");
     }
   private slots:
+    void subtitleChoicesAreScopedToOriginalVideoIndices() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        seedEpisodes(directory);
+        OfflineSubtitles network;
+        QFile captions(directory.filePath("Local #1 & 2.srt"));
+        QVERIFY(captions.open(QIODevice::WriteOnly));
+        captions.write("1\n00:00:00,000 --> 00:00:01,000\nHello\n");
+        captions.close();
+        const auto file = QUrl::fromLocalFile(captions.fileName());
+        QString id;
+        {
+            ApplicationController controller(nullptr, directory.path(), nullptr, &network);
+            QCOMPARE(controller.property("autoSubtitles"), QVariant(false));
+            QCOMPARE(controller.property("subtitleLanguage").toString(), "en");
+            QSignalSpy choose(&controller, &ApplicationController::fileSelectionRequested);
+            controller.openInput(directory.filePath("episodes.torrent"));
+            QTRY_COMPARE_WITH_TIMEOUT(choose.size(), 1, 10000);
+            id = choose.first().first().toString();
+            QVERIFY(!controller.setSubtitle("missing", 0, file));
+            QVERIFY(!controller.setSubtitle(id, 1, file));
+            QVERIFY(!controller.setSubtitle(id, 0, QUrl("https://example.org/sub.srt")));
+            QVERIFY(controller.setSubtitle(id, 3, file));
+            QVERIFY(controller.subtitleName(id, 0).isEmpty());
+            QCOMPARE(controller.subtitleName(id, 3), "Local #1 & 2.srt");
+            controller.setSubtitleLanguage("HI");
+            controller.setSubtitleLanguage("../");
+            controller.setAutoSubtitles(true);
+            QVERIFY(network.requests.isEmpty());
+        }
+        ApplicationController controller(nullptr, directory.path(), nullptr, &network);
+        QTRY_VERIFY_WITH_TIMEOUT(
+            !controller.sessions().isEmpty() &&
+                !controller.sessions().first().toMap().value("files").toList().isEmpty(),
+            10000);
+        QCOMPARE(controller.property("autoSubtitles"), QVariant(true));
+        QCOMPARE(controller.property("subtitleLanguage").toString(), "hi");
+        QCOMPARE(controller.subtitleName(id, 3), "Local #1 & 2.srt");
+        controller.clearSubtitle(id, 3);
+        QVERIFY(controller.subtitleName(id, 3).isEmpty());
+        QVERIFY(captions.exists());
+        QVERIFY(network.requests.isEmpty());
+    }
+
+    void subtitleSearchAppliesOnlyToTargetAndReusesDownloads() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        seedEpisodes(directory);
+        OfflineSubtitles network;
+        ApplicationController controller(nullptr, directory.path(), nullptr, &network);
+        QSignalSpy choose(&controller, &ApplicationController::fileSelectionRequested);
+        controller.openInput(directory.filePath("episodes.torrent"));
+        QTRY_COMPARE_WITH_TIMEOUT(choose.size(), 1, 10000);
+        const auto id = choose.first().first().toString();
+        controller.searchSubtitles(id, 1, "Dune", "en");
+        QVERIFY(network.requests.isEmpty());
+        controller.searchSubtitles(id, 2, "Dune", "en");
+        QTRY_COMPARE(controller.subtitleResults().size(), 1);
+        controller.downloadSubtitle(id, 0, 0);
+        QCOMPARE(network.requests.size(), 1);
+        controller.downloadSubtitle(id, 2, 0);
+        QTRY_COMPARE(controller.subtitleName(id, 2), QString("Dune · EN"));
+        QVERIFY(controller.subtitleName(id, 0).isEmpty());
+        QCOMPARE(network.requests.size(), 2);
+        controller.downloadSubtitle(id, 2, 0);
+        QCOMPARE(network.requests.size(), 2);
+        controller.cancelSubtitleSearch();
+        QVERIFY(controller.subtitleResults().isEmpty());
+        controller.searchSubtitles(id, 0, "Dune", "en");
+        controller.cancelSubtitleSearch();
+        QCoreApplication::processEvents();
+        QVERIFY(controller.subtitleResults().isEmpty());
+        QVERIFY(controller.subtitleName(id, 0).isEmpty());
+    }
+
     void storageSaverRequiresOptInAndSurvivesRestart() {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());

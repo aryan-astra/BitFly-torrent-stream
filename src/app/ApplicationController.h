@@ -16,6 +16,7 @@ class HttpServer;
 class PreviewCapture;
 class PosterService;
 class SearchService;
+class SubtitleService;
 class UpdateService;
 class NetworkAssistant;
 class ApplicationController : public QObject {
@@ -34,6 +35,13 @@ class ApplicationController : public QObject {
     Q_PROPERTY(bool onlinePosters MEMBER m_onlinePosters WRITE setOnlinePosters NOTIFY changed)
     Q_PROPERTY(QString posterStatus READ posterStatus NOTIFY posterStatusChanged)
     Q_PROPERTY(bool posterBusy READ posterBusy NOTIFY posterStatusChanged)
+    Q_PROPERTY(
+        bool autoSubtitles MEMBER m_autoSubtitles WRITE setAutoSubtitles NOTIFY subtitlesChanged)
+    Q_PROPERTY(QString subtitleLanguage MEMBER m_subtitleLanguage WRITE setSubtitleLanguage NOTIFY
+                   subtitlesChanged)
+    Q_PROPERTY(QVariantList subtitleResults READ subtitleResults NOTIFY subtitlesChanged)
+    Q_PROPERTY(bool subtitleBusy READ subtitleBusy NOTIFY subtitlesChanged)
+    Q_PROPERTY(QString subtitleMessage READ subtitleMessage NOTIFY subtitlesChanged)
     Q_PROPERTY(
         int downloadLimitKiB MEMBER m_downloadLimitKiB WRITE setDownloadLimitKiB NOTIFY changed)
     Q_PROPERTY(bool dhtEnabled MEMBER m_dhtEnabled WRITE setDhtEnabled NOTIFY changed)
@@ -68,7 +76,8 @@ class ApplicationController : public QObject {
     Q_PROPERTY(QString cloudflareStatus READ cloudflareStatus NOTIFY changed)
   public:
     explicit ApplicationController(QObject* parent = nullptr, QString directory = {},
-                                   QNetworkAccessManager* posterNetwork = nullptr);
+                                   QNetworkAccessManager* posterNetwork = nullptr,
+                                   QNetworkAccessManager* subtitleNetwork = nullptr);
     ~ApplicationController() override;
     QVariantList sessions() const {
         return m_sessions;
@@ -134,6 +143,18 @@ class ApplicationController : public QObject {
     QString posterStatus() const;
     bool posterBusy() const;
     Q_INVOKABLE void findPosters();
+    void setAutoSubtitles(bool enabled);
+    void setSubtitleLanguage(QString language);
+    QVariantList subtitleResults() const;
+    bool subtitleBusy() const;
+    QString subtitleMessage() const;
+    Q_INVOKABLE QString subtitleName(QString id, int index) const;
+    Q_INVOKABLE bool setSubtitle(QString id, int index, QUrl file);
+    Q_INVOKABLE void clearSubtitle(QString id, int index);
+    Q_INVOKABLE void searchSubtitles(QString id, int index, QString query = {},
+                                     QString language = {});
+    Q_INVOKABLE void downloadSubtitle(QString id, int index, int resultIndex);
+    Q_INVOKABLE void cancelSubtitleSearch();
     void setDownloadLimitKiB(int value);
     void setDhtEnabled(bool value);
     void setLocalDiscoveryEnabled(bool value);
@@ -198,12 +219,21 @@ class ApplicationController : public QObject {
     void changed();
     void savedStreamsChanged();
     void posterStatusChanged();
+    void subtitlesChanged();
     void fileSelectionRequested(QString id);
     void playbackEnded(QString id);
     void workerReady();
 
   private:
-    void launch(QString id, QUrl url);
+    void preparePlayback(QString id, QUrl url);
+    void launch(QString id, int index, QUrl url, const QString& subtitle);
+    QString videoName(const QString& id, int index) const;
+    QVariantMap subtitleChoice(const QString& id, int index) const;
+    QString subtitlePath(const QString& id, int index) const;
+    bool attachSubtitle(const QString& id, int index, const QString& path, const QString& label);
+    bool saveSubtitleChoice(const QString& id, int index, const QVariantMap& choice);
+    bool findMissingSubtitle(const QString& id, int index, const QUrl& waitingPlayer = {});
+    void cancelAutomaticSubtitles();
     void persist();
     void fail(QString message);
     void setNotice(QString message);
@@ -229,6 +259,12 @@ class ApplicationController : public QObject {
     PosterService* m_posters = nullptr;
     bool m_posterSaveFailed = false;
     SearchService* m_search = nullptr;
+    QNetworkAccessManager* m_subtitleNetwork = nullptr;
+    SubtitleService* m_subtitles = nullptr;
+    QHash<QString, SubtitleService*> m_autoLookups;
+    bool m_autoSubtitles = false;
+    QString m_subtitleLanguage, m_subtitleId, m_subtitleFeedback, m_subtitleRelease;
+    int m_subtitleIndex = -1;
     UpdateService* m_updates = nullptr;
     NetworkAssistant* m_networkAssistant = nullptr;
     QThread m_worker;
