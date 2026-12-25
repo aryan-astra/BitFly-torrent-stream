@@ -50,6 +50,22 @@ class ControllerTests final : public QObject {
         torrent.write("ee");
     }
   private slots:
+    void storageSaverRequiresOptInAndSurvivesRestart() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        seed(directory.path());
+        {
+            ApplicationController controller(nullptr, directory.path());
+            QCOMPARE(controller.property("storageSaver"), QVariant(false));
+            QVERIFY(controller.setProperty("storageSaver", true));
+        }
+        ApplicationController controller(nullptr, directory.path());
+        QCOMPARE(controller.property("storageSaver"), QVariant(true));
+        controller.setStorageSaver(false);
+        SessionStore store(directory.filePath("sessions.sqlite"));
+        QCOMPARE(store.get("storageSaver"), QVariant(false));
+    }
+
     void reopensFromMatchingOriginalAfterPurgingCachedEpisodes() {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());

@@ -116,6 +116,7 @@ ApplicationController::ApplicationController(QObject* parent, QString directory,
     m_connectionLimit = qBound(20, m_store.get("connectionLimit", peerBudget).toInt(), 1000);
     m_uploadLimitKiB = qBound(0, m_store.get("uploadLimitKiB", m_uploadLimitKiB).toInt(), 102400);
     m_streamAheadMiB = qBound(8, m_store.get("streamAheadMiB", m_streamAheadMiB).toInt(), 8192);
+    m_storageSaver = m_store.get("storageSaver", false).toBool();
     m_advanced = m_store.get("advanced", false).toBool();
     m_playerPath = m_store.get("playerPath", m_vlcPath).toString();
     if (!validPlayer(m_playerPath))
@@ -212,9 +213,11 @@ ApplicationController::ApplicationController(QObject* parent, QString directory,
     const int downloadKiB = m_downloadLimitKiB;
     const bool dht = m_dhtEnabled, lsd = m_localDiscoveryEnabled, mapping = m_portMappingEnabled;
     const qint64 streamAhead = qint64(m_streamAheadMiB) * 1024 * 1024;
+    const bool storageSaver = m_storageSaver;
     connect(
         &m_worker, &QThread::started, m_context,
-        [this, root, roots, connections, uploadKiB, downloadKiB, dht, lsd, mapping, streamAhead] {
+        [this, root, roots, connections, uploadKiB, downloadKiB, dht, lsd, mapping, streamAhead,
+         storageSaver] {
             m_engine = new TorrentEngine(root, m_context);
             m_engine->adoptStorageRoots(roots);
             // Capacity follows the selected drive. TorrentEngine still accounts for
@@ -223,6 +226,7 @@ ApplicationController::ApplicationController(QObject* parent, QString directory,
             m_engine->setNetworkLimits(connections, uploadKiB, downloadKiB);
             m_engine->setDiscovery(dht, lsd, mapping);
             m_engine->setStreamAheadBytes(streamAhead);
+            m_engine->setStorageSaver(storageSaver);
             m_http = new HttpServer(m_engine, m_context);
             connect(m_engine, &TorrentEngine::verifiedDataAvailable, m_http,
                     &HttpServer::notifyDataAvailable, Qt::QueuedConnection);
@@ -456,6 +460,7 @@ void ApplicationController::persist() {
         {"connectionLimit", m_connectionLimit},
         {"uploadLimitKiB", m_uploadLimitKiB},
         {"streamAheadMiB", m_streamAheadMiB},
+        {"storageSaver", m_storageSaver},
         {"advanced", m_advanced},
         {"history", m_history},
         {"queue", m_queue},
@@ -1312,6 +1317,14 @@ void ApplicationController::setStreamAheadMiB(int value) {
     m_streamAheadMiB = qBound(8, value, 8192);
     const auto bytes = qint64(m_streamAheadMiB) * 1024 * 1024;
     QMetaObject::invokeMethod(m_context, [this, bytes] { m_engine->setStreamAheadBytes(bytes); });
+    persist();
+    emit changed();
+}
+void ApplicationController::setStorageSaver(bool value) {
+    if (m_storageSaver == value)
+        return;
+    m_storageSaver = value;
+    QMetaObject::invokeMethod(m_context, [this, value] { m_engine->setStorageSaver(value); });
     persist();
     emit changed();
 }

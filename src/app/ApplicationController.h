@@ -47,6 +47,7 @@ class ApplicationController : public QObject {
     Q_PROPERTY(int connectionLimit READ connectionLimit WRITE setConnectionLimit NOTIFY changed)
     Q_PROPERTY(int uploadLimitKiB READ uploadLimitKiB WRITE setUploadLimitKiB NOTIFY changed)
     Q_PROPERTY(int streamAheadMiB READ streamAheadMiB WRITE setStreamAheadMiB NOTIFY changed)
+    Q_PROPERTY(bool storageSaver MEMBER m_storageSaver WRITE setStorageSaver NOTIFY changed)
     Q_PROPERTY(bool advanced READ advanced WRITE setAdvanced NOTIFY changed)
     Q_PROPERTY(QString updateMessage READ updateMessage NOTIFY changed)
     Q_PROPERTY(QString updateMode READ updateMode CONSTANT)
@@ -125,6 +126,7 @@ class ApplicationController : public QObject {
     void setConnectionLimit(int value);
     void setUploadLimitKiB(int value);
     void setStreamAheadMiB(int value);
+    void setStorageSaver(bool value);
     void setAdvanced(bool value);
     void setReducedMotion(bool value);
     void setGeneratePreviews(bool value);
@@ -248,6 +250,7 @@ class ApplicationController : public QObject {
     bool m_reducedMotion = false, m_generatePreviews = true, m_onlinePosters = false;
     bool m_dhtEnabled = true, m_localDiscoveryEnabled = true, m_portMappingEnabled = false;
     bool m_advanced = false, m_stopping = false;
+    bool m_storageSaver = false;
     QHash<QString, int> m_requested;
     struct PendingRelaunch {
         int fileIndex;
