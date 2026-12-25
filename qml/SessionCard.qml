@@ -20,6 +20,7 @@ Rectangle {
 
     property var mediaFiles: []
     readonly property bool waiting: session.needsSelection === true
+    readonly property bool transientStream: session.storageSaver === true
     readonly property var selectedFile: mediaFiles.find(file => file.index === session.selected) ?? null
     readonly property string title: session.name || "Resolving torrent…"
     readonly property string status: waiting ? mediaFiles.length + (mediaFiles.length === 1
@@ -128,6 +129,7 @@ Rectangle {
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: 5
+                visible: !root.transientStream
                 radius: height / 2
                 color: Theme.raised
                 Rectangle {
@@ -143,7 +145,7 @@ Rectangle {
                 Layout.fillWidth: true
                 spacing: 8
                 MediaLabel {
-                    text: Math.round(root.progress * 100) + "%"
+                    text: root.transientStream ? "Storage Saver" : Math.round(root.progress * 100) + "%"
                     color: Theme.ink
                     font.weight: Font.DemiBold
                 }
@@ -151,10 +153,12 @@ Rectangle {
                     Layout.fillWidth: true
                     // Torrent-wide byte counts include older episodes.
                     readonly property real size: Number(root.session.selectedSize || 0)
-                    text: Theme.humanSize(size > 0 ? root.progress * size : root.session.downloaded)
+                    text: root.transientStream ? "No offline copy"
+                          : Theme.humanSize(size > 0 ? root.progress * size : root.session.downloaded)
                           + " / " + Theme.humanSize(size || root.session.total, "—")
                 }
                 MediaLabel {
+                    visible: !root.transientStream
                     text: "Buffer " + Math.round(Number(root.session.buffer || 0) * 100) + "%"
                     color: Theme.faint
                 }
@@ -239,6 +243,7 @@ Rectangle {
                 onCapture: root.refreshRequested(root.session.id)
             }
             IconButton {
+                visible: !root.transientStream
                 iconName: "folder"
                 hint: "Open containing folder"
                 onClicked: root.revealRequested(root.session.id)

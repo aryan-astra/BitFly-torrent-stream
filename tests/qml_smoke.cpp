@@ -32,6 +32,12 @@ class MockApp final : public QObject {
     Q_PROPERTY(QString playerName READ playerName NOTIFY changed)
     Q_PROPERTY(bool reducedMotion MEMBER m_reducedMotion NOTIFY changed)
     Q_PROPERTY(bool generatePreviews MEMBER m_generatePreviews NOTIFY changed)
+    Q_PROPERTY(bool storageSaver MEMBER storageSaver NOTIFY changed)
+    Q_PROPERTY(bool autoSubtitles MEMBER autoSubtitles NOTIFY subtitlesChanged)
+    Q_PROPERTY(QString subtitleLanguage MEMBER subtitleLanguage NOTIFY subtitlesChanged)
+    Q_PROPERTY(bool subtitleBusy MEMBER subtitleBusy NOTIFY subtitlesChanged)
+    Q_PROPERTY(QString subtitleMessage MEMBER subtitleMessage NOTIFY subtitlesChanged)
+    Q_PROPERTY(QVariantList subtitleResults MEMBER subtitleResults NOTIFY subtitlesChanged)
     Q_PROPERTY(int downloadLimitKiB MEMBER m_downloadLimitKiB NOTIFY changed)
     Q_PROPERTY(bool dhtEnabled MEMBER m_dhtEnabled NOTIFY changed)
     Q_PROPERTY(bool localDiscoveryEnabled MEMBER m_localDiscoveryEnabled NOTIFY changed)
@@ -179,6 +185,19 @@ class MockApp final : public QObject {
     }
 
     QStringList opened;
+    bool storageSaver = false, autoSubtitles = false, subtitleBusy = false;
+    QString subtitleLanguage = "en", subtitleMessage, chosenSubtitle, lastCue;
+    QVariantList subtitleResults;
+    Q_INVOKABLE void play(const QString& cue) {
+        lastCue = cue;
+    }
+    Q_INVOKABLE QString subtitleName(const QString&, int) const {
+        return chosenSubtitle;
+    }
+    Q_INVOKABLE void cancelSubtitleSearch() {
+        subtitleResults.clear();
+        emit subtitlesChanged();
+    }
     int galleryTaps = 0, waveMs = 0, reveals = 0;
     bool toDark = false;
     Q_INVOKABLE void step(bool) {
@@ -354,6 +373,7 @@ class MockApp final : public QObject {
         emit changed();
     }
   signals:
+    void subtitlesChanged();
     void changed();
     void savedStreamsChanged();
     void playbackEnded(const QString& id);
@@ -422,8 +442,8 @@ int main(int argc, char** argv) {
     if (!preferences.isValid())
         return 50;
     MockApp controller(scenario);
-    QQmlApplicationEngine engine;
     QStringList qmlWarnings;
+    QQmlApplicationEngine engine;
     QObject::connect(&engine, &QQmlApplicationEngine::warnings, &engine,
                      [&qmlWarnings](const QList<QQmlError>& warnings) {
                          for (const auto& warning : warnings)
@@ -602,6 +622,28 @@ int main(int argc, char** argv) {
             return 12;
         if (!selected->property("text").toString().startsWith("Episode 04"))
             return 13;
+        if (!click(card->findChild<QObject*>("subtitles_session-1")))
+            return 122;
+        auto* subtitles = window->findChild<QObject*>("subtitlePicker");
+        if (!subtitles ||
+            !QTest::qWaitFor([&] { return subtitles->property("opened").toBool(); }, 1500) ||
+            subtitles->property("fileIndex").toInt() != 0)
+            return 123;
+        // A progress tick may leave the picker open. A new episode must dismiss it.
+        controller.refreshSessions();
+        QCoreApplication::processEvents();
+        if (!subtitles->property("opened").toBool())
+            return 124;
+        const auto saved = controller.property("sessions").toList();
+        auto switched = saved;
+        auto row = switched.first().toMap();
+        row["selected"] = 2;
+        switched.first() = row;
+        controller.setProperty("sessions", switched);
+        if (!QTest::qWaitFor([&] { return !subtitles->property("visible").toBool(); }, 1500))
+            return 125;
+        controller.setProperty("sessions", saved);
+        QCoreApplication::processEvents();
         QObject* cover = card->findChild<QObject*>("cover_session-1");
         if (!cover || cover->property("ready").toBool() ||
             cover->property("currentCoverWidth").toDouble() > 73)
@@ -697,6 +739,11 @@ int main(int argc, char** argv) {
         QUrl::fromLocalFile(controller.property("playerPath").toString()))
         return 70;
     auto* tabs = window->findChild<QObject*>("settingsTabs");
+    if (!window->findChild<QObject*>("donateButton") ||
+        !click(window->findChild<QObject*>("storageSaverToggle")) || !controller.storageSaver ||
+        !click(window->findChild<QObject*>("autoSubtitlesToggle")) || !controller.autoSubtitles ||
+        !window->findChild<QObject*>("subtitleLanguage") || controller.lastCue.isEmpty())
+        return 121;
     auto* refresh = window->findChild<QQuickItem*>("refreshCloudflare");
     if (!tabs || !refresh || !tabs->setProperty("currentIndex", 1) || refresh->isVisible() ||
         !click(window->findChild<QObject*>("cloudflareToggle")) ||

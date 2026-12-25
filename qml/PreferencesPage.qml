@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "SubtitleLanguages.js" as Languages
 
 Item {
     id: root
@@ -17,7 +18,9 @@ Item {
         implicitHeight: 38
         leftPadding: 12
         hoverEnabled: true
+        onClicked: Theme.playSound("select")
         function selectAdjacent(step) {
+            Theme.playSound("select")
             const next = (TabBar.index + step + tabs.count) % tabs.count
             tabs.setCurrentIndex(next)
             tabs.itemAt(next).forceActiveFocus(Qt.TabFocusReason)
@@ -247,9 +250,16 @@ Item {
                 SectionTab { text: "Updates"; iconName: "download" }
             }
 
-            ColumnLayout {
+            DonateButton {
+                id: donate
+                anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
-                anchors.bottomMargin: 20
+                anchors.bottomMargin: 16
+                onClicked: Theme.playSound("press")
+            }
+            ColumnLayout {
+                anchors.bottom: donate.top
+                anchors.bottomMargin: 16
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: parent.width - 40
                 spacing: 2
@@ -308,6 +318,36 @@ Item {
                             onClicked: app.openStorageFolder()
                         }
                         QuietButton { text: "Change folder…"; onClicked: root.chooseFolder() }
+                    }
+                    ToggleRow {
+                        toggleName: "storageSaverToggle"
+                        title: "Storage Saver"
+                        detail: "Keep new streams in memory. Older parts drop out as you watch."
+                        hint: "Existing downloads stay on disk. Rewinding or reopening may need peers and use more data. You won’t have an offline copy."
+                        checked: app.storageSaver
+                        onToggled: app.storageSaver = checked
+                    }
+                }
+                Divider {}
+                Group {
+                    title: "Subtitles"
+                    SettingRow {
+                        title: "Preferred language"
+                        PolishedCombo {
+                            objectName: "subtitleLanguage"
+                            Accessible.name: "Preferred subtitle language"
+                            model: Languages.names
+                            currentIndex: Math.max(0, Languages.codes.indexOf(app.subtitleLanguage))
+                            onActivated: index => app.subtitleLanguage = Languages.codes[index]
+                        }
+                    }
+                    ToggleRow {
+                        toggleName: "autoSubtitlesToggle"
+                        title: "Find missing subtitles"
+                        detail: "Send the title, episode and language to TheSubtitleDB when no subtitles are detected."
+                        hint: "BitFly will attach the best match. Use the CC button on a stream to choose a different file."
+                        checked: app.autoSubtitles
+                        onToggled: app.autoSubtitles = checked
                     }
                 }
                 Divider {}
