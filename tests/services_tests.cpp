@@ -185,6 +185,15 @@ class ServicesTests final : public QObject {
         QVERIFY(updates.message.contains("blocked"));
         updates.check();
         QVERIFY(!updates.ready);
+        // Retrying a download must not silently trust a changed Update.exe or
+        // discard the verified package. Restoring the original permits reuse.
+        updates.download();
+        QVERIFY(!updates.ready);
+        QVERIFY(updates.message.contains("blocked"));
+        QVERIFY(QFile::exists(root.filePath("packages/" + name)));
+        QVERIFY(write("Update.exe", "inert updater"));
+        updates.check();
+        QVERIFY(updates.ready);
         layout.IsPortable = true;
         VelopackUpdate portable(root.path(), "1.0.4");
         QVERIFY(!portable.open(vpkc_new_source_file(path.constData()), &layout));

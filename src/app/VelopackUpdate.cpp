@@ -146,6 +146,13 @@ void VelopackUpdate::check() {
 void VelopackUpdate::download() {
     if (!m_update || ready)
         return;
+    // A full download can succeed without replacing Update.exe. Don't let a
+    // retry adopt a changed updater or discard an otherwise verified package.
+    if (m_updaterDigest.isEmpty() || m_updaterDigest != updaterDigest(m_root)) {
+        message =
+            "Update.exe changed or is missing. Download blocked. Repair BitFly with the installer.";
+        return;
+    }
     const auto report = [](void* context, size_t value) {
         static_cast<VelopackUpdate*>(context)->percent = int(qMin<size_t>(value, 100));
     };
@@ -160,8 +167,7 @@ void VelopackUpdate::download() {
         message = "Could not replace the cached update. Close other BitFly copies and retry.";
         return;
     }
-    if (stale || !validDeltaChain() || m_updaterDigest.isEmpty() ||
-        m_updaterDigest != updaterDigest(m_root)) {
+    if (stale || !validDeltaChain()) {
         plan.BaseRelease = nullptr;
         plan.DeltasToTarget = nullptr;
         plan.DeltasToTargetCount = 0;
