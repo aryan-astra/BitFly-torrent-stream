@@ -125,6 +125,14 @@ StreamWindow planStreamWindow(const StreamWindow& previous, qint64 nowMs, qint64
     return next;
 }
 
+bool needsStorageReset(const QSet<int>& issued, const QSet<int>& requested, int capacity) {
+    auto remaining = capacity - issued.size();
+    for (int piece : requested)
+        if (!issued.contains(piece) && --remaining < 0)
+            return true;
+    return remaining < 0;
+}
+
 QList<int> prioritizeReads(const QList<int>& waiting, const QList<int>& requested,
                            bool background) {
     // Keep the foreground at the front, but retain outstanding ranges from

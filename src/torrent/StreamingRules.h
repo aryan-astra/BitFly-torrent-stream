@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QtGlobal>
 
@@ -33,5 +34,8 @@ StreamWindow planStreamWindow(const StreamWindow& previous, qint64 nowMs, qint64
                               int pieceCount, qint64 aheadBytes, int payloadRate);
 
 QList<int> prioritizeReads(const QList<int>& waiting, const QList<int>& requested, bool background);
+
+// Count issued pieces, including outstanding or cancelled peer requests.
+bool needsStorageReset(const QSet<int>& issued, const QSet<int>& requested, int capacity);
 
 } // namespace bitfly

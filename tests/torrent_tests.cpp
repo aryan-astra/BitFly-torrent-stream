@@ -128,6 +128,15 @@ class TorrentTests final : public QObject {
         QVERIFY(bitfly::planStreamWindow({}, 0, 0, mib, 0, mib, 0, 1, mib, 0).due.isEmpty());
     }
 
+    void storageBudgetCountsDistinctIssuedPiecesBeforeReceivingData() {
+        const QSet<int> issued{1, 2, 3, 31};
+        QVERIFY(!bitfly::needsStorageReset(issued, {1, 2, 31}, 4));
+        QVERIFY(!bitfly::needsStorageReset(issued, {3, 4, 5}, 6));
+        QVERIFY(bitfly::needsStorageReset(issued, {3, 4, 5}, 5));
+        QVERIFY(bitfly::needsStorageReset(issued, {0}, 4));
+        QVERIFY(!bitfly::needsStorageReset({}, {0, 31}, 2));
+    }
+
     void concurrentReadsStayBoundedAndKeepTheNewestPlayheadFirst() {
         auto reads = bitfly::prioritizeReads({1, 2, 3}, {2, 3, 4}, false);
         QCOMPARE(reads, QList<int>({2, 3, 4, 1}));
