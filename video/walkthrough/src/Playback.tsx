@@ -108,10 +108,10 @@ export const Intro = () => {
       >
         <Screen
           name="light"
-          width={1920 + 200 * final}
-          x={-960 + 1120 * sweep - 100 * final}
-          y={-540 + 640 * sweep - 60 - 125 * final}
-          radius={0}
+          width={1480 + 80 * final}
+          x={-960 + 1120 * sweep + 220 - 40 * final}
+          y={-540 + 640 * sweep + 77.5 - 25 * final}
+          style={{ boxShadow: shadow }}
         />
       </div>
     </AbsoluteFill>
@@ -130,7 +130,7 @@ export const Open = () => {
       <div
         style={{ opacity: 1 - ease(f, 0, 22), transform: 'scale(' + (1 + ease(f, 0, 22) * 0.24) + ')' }}
       >
-        <Screen name="light" width={2120} x={-100} y={-185} radius={0} />
+        <Screen name="light" width={1560} x={180} y={52.5} style={{ boxShadow: shadow }} />
       </div>
       <div style={{ opacity: ease(f, 1, 19) }}>
         <Heading
@@ -245,7 +245,7 @@ export const Pick = () => {
   const f = useCurrentFrame();
   const p = out(f, 0, 33);
   const focus = ease(f, 104, 35);
-  const width = 1050 + 241 * focus;
+  const width = 1050 + 154 * focus;
   return (
     <Split
       f={f}

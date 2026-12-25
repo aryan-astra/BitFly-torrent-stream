@@ -244,7 +244,7 @@ export const Captions = () => {
         <Screen name="sessions" crop={[35, 210, 604, 449]} width={820} x={550} y={310} />
         <div
           style={{
-            ...abs(1251, 664, 104, 79),
+            ...abs(1253, 724, 88, 64),
             borderRadius: 68,
             boxShadow: '0 0 0 4px ' + orange,
             opacity: out(f, 14, 12),
@@ -299,7 +299,7 @@ export const Preferences = () => {
       </Split>
       <div
         style={{
-          ...abs(766, 182, 1054, 714),
+          ...abs(797, 168, 996, 744),
           background: '#1c1c1c',
           boxShadow: shadow,
           borderRadius: 32,
@@ -309,15 +309,15 @@ export const Preferences = () => {
       >
         <Screen
           name="general"
-          crop={[632, 211, 912, 758]}
-          width={1054}
+          crop={[632, 211, 912, 681]}
+          width={996}
           x={0}
-          y={-176 + 168 * focus}
+          y={0}
           radius={0}
         />
         <div
           style={{
-            ...abs(17, 481 - 154 * focus, 1020, 144),
+            ...abs(12, 591 - 288 * focus, 964, 120),
             border: '4px solid ' + orange,
             borderRadius: 22,
             opacity: out(f, 36, 24) * (1 - ease(f, 140, 17) + ease(f, 198, 18)),
