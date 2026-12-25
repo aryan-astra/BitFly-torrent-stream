@@ -133,6 +133,7 @@ Item {
                 const to = from + delta
                 if (from < 0 || to < 0 || to >= count) return
                 if (reorder) {
+                    Theme.playSound("tick")
                     app.moveQueue(from, to)
                     forceLayout()
                 }
@@ -144,6 +145,7 @@ Item {
 
             function playOrRemove(index, play, keyboard) {
                 const previousCount = count
+                Theme.playSound(play ? "press" : "back")
                 if (play) app.playQueued(index)
                 else app.removeQueue(index)
                 if (!keyboard || !order.count || order.count === previousCount) return
@@ -261,6 +263,7 @@ Item {
                             anchors.centerIn: parent
                             IconButton {
                                 id: upButton
+                                soundCue: ""
                                 objectName: "queueUp_" + row.index
                                 width: 36
                                 height: 34
@@ -273,6 +276,7 @@ Item {
                             }
                             IconButton {
                                 id: downButton
+                                soundCue: ""
                                 objectName: "queueDown_" + row.index
                                 width: 36
                                 height: 34
@@ -287,6 +291,7 @@ Item {
                     }
                     IconButton {
                         id: removeButton
+                        soundCue: ""
                         objectName: "queueRemove_" + row.index
                         iconName: "close"
                         hint: "Remove from queue"
@@ -297,6 +302,7 @@ Item {
                     }
                     QuietButton {
                         id: playButton
+                        soundCue: ""
                         objectName: "queuePlay_" + row.index
                         Layout.leftMargin: 8
                         iconName: "play"

@@ -138,12 +138,14 @@ Popup {
             chosen.append({ fileIndex: file.index, size: file.size, title: file.title,
                             path: file.path, details: file.details })
         updateSelection()
+        if (additions.length) Theme.playSound("select")
     }
 
     function removeAt(position) {
         if (position < 0 || position >= chosen.count) return
         chosen.remove(position)
         updateSelection()
+        Theme.playSound("back")
         if (!chosen.count && order.activeFocus) available.forceActiveFocus(Qt.TabFocusReason)
     }
 
@@ -158,12 +160,14 @@ Popup {
         if (from < 0 || to < 0 || to >= chosen.count) return
         chosen.move(from, to, 1)
         updateSelection()
+        Theme.playSound("tick")
         order.currentIndex = to
         order.positionViewAtIndex(to, ListView.Contain)
     }
 
     function showError(message) {
         errorMessage = message
+        Theme.playSound("error")
     }
 
     onOpened: {
@@ -329,6 +333,7 @@ Popup {
                         text: picker.mainFiles.length < available.count
                               ? "Select main files" : "Select all"
                         Accessible.description: "Add the matching files in order, skipping samples and extras"
+                        soundCue: ""
                         onClicked: picker.addFiles(picker.mainFiles)
                     }
                 }
@@ -423,6 +428,7 @@ Popup {
                                 visible: !picker.indices.length
                                 enabled: visible
                                 hint: "Play only this file"
+                                soundCue: ""
                                 iconName: "play"
                                 iconSize: 15
                                 onClicked: picker.submitted(picker.sessionId, [option.modelData.index], true)
@@ -455,6 +461,7 @@ Popup {
                             objectName: "fileClear"
                             visible: order.count > 0
                             text: "Clear"
+                            soundCue: "back"
                             onClicked: picker.clearSelection()
                         }
                     }
@@ -548,6 +555,7 @@ Popup {
                                     focusPolicy: Qt.NoFocus
                                     iconName: "arrow-up"
                                     hint: "Move up"
+                                    soundCue: ""
                                     enabled: entry.index > 0
                                     onClicked: picker.reorder(entry.index, entry.index - 1)
                                 }
@@ -556,6 +564,7 @@ Popup {
                                     focusPolicy: Qt.NoFocus
                                     iconName: "arrow-down"
                                     hint: "Move down"
+                                    soundCue: ""
                                     enabled: entry.index + 1 < order.count
                                     onClicked: picker.reorder(entry.index, entry.index + 1)
                                 }
@@ -564,6 +573,7 @@ Popup {
                                     focusPolicy: Qt.NoFocus
                                     iconName: "close"
                                     hint: "Remove from selection"
+                                    soundCue: ""
                                     onClicked: picker.removeAt(entry.index)
                                 }
                             }
@@ -603,6 +613,7 @@ Popup {
             }
             QuietButton {
                 objectName: "fileQueue"
+                soundCue: ""
                 text: "Add to queue"
                 iconName: "playlist-plus"
                 enabled: picker.indices.length > 0 && picker.indices.length <= picker.queueLimit
@@ -610,6 +621,7 @@ Popup {
             }
             QuietButton {
                 objectName: "filePlayNow"
+                soundCue: ""
                 text: "Play now"
                 iconName: "play"
                 highlighted: true

@@ -79,10 +79,12 @@ Item {
         const value = input.text.trim()
         if (!valid(value)) {
             error = "Paste a complete magnet link or info hash."
+            Theme.playSound("error")
             return
         }
         input.clear()
         cancel()
+        Theme.playSound("confirm")
         submit(/^magnet:/i.test(value) ? value : "magnet:?xt=urn:btih:" + value)
     }
 

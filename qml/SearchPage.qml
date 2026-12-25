@@ -101,6 +101,7 @@ Item {
         } else {
             controller.relaunch(row.id)
         }
+        Theme.playSound("press")
         streamChosen()
     }
 
@@ -238,6 +239,7 @@ Item {
                 QuietButton {
                     visible: root.controller.searchBusy
                     text: "Cancel"
+                    soundCue: "back"
                     onClicked: root.controller.cancelSearch()
                 }
             }
@@ -451,6 +453,7 @@ Item {
                         objectName: result.local ? "localSearchPlay_" + result.localIndex : "indexerAdd_" + result.index
                         text: queued ? "Play queued" : result.local ? "Play" : "Add stream"
                         iconName: result.local ? "play" : "add"
+                        soundCue: ""
                         Accessible.name: text + " " + result.entry.title
                         Accessible.description: queued ? "Playing this file removes it from the queue." : ""
                         enabled: result.local || !root.controller.searchBusy
@@ -466,6 +469,7 @@ Item {
                             } else if (root.currentSearch && !row.id && row.title === result.entry.title
                                        && row.magnet === result.entry.magnet
                                        && String(row.downloadUrl) === String(result.entry.downloadUrl)) {
+                                Theme.playSound("confirm")
                                 root.controller.openSearchResult(result.index)
                                 root.streamChosen()
                             }
