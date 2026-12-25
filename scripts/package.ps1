@@ -319,8 +319,18 @@ if ($StageOnly) {
 }
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 $archive = Join-Path $output "BitFly-$Version-windows-$Architecture.zip"
-if (Test-Path -LiteralPath $archive) { Remove-Item -LiteralPath $archive -Force }
-Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $archive -CompressionLevel Optimal
+if (Test-Path -LiteralPath $archive -PathType Leaf) { Remove-Item -LiteralPath $archive -Force }
+# Compress-Archive doesn't expose .NET's highest Deflate level. Keep standard
+# ZIP entries, relative names and the same exclusion of hidden files.
+$zip = [IO.Compression.ZipFile]::Open($archive, [IO.Compression.ZipArchiveMode]::Create)
+try {
+    foreach ($file in Get-ChildItem -LiteralPath $stage -File -Recurse) {
+        $name = [IO.Path]::GetRelativePath($stage, $file.FullName).Replace('\', '/')
+        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+            $zip, $file.FullName, $name, [IO.Compression.CompressionLevel]::SmallestSize
+        ) | Out-Null
+    }
+} finally { $zip.Dispose() }
 
 $artifacts = @([IO.Path]::GetFileName($archive))
 if ($withInstaller) {
