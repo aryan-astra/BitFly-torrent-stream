@@ -660,6 +660,7 @@ class IntegrationTests final : public QObject {
         QTest::newRow("v2-corrupt-resume") << QStringLiteral("v2") << QStringLiteral("resume");
         QTest::newRow("v1-quota") << QStringLiteral("v1") << QStringLiteral("quota");
         QTest::newRow("v1-saver") << QStringLiteral("v1") << QStringLiteral("saver");
+        QTest::newRow("v2-saver") << QStringLiteral("v2") << QStringLiteral("saver");
     }
 
     void realLibtorrentStreamsRangesAndRestores() {
