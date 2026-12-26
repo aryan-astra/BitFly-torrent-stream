@@ -84,8 +84,12 @@ changes. The navigation bar and bottom field keep a matte, frosted finish.
 
 The dark surface expands from the outline of the mark. Switching back to
 light expands a glow from the beam. A second press reverses the transition.
-Moving between gallery cards or scrolling the library grid produces a directional tap.
-Button and notification sounds can play alongside those taps. The profile’s `ui.ini`
+Library navigation requests a soft directional tap when a wheel gesture starts.
+Fast scrolling keeps only the latest direction pending, with at least 50 ms
+between taps. Buttons, notifications and theme changes have independent voices.
+Windows mixes the preloaded clips through XAudio2 on the default output. After
+an idle period, returning to the window prepares the device silently. The
+external player handles all movie audio. The profile’s `ui.ini`
 remembers the theme, shelf layout and artwork view.
 
 Settings uses the same short transition as the other pages. Updates shows the

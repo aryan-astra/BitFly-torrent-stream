@@ -264,9 +264,9 @@ Control {
                 } else {
                     wheelDistance -= direction * steps
                 }
+                // A combined wheel event has one visible destination and one cue.
                 const changes = pixels ? 1 : Math.min(steps, 4)
-                for (let i = 0; i < changes; ++i)
-                    root.moveTo(root.destination - direction, true)
+                root.moveTo(root.destination - direction * changes, true)
             }
             Timer { id: wheelGate; interval: 145 }
             Timer { id: wheelReset; interval: 180; onTriggered: gestures.wheelDistance = 0 }

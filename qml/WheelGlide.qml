@@ -5,6 +5,7 @@ import QtQuick
 WheelHandler {
     id: wheel
     required property Flickable view
+    signal stepped(bool forward)
     target: null
     acceptedDevices: PointerDevice.Mouse
     enabled: !Theme.reducedMotion && view && view.visible && view.contentHeight > view.height
@@ -24,14 +25,18 @@ WheelHandler {
         const step = -event.angleDelta.y * 0.8
         const current = view.contentY
         const continued = travel.running && (travel.to - current) * step > 0
-        const next = (continued ? travel.to : current) + step
+        const previous = continued ? travel.to : current
+        const next = previous + step
         travel.stop()
         view.cancelFlick()
         const first = view.originY - view.topMargin
         const last = view.originY + view.contentHeight - view.height + view.bottomMargin
         travel.from = current
         travel.to = Math.max(first, Math.min(last, next))
-        if (travel.to !== current) travel.start()
+        if (travel.to !== current) {
+            if (travel.to !== previous) stepped(step > 0)
+            travel.start()
+        }
         event.accepted = true
     }
 }

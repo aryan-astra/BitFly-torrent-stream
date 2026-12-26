@@ -855,18 +855,25 @@ int main(int argc, char** argv) {
             QWheelEvent wheel(point, window->mapToGlobal(point.toPoint()), {}, QPoint(0, delta),
                               Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
             QCoreApplication::sendEvent(window, &wheel);
-            QTest::qWait(260);
         };
         const auto position = [shelf] { return shelf->property("contentY").toReal(); };
         const auto start = position();
         controller.gallerySteps.clear();
         scroll(-120);
+        // The tick must already be requested before the 175 ms glide runs.
+        if (controller.gallerySteps != QList<bool>{true})
+            return 126;
+        QTest::qWait(260);
         if (qAbs(position() - start - 96) > 1) {
             qWarning() << "unexpected down step" << start << position();
             return 57;
         }
         scroll(120);
+        if (controller.gallerySteps != QList<bool>{true, false})
+            return 127;
+        QTest::qWait(260);
         scroll(120); // Already at the top.
+        QTest::qWait(260);
         if (qAbs(position() - start) > 1 || controller.gallerySteps != QList<bool>{true, false})
             return 58;
         auto* query = window->findChild<QObject*>("libraryQuery");
@@ -936,7 +943,7 @@ int main(int argc, char** argv) {
         };
         if (scroll(-120) != 1 || scroll(-240) != 3 || scroll(60) != 3 || scroll(60) != 2 ||
             scroll(0, -65) != 3 || scroll(0, 65) != 2 ||
-            controller.gallerySteps != QList<bool>{true, true, true, false, true, false})
+            controller.gallerySteps != QList<bool>{true, true, false, true, false})
             return 60;
         controller.gallerySteps.clear();
         controller.lastCue.clear();

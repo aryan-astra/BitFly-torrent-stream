@@ -110,9 +110,12 @@ use an isolated profile and media you have permission to share.
   Verify complete icons on a scaled display with the software renderer. Repeat
   with **Reduce motion**. On Windows, scroll quickly in both library views,
   reverse direction, then click a button while scrolling. Listen for separate
-  taps and button feedback, including the first input after several seconds
-  idle. Check a theme switch and its reversal. Offscreen tests check the
-  requested cues and mixed samples but cannot verify speaker output.
+  taps and button feedback. A single notch should sound as the grid starts
+  moving. A fast flick should leave no train of delayed taps. Leave the window
+  for 15 seconds, return and try another step. Repeat on speakers and, when
+  available, Bluetooth headphones. Check a theme switch and its reversal.
+  Offscreen tests check cue timing and mixed samples. Verify sound quality
+  separately on the playback device.
 - Confirm Cloudflare starts off. Check that showing and hiding its controls
   leaves the actual connection alone. Avoid network changes on a live device.
 - Browse to a trusted local player. Verify that it opens the stream, plays

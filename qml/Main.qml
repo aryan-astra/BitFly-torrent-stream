@@ -408,6 +408,7 @@ ApplicationWindow {
                                      && libraryScroll.contentHeight > libraryScroll.height
                                      && !libraryScroll.shelfHeader?.overFan
                             onActiveChanged: if (active) libraryScroll.userHasScrolled = true
+                            onStepped: forward => { if (!window.fanView) Theme.libraryStep(forward) }
                         }
                         objectName: "libraryRepeater"
                         anchors.fill: parent
@@ -436,20 +437,25 @@ ApplicationWindow {
                         cacheBuffer: cellHeight
                         reuseItems: true
                         property bool userHasScrolled: false
-                        onMovementStarted: userHasScrolled = true
-                        // One cue per wheel step of actual travel, including native flicks.
-                        // Layout changes, filtering and reaching a boundary stay quiet.
+                        // WheelGlide signals immediately. For native flicks, use the first
+                        // movement in each direction, then distance rather than frame count.
                         property real lastTickY: 0
+                        property int flickDirection: 0
+                        onMovementStarted: {
+                            userHasScrolled = true
+                            flickDirection = 0
+                        }
                         onContentYChanged: {
-                            if (window.fanView || !(moving || libraryWheel.travel.running)) {
+                            if (window.fanView || !moving || libraryWheel.travel.running) {
                                 lastTickY = contentY
                                 return
                             }
                             const distance = contentY - lastTickY
-                            const steps = Math.trunc(distance / 96)
-                            lastTickY += steps * 96
-                            for (let i = 0; i < Math.min(Math.abs(steps), 4); ++i)
-                                Theme.libraryStep(steps > 0)
+                            const direction = Math.sign(distance)
+                            if (Math.abs(distance) < (direction === flickDirection ? 96 : 3)) return
+                            lastTickY = contentY
+                            flickDirection = direction
+                            Theme.libraryStep(direction > 0)
                         }
                         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                         header: ColumnLayout {
