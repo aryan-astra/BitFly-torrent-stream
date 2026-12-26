@@ -6,15 +6,15 @@
 
 namespace bitfly::sound {
 namespace {
-// Short mechanical clicks need a little more gain than sustained tones with
-// the same peak. Leave headroom for a notice and a theme playing over a tap.
+// The bank is peak-normalized to -4 dBFS. Leave headroom for all four
+// lanes, including the tails of sounds being replaced.
 struct ClipInfo {
     const char* name;
     float gain;
 };
-constexpr ClipInfo cues[]{{"", 0},          {"press", 0.56f},   {"select", 0.42f},
-                          {"back", 0.32f},  {"confirm", 0.48f}, {"error", 0.35f},
-                          {"light", 0.30f}, {"dark", 0.32f},    {"tick", 0.60f}};
+constexpr ClipInfo cues[]{{"", 0},          {"press", 0.18f},   {"select", 0.13f},
+                          {"back", 0.15f},  {"confirm", 0.14f}, {"error", 0.15f},
+                          {"light", 0.11f}, {"dark", 0.11f},    {"tick", 0.125f}};
 static_assert(std::size(cues) == size_t(Cue::StopReveal));
 
 // The bundled clips share a format, but encoders may include extra RIFF chunks.
@@ -63,6 +63,11 @@ std::span<const qint16> clip(Cue cue) {
 }
 } // namespace
 
+void preload() {
+    // The first lookup initializes the entire bank before the audio callback runs.
+    (void)clip(Cue::Press);
+}
+
 Cue namedCue(QStringView name) {
     for (size_t i = 1; i < std::size(cues); ++i) {
         if (name == QLatin1StringView(cues[i].name))
@@ -83,9 +88,9 @@ bool Queue::push(Trigger trigger) {
     else if (cue == Cue::Confirm || cue == Cue::Error)
         channel = Notice;
 
-    // Preserve the start of a burst and the latest direction/result under overload.
-    // Theme changes are state, so a stop or reversal always supersedes a pending reveal.
-    constexpr size_t capacity[ChannelCount] = {3, 2, 1, 5};
+    // Keep discrete actions in order. For continuous movement, only the
+    // latest direction is relevant. Never play a backlog after a flick.
+    constexpr size_t capacity[ChannelCount] = {3, 2, 1, 1};
     auto& lane = pending[channel];
     lane.count = std::min(lane.count + 1, capacity[channel]);
     lane.items[lane.count - 1] = trigger;
@@ -98,9 +103,8 @@ bool Queue::empty() const {
 }
 
 Requests Queue::take() {
-    // Pace by samples actually mixed, not by the timing of UI callbacks. The
-    // tick peaks in block two and the button press peaks in block three.
-    constexpr int spacing[ChannelCount] = {3, 4, 1, 2};
+    // A tick has a 38 ms rounded envelope. Let it decay between taps.
+    constexpr int spacing[ChannelCount] = {4, 6, 1, 5};
     Requests requests{};
     for (size_t i = 0; i < pending.size(); ++i) {
         auto& lane = pending[i];
@@ -152,6 +156,8 @@ bool Mixer::render(const Requests& requests, Samples& pcm) {
     if (active) {
         std::transform(mix.begin(), mix.end(), pcm.begin(),
                        [](float s) { return qint16(std::clamp(s, -31000.f, 31000.f)); });
+    } else {
+        pcm.fill(0);
     }
     return active;
 }

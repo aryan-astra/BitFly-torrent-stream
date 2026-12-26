@@ -15,13 +15,24 @@ class RendererTests : public QObject {
             sound::Mixer mixer;
             sound::Samples pcm;
             QVERIFY2(queue.push({sound::namedCue(QString::fromLatin1(name))}), name);
-            int peak = 0, blocks = 0;
+            int peak = 0, blocks = 0, previous = 0;
+            double energy = 0, differenceEnergy = 0;
             while (mixer.render(queue.take(), pcm)) {
-                for (auto value : pcm)
+                for (int i = 0; i < sound::block; ++i) {
+                    const int value = pcm[2 * i];
                     peak = std::max(peak, std::abs(int(value)));
+                    energy += double(value) * value;
+                    differenceEnergy += double(value - previous) * (value - previous);
+                    previous = value;
+                }
                 QVERIFY2(++blocks <= 100, name);
             }
-            QVERIFY2(peak > 100 && peak < 31000, name);
+            QVERIFY2(peak > 1000 && peak < 4200, name);
+            // A large derivative relative to the signal indicates clicks or
+            // sustained high frequencies, even on a quiet normalized clip.
+            QVERIFY2(differenceEnergy < 0.035 * energy, name);
+            QCOMPARE(previous, 0);
+            QVERIFY(std::all_of(pcm.begin(), pcm.end(), [](auto value) { return value == 0; }));
         }
     }
     void rapidStepsKeepTheirAttacksAndDirection() {
@@ -33,8 +44,7 @@ class RendererTests : public QObject {
             const bool right = i % 2 == 0;
             QVERIFY(queue.push({Cue::Tick, right ? 0.18f : -0.18f}));
             QVERIFY(mixer.render(queue.take(), pcm));
-            // The tick peaks during the second 10 ms block.
-            QVERIFY(mixer.render(queue.take(), pcm));
+            // Each new step must have an audible onset in its first block.
             int leftPeak = 0, rightPeak = 0;
             for (int j = 0; j < sound::block; ++j) {
                 leftPeak = std::max(leftPeak, std::abs(int(pcm[2 * j])));
@@ -42,10 +52,12 @@ class RendererTests : public QObject {
             }
             QVERIFY(std::min(leftPeak, rightPeak) > 1000);
             QCOMPARE(rightPeak > leftPeak, right);
+            for (int j = 0; j < 4; ++j)
+                mixer.render(queue.take(), pcm);
         }
         QVERIFY(queue.empty());
     }
-    void coldStartPreservesStepsControlsAndResults() {
+    void coldStartKeepsLatestPositionAndPreservesDiscreteActions() {
         using sound::Cue;
         sound::Queue queue;
         QVERIFY(!queue.push({sound::namedCue(u"unknown")}));
@@ -65,7 +77,7 @@ class RendererTests : public QObject {
                     results.append(request.cue);
             }
         }
-        QCOMPARE(steps, QList<float>({0.18f, -0.18f, -0.18f, 0.18f}));
+        QCOMPARE(steps, QList<float>({0.18f}));
         QCOMPARE(controls, QList<Cue>({Cue::Press, Cue::Select}));
         QCOMPARE(results, QList<Cue>({Cue::Confirm, Cue::Error}));
         QVERIFY(queue.empty());
@@ -94,8 +106,21 @@ class RendererTests : public QObject {
             }
         }
         QVERIFY(queue.empty());
-        QVERIFY(ticks >= 4 && ticks <= 6);
+        QCOMPARE(ticks, 1);
         QCOMPARE(lastPan, -0.18f);
+    }
+    void rapidReversalDoesNotQueueStaleTaps() {
+        using sound::Cue;
+        sound::Queue queue;
+        queue.push({Cue::Tick, 0.1f});
+        QCOMPARE(queue.take()[sound::Step].cue, Cue::Tick);
+        for (int i = 0; i < 4; ++i) {
+            queue.push({Cue::Tick, 0.1f});
+            QCOMPARE(queue.take()[sound::Step].cue, Cue::None);
+        }
+        queue.push({Cue::Tick, -0.1f});
+        QCOMPARE(queue.take()[sound::Step].pan, -0.1f);
+        QVERIFY(queue.empty());
     }
     void interruptionReleasesOnlyTheTheme() {
         using sound::Cue;
@@ -143,7 +168,7 @@ class RendererTests : public QObject {
             for (auto value : pcm)
                 peak = std::max(peak, std::abs(int(value)));
         }
-        QVERIFY(peak > 100 && peak < 31000);
+        QVERIFY(peak > 1000 && peak < 14000);
     }
     void rendererOptionsPreserveInput() {
         const QString magnet = "magnet:?xt=urn:btih:0123456789012345678901234567890123456789";

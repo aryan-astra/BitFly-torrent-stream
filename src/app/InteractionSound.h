@@ -12,6 +12,7 @@ using Samples = std::array<qint16, 2 * block>;
 
 enum class Cue { None, Press, Select, Back, Confirm, Error, Light, Dark, Tick, StopReveal };
 Cue namedCue(QStringView name);
+void preload();
 
 struct Trigger {
     Cue cue = Cue::None;
@@ -31,7 +32,7 @@ class Queue {
 
   private:
     struct Pending {
-        std::array<Trigger, 5> items{};
+        std::array<Trigger, 3> items{};
         size_t count = 0;
         int waitBlocks = 0;
     };
