@@ -24,22 +24,78 @@ class RendererTests : public QObject {
             QVERIFY2(peak > 100 && peak < 31000, name);
         }
     }
-    void repeatsStayBoundedAndDoNotSuppressResults() {
-        using namespace std::chrono_literals;
+    void rapidStepsKeepTheirAttacksAndDirection() {
         using sound::Cue;
         sound::Queue queue;
-        const auto now = sound::Queue::Clock::time_point{};
-        QVERIFY(!queue.push({sound::namedCue(u"unknown")}, now));
-        QVERIFY(queue.push({Cue::Press}, now));
-        for (int i = 0; i < 1000; ++i)
-            QVERIFY(!queue.push({Cue::Tick}, now + 20ms));
-        QVERIFY(queue.push({Cue::Error}, now + 20ms));
-        const auto requests = queue.take();
-        QCOMPARE(requests[sound::Control].cue, Cue::Press);
-        QCOMPARE(requests[sound::Notice].cue, Cue::Error);
+        sound::Mixer mixer;
+        sound::Samples pcm;
+        for (int i = 0; i < 16; ++i) {
+            const bool right = i % 2 == 0;
+            QVERIFY(queue.push({Cue::Tick, right ? 0.18f : -0.18f}));
+            QVERIFY(mixer.render(queue.take(), pcm));
+            // The tick peaks during the second 10 ms block.
+            QVERIFY(mixer.render(queue.take(), pcm));
+            int leftPeak = 0, rightPeak = 0;
+            for (int j = 0; j < sound::block; ++j) {
+                leftPeak = std::max(leftPeak, std::abs(int(pcm[2 * j])));
+                rightPeak = std::max(rightPeak, std::abs(int(pcm[2 * j + 1])));
+            }
+            QVERIFY(std::min(leftPeak, rightPeak) > 1000);
+            QCOMPARE(rightPeak > leftPeak, right);
+        }
         QVERIFY(queue.empty());
-        QVERIFY(!queue.push({Cue::Tick}, now + 39ms));
-        QVERIFY(queue.push({Cue::Tick}, now + 40ms));
+    }
+    void coldStartPreservesStepsControlsAndResults() {
+        using sound::Cue;
+        sound::Queue queue;
+        QVERIFY(!queue.push({sound::namedCue(u"unknown")}));
+        for (const float pan : {0.18f, -0.18f, -0.18f, 0.18f})
+            QVERIFY(queue.push({Cue::Tick, pan}));
+        for (const auto cue : {Cue::Press, Cue::Select, Cue::Confirm, Cue::Error})
+            QVERIFY(queue.push({cue}));
+        QList<float> steps;
+        QList<Cue> controls, results;
+        for (int i = 0; i < 12; ++i) {
+            for (const auto& request : queue.take()) {
+                if (request.cue == Cue::Tick)
+                    steps.append(request.pan);
+                else if (request.cue == Cue::Press || request.cue == Cue::Select)
+                    controls.append(request.cue);
+                else if (request.cue != Cue::None)
+                    results.append(request.cue);
+            }
+        }
+        QCOMPARE(steps, QList<float>({0.18f, -0.18f, -0.18f, 0.18f}));
+        QCOMPARE(controls, QList<Cue>({Cue::Press, Cue::Select}));
+        QCOMPARE(results, QList<Cue>({Cue::Confirm, Cue::Error}));
+        QVERIFY(queue.empty());
+    }
+    void wheelFloodIsBoundedAndKeepsTheLastDirection() {
+        using sound::Cue;
+        sound::Queue queue;
+        for (int i = 0; i < 1000; ++i)
+            queue.push({Cue::Tick, 0.18f});
+        queue.push({Cue::Tick, -0.18f});
+        queue.push({Cue::Press});
+        queue.push({Cue::Error});
+        int ticks = 0;
+        float lastPan = 0;
+        for (int i = 0; i < 12; ++i) {
+            const auto requests = queue.take();
+            if (i == 0) {
+                QCOMPARE(requests[sound::Control].cue, Cue::Press);
+                QCOMPARE(requests[sound::Notice].cue, Cue::Error);
+            }
+            for (auto trigger : requests) {
+                if (trigger.cue == Cue::Tick) {
+                    ++ticks;
+                    lastPan = trigger.pan;
+                }
+            }
+        }
+        QVERIFY(queue.empty());
+        QVERIFY(ticks >= 4 && ticks <= 6);
+        QCOMPARE(lastPan, -0.18f);
     }
     void interruptionReleasesOnlyTheTheme() {
         using sound::Cue;
@@ -69,21 +125,20 @@ class RendererTests : public QObject {
         QVERIFY(!mixer.render({}, pcm));
     }
     void rapidOverlappingSoundsKeepHeadroom() {
-        using namespace std::chrono_literals;
         using sound::Cue;
         sound::Queue queue;
         sound::Mixer mixer;
         sound::Samples pcm;
-        const auto start = sound::Queue::Clock::time_point{};
         int peak = 0;
         for (int i = 0; i < 100; ++i) {
-            const auto now = start + i * 10ms;
-            if (i % 4 == 0)
-                QVERIFY(queue.push({Cue::Tick, i % 8 ? -0.18f : 0.18f}, now));
+            if (i % 2 == 0)
+                QVERIFY(queue.push({Cue::Tick, i % 4 ? -0.18f : 0.18f}));
+            if (i % 3 == 0)
+                QVERIFY(queue.push({Cue::Press}));
             if (i % 12 == 0)
-                QVERIFY(queue.push({i % 24 ? Cue::Confirm : Cue::Error}, now));
+                QVERIFY(queue.push({i % 24 ? Cue::Confirm : Cue::Error}));
             if (i % 25 == 0)
-                QVERIFY(queue.push({i % 50 ? Cue::Light : Cue::Dark}, now));
+                QVERIFY(queue.push({i % 50 ? Cue::Light : Cue::Dark}));
             QVERIFY(mixer.render(queue.take(), pcm));
             for (auto value : pcm)
                 peak = std::max(peak, std::abs(int(value)));

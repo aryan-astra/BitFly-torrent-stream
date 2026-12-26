@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QThreadPool>
 #include <algorithm>
+#include <chrono>
 #include <mutex>
 
 #ifdef Q_OS_WIN
@@ -62,8 +63,7 @@ class ThemeChime final : public QObject {
         std::lock_guard lock(mutex);
         if (!wake || shuttingDown || (trigger.cue == sound::Cue::StopReveal && !running))
             return;
-        const auto now = sound::Queue::Clock::now();
-        if (now < retryAfter || !queue.push(trigger, now))
+        if (std::chrono::steady_clock::now() < retryAfter || !queue.push(trigger))
             return;
         if (running)
             SetEvent(wake);
@@ -76,7 +76,7 @@ class ThemeChime final : public QObject {
 
 #ifdef Q_OS_WIN
     HANDLE wake = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    sound::Queue::Clock::time_point retryAfter{};
+    std::chrono::steady_clock::time_point retryAfter{};
 
     // Called with mutex held. One job owns the stream, including its shutdown.
     void schedule() {
@@ -87,7 +87,7 @@ class ThemeChime final : public QObject {
             running = false;
             if (result != MMSYSERR_NOERROR) {
                 queue = {};
-                retryAfter = sound::Queue::Clock::now() + std::chrono::seconds(2);
+                retryAfter = std::chrono::steady_clock::now() + std::chrono::seconds(2);
                 qWarning("BitFly audio output failed (WinMM %u)", unsigned(result));
             } else if (!shuttingDown && !queue.empty()) {
                 // A request can arrive while the previous stream closes.

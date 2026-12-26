@@ -2,7 +2,6 @@
 #include <QFile>
 #include <QtEndian>
 #include <algorithm>
-#include <utility>
 #include <vector>
 
 namespace bitfly::sound {
@@ -72,30 +71,49 @@ Cue namedCue(QStringView name) {
     return Cue::None;
 }
 
-bool Queue::push(Trigger trigger, Clock::time_point now) {
-    using namespace std::chrono_literals;
+bool Queue::push(Trigger trigger) {
     const auto cue = trigger.cue;
     if (cue == Cue::None)
         return false;
-    if (cue == Cue::Light || cue == Cue::Dark || cue == Cue::StopReveal) {
-        pending[Reveal] = trigger;
-        return true;
-    }
-    const auto channel = cue == Cue::Confirm || cue == Cue::Error ? Notice : Control;
-    if (now < next[channel])
-        return false;
-    next[channel] = now + (channel == Notice ? 120ms : 40ms);
-    pending[channel] = trigger;
+    Channel channel = Control;
+    if (cue == Cue::Light || cue == Cue::Dark || cue == Cue::StopReveal)
+        channel = Reveal;
+    else if (cue == Cue::Tick)
+        channel = Step;
+    else if (cue == Cue::Confirm || cue == Cue::Error)
+        channel = Notice;
+
+    // Preserve the start of a burst and the latest direction/result under overload.
+    // Theme changes are state, so a stop or reversal always supersedes a pending reveal.
+    constexpr size_t capacity[ChannelCount] = {3, 2, 1, 5};
+    auto& lane = pending[channel];
+    lane.count = std::min(lane.count + 1, capacity[channel]);
+    lane.items[lane.count - 1] = trigger;
     return true;
 }
 
 bool Queue::empty() const {
     return std::none_of(pending.begin(), pending.end(),
-                        [](const Trigger& t) { return t.cue != Cue::None; });
+                        [](const Pending& lane) { return lane.count != 0; });
 }
 
 Requests Queue::take() {
-    return std::exchange(pending, {});
+    // Pace by samples actually mixed, not by the timing of UI callbacks. The
+    // tick peaks in block two and the button press peaks in block three.
+    constexpr int spacing[ChannelCount] = {3, 4, 1, 2};
+    Requests requests{};
+    for (size_t i = 0; i < pending.size(); ++i) {
+        auto& lane = pending[i];
+        if (lane.waitBlocks > 0) {
+            --lane.waitBlocks;
+        } else if (lane.count) {
+            requests[i] = lane.items.front();
+            std::move(lane.items.begin() + 1, lane.items.begin() + lane.count, lane.items.begin());
+            --lane.count;
+            lane.waitBlocks = spacing[i] - 1;
+        }
+    }
+    return requests;
 }
 
 bool Mixer::render(const Requests& requests, Samples& pcm) {

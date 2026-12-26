@@ -2,7 +2,6 @@
 
 #include <QStringView>
 #include <array>
-#include <chrono>
 #include <span>
 
 namespace bitfly::sound {
@@ -20,20 +19,23 @@ struct Trigger {
     int durationMs = 5000;
 };
 
-// Each kind of feedback has one voice and at most one pending change.
-enum Channel { Control, Notice, Reveal, ChannelCount };
+enum Channel { Control, Notice, Reveal, Step, ChannelCount };
 using Requests = std::array<Trigger, ChannelCount>;
 
 class Queue {
   public:
-    using Clock = std::chrono::steady_clock;
-    bool push(Trigger trigger, Clock::time_point now = Clock::now());
+    bool push(Trigger trigger);
     bool empty() const;
+    // Call once per available 10 ms output block, including while a clip decays.
     Requests take();
 
   private:
-    Requests pending{};
-    std::array<Clock::time_point, ChannelCount> next{};
+    struct Pending {
+        std::array<Trigger, 5> items{};
+        size_t count = 0;
+        int waitBlocks = 0;
+    };
+    std::array<Pending, ChannelCount> pending{};
 };
 
 class Mixer {
