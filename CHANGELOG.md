@@ -7,8 +7,9 @@ All notable user-visible changes are recorded here. The format follows
 <!-- Settings shows the quoted bullets below each "## version — title"
      heading. Keep each bullet on one line and use plain text. -->
 
-## Unreleased — New in this build
+## 1.0.5 — Smoother library browsing
 
+> - Scroll feedback starts as you move. Softer taps and theme sounds keep rapid browsing comfortable.
 > - Browse your library by poster, title or video frame. Missing posters are found automatically using FreeAPI.pro.
 > - Search your library, active videos and queue together as you type.
 > - Play one file or arrange several episodes before downloading. Search by filename, filter seasons and skip extras.
