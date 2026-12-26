@@ -50,10 +50,7 @@ Control {
         destination = count < 3 ? wrapped(index) : index
         currentIndex = wrapped(destination)
         // Ignore model refreshes, cancelled drags and programmatic selection.
-        // qmllint disable unqualified
-        if (fromInput && changed && typeof themeChime !== "undefined")
-            themeChime.step(forward)
-        // qmllint enable unqualified
+        if (fromInput && changed) Theme.libraryStep(forward)
         if (Theme.reducedMotion || Math.abs(position - destination) > 3) {
             position = destination
         } else {
@@ -197,6 +194,7 @@ Control {
             property real origin
             property bool dragging: false
             property real wheelDistance: 0
+            property int pixelDirection: 0
             onPressed: mouse => {
                 root.forceActiveFocus(Qt.MouseFocusReason)
                 startX = mouse.x
@@ -247,17 +245,28 @@ Control {
                 wheel.accepted = root.count > 1 && !dragging
                 if (!wheel.accepted) return
                 const pixels = wheel.pixelDelta.x || wheel.pixelDelta.y
-                if (pixels && wheelGate.running) return
                 const delta = pixels ? wheel.pixelDelta : wheel.angleDelta
                 const value = Math.abs(delta.x) > Math.abs(delta.y) ? delta.x : delta.y
+                // Dampen touchpad momentum, but never block a change of direction.
+                if (pixels && wheelGate.running && Math.sign(value) === pixelDirection) return
                 if (value * wheelDistance < 0) wheelDistance = 0
                 wheelDistance += value / (pixels ? 65 : 120)
                 wheelReset.restart()
-                if (Math.abs(wheelDistance) < 0.99) return
+                const steps = Math.floor(Math.abs(wheelDistance) + 0.000001)
+                if (!steps) return
                 root.forceActiveFocus(Qt.MouseFocusReason)
-                root.moveTo(root.destination - Math.sign(wheelDistance), true)
-                wheelDistance = 0
-                if (pixels) wheelGate.restart()
+                const direction = Math.sign(wheelDistance)
+                // Windows may combine several notches into a single wheel event.
+                if (pixels) {
+                    pixelDirection = direction
+                    wheelGate.restart()
+                    wheelDistance = 0
+                } else {
+                    wheelDistance -= direction * steps
+                }
+                const changes = pixels ? 1 : Math.min(steps, 4)
+                for (let i = 0; i < changes; ++i)
+                    root.moveTo(root.destination - direction, true)
             }
             Timer { id: wheelGate; interval: 145 }
             Timer { id: wheelReset; interval: 180; onTriggered: gestures.wheelDistance = 0 }

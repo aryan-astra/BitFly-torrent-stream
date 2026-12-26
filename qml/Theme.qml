@@ -9,6 +9,12 @@ QtObject {
         // qmllint enable unqualified
     }
 
+    function libraryStep(forward: bool) {
+        // qmllint disable unqualified
+        if (typeof themeChime !== "undefined") themeChime.step(forward)
+        // qmllint enable unqualified
+    }
+
     function humanSize(bytes, empty = "0 B") {
         if (!(bytes > 0)) return empty
         const units = ["B", "KiB", "MiB", "GiB", "TiB"]

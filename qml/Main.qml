@@ -402,6 +402,7 @@ ApplicationWindow {
                     GridView {
                         id: libraryScroll
                         WheelGlide {
+                            id: libraryWheel
                             view: libraryScroll
                             enabled: !Theme.reducedMotion && libraryScroll.visible
                                      && libraryScroll.contentHeight > libraryScroll.height
@@ -436,6 +437,20 @@ ApplicationWindow {
                         reuseItems: true
                         property bool userHasScrolled: false
                         onMovementStarted: userHasScrolled = true
+                        // One cue per wheel step of actual travel, including native flicks.
+                        // Layout changes, filtering and reaching a boundary stay quiet.
+                        property real lastTickY: 0
+                        onContentYChanged: {
+                            if (window.fanView || !(moving || libraryWheel.travel.running)) {
+                                lastTickY = contentY
+                                return
+                            }
+                            const distance = contentY - lastTickY
+                            const steps = Math.trunc(distance / 96)
+                            lastTickY += steps * 96
+                            for (let i = 0; i < Math.min(Math.abs(steps), 4); ++i)
+                                Theme.libraryStep(steps > 0)
+                        }
                         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                         header: ColumnLayout {
                             property alias toolbar: savedTools
@@ -786,6 +801,7 @@ ApplicationWindow {
             CheckBox {
                 id: deleteData
                 objectName: "deleteData"
+                onToggled: Theme.playSound(checked ? "select" : "back")
                 visible: !window.pendingRemovalIsLibrary
                 text: "Also delete downloaded data"
                 font.family: Theme.fontFamily

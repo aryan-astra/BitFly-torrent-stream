@@ -46,7 +46,6 @@ Item {
             // passes through full coverage before changing the palette back.
             sweep.stop()
             returning = !returning
-            if (sound) sound.stop()
         } else {
             toDark = !Theme.dark
             returning = false
@@ -58,11 +57,11 @@ Item {
             }
             const anchor = logo && logo.visible ? logo : button
             logoRect = anchor.mapToItem(root, 0, 0, anchor.width, anchor.height)
-            if (sound) sound.playReveal(toDark, durationMs)
         }
         sweep.from = progress
         sweep.to = returning ? 0 : 1
         sweep.duration = Math.round(durationMs * Math.abs(sweep.to - progress))
+        if (sound) sound.playReveal(returning ? !toDark : toDark, sweep.duration)
         sweep.start()
     }
 

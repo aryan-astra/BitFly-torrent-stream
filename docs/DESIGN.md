@@ -84,14 +84,15 @@ changes. The navigation bar and bottom field keep a matte, frosted finish.
 
 The dark surface expands from the outline of the mark. Switching back to
 light expands a glow from the beam. A second press reverses the transition.
-Moving between gallery cards produces a separate tap. The profile’s `ui.ini`
+Moving between gallery cards or scrolling the library grid produces a directional tap.
+Button and notification sounds can play alongside those taps. The profile’s `ui.ini`
 remembers the theme, shelf layout and artwork view.
 
 Settings uses the same short transition as the other pages. Updates shows the
 installed version and only animates progress while the updater is working.
 Expand **Changelog** to read the bundled notes offline. Scroll with the wheel,
 touch or the Page Up and Page Down keys. Home and End jump to either end.
-**Reduce motion** opens pages and switches themes immediately, skipping the theme sound.
+**Reduce motion** opens pages and switches themes immediately while keeping sound feedback.
 
 See [renderer checks](TESTING.md#renderer-checks) for native launch tests.
 The offscreen QML harness checks navigation, magnet validation, theme

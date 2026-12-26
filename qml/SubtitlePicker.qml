@@ -184,7 +184,7 @@ Popup {
                     selectByMouse: true
                     maximumLength: 200
                     onTextEdited: picker.resetSearch()
-                    onAccepted: picker.search()
+                    onAccepted: if (!picker.controller.subtitleBusy) searchButton.click()
                     Keys.onDownPressed: if (results.count) results.forceActiveFocus(Qt.TabFocusReason)
                     background: Rectangle {
                         radius: Theme.radiusSmall
@@ -201,6 +201,7 @@ Popup {
                     onActivated: picker.resetSearch()
                 }
                 QuietButton {
+                    id: searchButton
                     objectName: "searchSubtitles"
                     text: picker.controller.subtitleBusy ? "Cancel" : "Search"
                     iconName: picker.controller.subtitleBusy ? "close" : "search"

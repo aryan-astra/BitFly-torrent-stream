@@ -198,10 +198,11 @@ class MockApp final : public QObject {
         subtitleResults.clear();
         emit subtitlesChanged();
     }
-    int galleryTaps = 0, waveMs = 0, reveals = 0;
+    QList<bool> gallerySteps;
+    int waveMs = 0, reveals = 0;
     bool toDark = false;
-    Q_INVOKABLE void step(bool) {
-        ++galleryTaps;
+    Q_INVOKABLE void step(bool forward) {
+        gallerySteps.append(forward);
     }
     Q_INVOKABLE void stop() {}
     Q_INVOKABLE void playReveal(bool dark, int duration) {
@@ -575,10 +576,20 @@ int main(int argc, char** argv) {
                 controller.toDark || controller.reveals != 2)
                 return 95;
             controller.setProperty("reducedMotion", true);
+            controller.lastCue.clear();
             if (!click(toggle) || reveal->property("busy").toBool() || controller.reveals != 2 ||
-                window->color() != QColor("#101010"))
+                controller.lastCue != "dark" || window->color() != QColor("#101010"))
                 return 96;
             controller.setProperty("reducedMotion", false);
+            if (!click(toggle) ||
+                !QTest::qWaitFor([&] { return reveal->property("progress").toReal() > 0.15; },
+                                 1000) ||
+                !click(toggle) || controller.reveals != 4 || !controller.toDark ||
+                controller.waveMs <= 0 ||
+                controller.waveMs >= reveal->property("durationMs").toInt() ||
+                !QTest::qWaitFor([&] { return !reveal->property("busy").toBool(); }, 1500) ||
+                window->color() != QColor("#101010"))
+                return 125;
         }
     }
     if (scenario == "dense") {
@@ -694,7 +705,8 @@ int main(int argc, char** argv) {
         auto* cancel = window->findChild<QObject*>("cancelRemoval");
         auto* confirm = window->findChild<QObject*>("confirmRemoval");
         auto* erase = window->findChild<QObject*>("deleteData");
-        if (!click(stop) || !erase || !erase->setProperty("checked", true) || !click(cancel) ||
+        if (!click(stop) || !click(erase) || !erase->property("checked").toBool() ||
+            controller.lastCue != "select" || !click(cancel) ||
             !controller.removedSession.isEmpty())
             return 32;
         QCoreApplication::processEvents();
@@ -739,10 +751,14 @@ int main(int argc, char** argv) {
         QUrl::fromLocalFile(controller.property("playerPath").toString()))
         return 70;
     auto* tabs = window->findChild<QObject*>("settingsTabs");
+    controller.lastCue.clear();
     if (!window->findChild<QObject*>("donateButton") ||
         !click(window->findChild<QObject*>("storageSaverToggle")) || !controller.storageSaver ||
-        !click(window->findChild<QObject*>("autoSubtitlesToggle")) || !controller.autoSubtitles ||
-        !window->findChild<QObject*>("subtitleLanguage") || controller.lastCue.isEmpty())
+        controller.lastCue != "select")
+        return 121;
+    controller.lastCue.clear();
+    if (!click(window->findChild<QObject*>("autoSubtitlesToggle")) || !controller.autoSubtitles ||
+        !window->findChild<QObject*>("subtitleLanguage") || controller.lastCue != "select")
         return 121;
     auto* refresh = window->findChild<QQuickItem*>("refreshCloudflare");
     if (!tabs || !refresh || !tabs->setProperty("currentIndex", 1) || refresh->isVisible() ||
@@ -843,13 +859,15 @@ int main(int argc, char** argv) {
         };
         const auto position = [shelf] { return shelf->property("contentY").toReal(); };
         const auto start = position();
+        controller.gallerySteps.clear();
         scroll(-120);
         if (qAbs(position() - start - 96) > 1) {
             qWarning() << "unexpected down step" << start << position();
             return 57;
         }
         scroll(120);
-        if (qAbs(position() - start) > 1)
+        scroll(120); // Already at the top.
+        if (qAbs(position() - start) > 1 || controller.gallerySteps != QList<bool>{true, false})
             return 58;
         auto* query = window->findChild<QObject*>("libraryQuery");
         auto* filter = window->findChild<QObject*>("libraryFilter");
@@ -859,12 +877,13 @@ int main(int argc, char** argv) {
         const auto matches = [shelf](int count) {
             return QTest::qWaitFor([=] { return shelf->property("count").toInt() == count; }, 1000);
         };
+        controller.gallerySteps.clear();
         query->setProperty("text", "  QUiet Orbit  ");
         if (!matches(84))
             return 36;
         filter->setProperty("currentIndex", 2);
         if (!matches(0) || !click(window->findChild<QObject*>("clearLibraryFilters")) ||
-            !matches(1000))
+            !matches(1000) || !controller.gallerySteps.isEmpty())
             return 37;
         query->setProperty("text", "Episode 01.mkv");
         if (!matches(500))
@@ -907,12 +926,26 @@ int main(int argc, char** argv) {
         if (!fan || !change || fan->property("count").toInt() != 12)
             return 59;
         const auto pos = fan->mapToScene(QPointF(fan->width() / 2, fan->height() / 3));
-        QWheelEvent wheel(pos, window->mapToGlobal(pos.toPoint()), {}, QPoint(0, -120),
-                          Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
-        QCoreApplication::sendEvent(window, &wheel);
-        if (!QTest::qWaitFor([&] { return fan->property("currentIndex").toInt() == 1; }, 1000))
+        controller.gallerySteps.clear();
+        const auto scroll = [&](int angle, int pixels = 0) {
+            QWheelEvent wheel(pos, window->mapToGlobal(pos.toPoint()), QPoint(0, pixels),
+                              QPoint(0, angle), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase,
+                              false);
+            QCoreApplication::sendEvent(window, &wheel);
+            return fan->property("currentIndex").toInt();
+        };
+        if (scroll(-120) != 1 || scroll(-240) != 3 || scroll(60) != 3 || scroll(60) != 2 ||
+            scroll(0, -65) != 3 || scroll(0, 65) != 2 ||
+            controller.gallerySteps != QList<bool>{true, true, true, false, true, false})
             return 60;
-        if (controller.galleryTaps != 1)
+        controller.gallerySteps.clear();
+        controller.lastCue.clear();
+        QTest::keyClick(window, Qt::Key_Right);
+        if (!click(window->findChild<QObject*>("driftPrevious")) ||
+            !click(window->findChild<QObject*>("driftNext")) ||
+            !fan->setProperty("currentIndex", 0) ||
+            controller.gallerySteps != QList<bool>{true, false, true} ||
+            !controller.lastCue.isEmpty())
             return 74;
         if (!click(change) || window->property("fanView").toBool())
             return 61;

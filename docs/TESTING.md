@@ -108,8 +108,11 @@ use an isolated profile and media you have permission to share.
   neither. Restart with the same profile and verify the chosen view.
 - In Settings, check compact help and the installed version at 800 × 520.
   Verify complete icons on a scaled display with the software renderer. Repeat
-  with **Reduce motion**. Listen for gallery taps and the theme change on
-  a machine with audio output. Offscreen rendering cannot verify sound.
+  with **Reduce motion**. On Windows, scroll quickly in both library views,
+  reverse direction, then click a button while scrolling. Listen for separate
+  taps and button feedback, including the first input after several seconds
+  idle. Check a theme switch and its reversal. Offscreen tests check the
+  requested cues and mixed samples but cannot verify speaker output.
 - Confirm Cloudflare starts off. Check that showing and hiding its controls
   leaves the actual connection alone. Avoid network changes on a live device.
 - Browse to a trusted local player. Verify that it opens the stream, plays
