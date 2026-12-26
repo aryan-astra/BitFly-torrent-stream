@@ -92,6 +92,7 @@ int runInterface(QGuiApplication& application, const QStringList& args, const QS
     auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
     if (!window)
         return 1;
+    window->installEventFilter(&themeChime);
     bool graphicsFailed = false;
     const auto failGraphics = [&] {
         graphicsFailed = true;
