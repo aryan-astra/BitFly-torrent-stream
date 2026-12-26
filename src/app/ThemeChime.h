@@ -2,10 +2,11 @@
 
 #include "InteractionSound.h"
 #include <QObject>
+#include <QThread>
 #include <QThreadPool>
 #include <algorithm>
-#include <chrono>
 #include <mutex>
+#include <optional>
 
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
@@ -63,7 +64,7 @@ class ThemeChime final : public QObject {
         std::lock_guard lock(mutex);
         if (!wake || shuttingDown || (trigger.cue == sound::Cue::StopReveal && !running))
             return;
-        if (std::chrono::steady_clock::now() < retryAfter || !queue.push(trigger))
+        if (!queue.push(trigger))
             return;
         if (running)
             SetEvent(wake);
@@ -76,18 +77,32 @@ class ThemeChime final : public QObject {
 
 #ifdef Q_OS_WIN
     HANDLE wake = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    std::chrono::steady_clock::time_point retryAfter{};
+
+    struct Stream {
+        sound::Mixer mixer;
+        std::optional<sound::Samples> unwritten;
+        bool retrying = false;
+    };
 
     // Called with mutex held. One job owns the stream, including its shutdown.
     void schedule() {
         running = true;
         worker.start([this] {
-            const auto result = output();
+            Stream stream;
+            MMRESULT result;
+            while ((result = output(stream)) != MMSYSERR_NOERROR && !stream.retrying) {
+                // Endpoints can disappear briefly when Windows switches devices.
+                // Retry on the worker without muting subsequent UI interactions.
+                stream.retrying = true;
+                QThread::msleep(75);
+                std::lock_guard lock(mutex);
+                if (shuttingDown)
+                    break;
+            }
             std::lock_guard lock(mutex);
             running = false;
             if (result != MMSYSERR_NOERROR) {
                 queue = {};
-                retryAfter = std::chrono::steady_clock::now() + std::chrono::seconds(2);
                 qWarning("BitFly audio output failed (WinMM %u)", unsigned(result));
             } else if (!shuttingDown && !queue.empty()) {
                 // A request can arrive while the previous stream closes.
@@ -96,7 +111,7 @@ class ThemeChime final : public QObject {
         });
     }
 
-    MMRESULT output() {
+    MMRESULT output(Stream& stream) {
         constexpr auto rate = sound::rate;
         WAVEFORMATEX format{WAVE_FORMAT_PCM, 2, rate, rate * 4, 4, 16, 0};
         HWAVEOUT device = nullptr;
@@ -118,7 +133,6 @@ class ThemeChime final : public QObject {
             if (result != MMSYSERR_NOERROR)
                 break;
         }
-        sound::Mixer mixer;
         size_t next = 0;
         while (result == MMSYSERR_NOERROR) {
             // Clear before checking both producers (WinMM and the UI) so that a
@@ -126,16 +140,26 @@ class ThemeChime final : public QObject {
             ResetEvent(wake);
             auto& buffer = buffers[next];
             const bool free = !(buffer.header.dwFlags & WHDR_INQUEUE);
+            // Allow another retry only once the endpoint has played a block.
+            if (free && (buffer.header.dwFlags & WHDR_DONE))
+                stream.retrying = false;
             sound::Requests requests{};
             {
                 std::lock_guard lock(mutex);
                 if (shuttingDown)
                     break;
-                if (free)
+                if (free && !stream.unwritten)
                     requests = queue.take();
             }
-            if (free && mixer.render(requests, buffer.pcm)) {
+            if (free && (stream.unwritten || stream.mixer.render(requests, buffer.pcm))) {
+                if (stream.unwritten)
+                    buffer.pcm = *stream.unwritten;
                 result = waveOutWrite(device, &buffer.header, sizeof(WAVEHDR));
+                if (result != MMSYSERR_NOERROR) {
+                    stream.unwritten = buffer.pcm;
+                    break;
+                }
+                stream.unwritten.reset();
                 next = (next + 1) % buffers.size();
                 continue;
             }
@@ -144,7 +168,7 @@ class ThemeChime final : public QObject {
             const bool idle =
                 free && std::none_of(buffers.begin(), buffers.end(),
                                      [](const auto& b) { return b.header.dwFlags & WHDR_INQUEUE; });
-            const auto wait = WaitForSingleObject(wake, idle ? 650 : 3000);
+            const auto wait = WaitForSingleObject(wake, idle ? 4000 : 500);
             if (idle && wait == WAIT_TIMEOUT)
                 break;
             if (wait != WAIT_OBJECT_0)
