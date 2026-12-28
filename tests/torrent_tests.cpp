@@ -1,3 +1,4 @@
+#include "../src/torrent/StorageBudget.h"
 #include "../src/torrent/StreamingRules.h"
 #include <QtTest>
 #include <algorithm>
@@ -126,6 +127,35 @@ class TorrentTests final : public QObject {
         QCOMPARE(tail.last(), 3);
         QVERIFY(bitfly::planStreamWindow({}, 0, 0, mib, mib, mib, mib, 1, mib, 0).due.isEmpty());
         QVERIFY(bitfly::planStreamWindow({}, 0, 0, mib, 0, mib, 0, 1, mib, 0).due.isEmpty());
+    }
+
+    void reservesSpaceOnlyOnTheDestinationVolume() {
+        constexpr qint64 gib = 1024LL * 1024 * 1024;
+        bitfly::StorageBudget oldDrive{"old", gib - 1, 20 * gib};
+        bitfly::StorageBudget destination{"new", 4 * gib, 20 * gib};
+        QVERIFY(oldDrive.underPressure());
+        QVERIFY(!destination.underPressure());
+        QVERIFY(!oldDrive.reserve("old", 1));
+
+        // Existing work elsewhere cannot consume the destination's headroom.
+        QVERIFY(destination.reserve("old", 8 * gib));
+        // Two download folders on this drive must share its 1 GiB reserve.
+        QVERIFY(destination.reserve("new", 2 * gib));
+        QVERIFY(destination.reserve("new", gib));
+        QVERIFY(!destination.reserve("new", 1));
+        QVERIFY(!destination.underPressure());
+        QCOMPARE(destination.available, gib);
+    }
+
+    void cacheQuotaIsSharedAcrossVolumes() {
+        constexpr qint64 gib = 1024LL * 1024 * 1024;
+        bitfly::StorageBudget destination{"new", 10 * gib, 3 * gib};
+        QVERIFY(destination.reserve("old", 2 * gib));
+        QVERIFY(!destination.reserve("new", gib + 1));
+        QVERIFY(destination.reserve("new", gib));
+        QVERIFY(destination.underPressure());
+        QCOMPARE(destination.available, 9 * gib);
+        QVERIFY(!destination.reserve("old", 1));
     }
 
     void storageBudgetCountsDistinctIssuedPiecesBeforeReceivingData() {

@@ -99,7 +99,6 @@ class TorrentEngine final : public QObject, public ByteSource {
     QString torrentDir(const QString& id) const;
     QStringList managedRoots() const;
     QString managedRootFor(const QString& dir) const;
-    qint64 managedFreeBytes() const;
     bool writeAtomic(const QString& path, const QByteArray& bytes);
     QVariantMap snapshot(Torrent& t);
 
@@ -128,7 +127,6 @@ class TorrentEngine final : public QObject, public ByteSource {
     bool m_portMappingEnabled = false;
     int m_resumePending = 0;
     bool m_stopping = false;
-    bool m_storagePressure = false;
     bool m_storageSaver = false;
     int m_peerDelaySeconds = -1;
     bool m_closeRedundantPeers = true;
