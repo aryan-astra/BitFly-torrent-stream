@@ -5,3 +5,13 @@
 *.user
 *.log
 __pycache__/
+
+# The launch film is staged separately for Cloudflare Pages.
+/website/assets/
+/website/.wrangler/
+/website/launch/
+*.m4a
+*.mp4
+*.mov
+*.webm
+*.mkv
