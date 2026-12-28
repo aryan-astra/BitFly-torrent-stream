@@ -247,7 +247,10 @@ class MockApp final : public QObject {
         removedSession = id;
         deletedData = deleteData;
     }
-    Q_INVOKABLE void finishSession(const QString&, const QString&) {}
+    QStringList finishedActions;
+    Q_INVOKABLE void finishSession(const QString& id, const QString& action) {
+        finishedActions.append(id + ":" + action);
+    }
     Q_INVOKABLE void refreshSessions() {
         if (!m_sessions.isEmpty()) {
             QVariantMap first = m_sessions.first().toMap();
@@ -713,6 +716,38 @@ int main(int argc, char** argv) {
         if (!click(stop) || erase->property("checked").toBool() || !click(confirm) ||
             controller.removedSession != "session-1" || controller.deletedData)
             return 33;
+
+        // A player exit waits behind file selection. The next exit must not
+        // retarget the first prompt's destructive action.
+        auto* ended = window->findChild<QObject*>("playbackEndedDialog");
+        auto* title = window->findChild<QQuickItem*>("finishedTorrent");
+        if (!ended || !title || !click(choose) ||
+            !QTest::qWaitFor([&] { return window->property("choosingFiles").toBool(); }, 1500))
+            return 128;
+        auto* picker = window->findChild<QObject*>("filePicker");
+        if (!picker || !QTest::qWaitFor([&] { return picker->property("opened").toBool(); }, 1500))
+            return 128;
+        emit controller.playbackEnded("session-1");
+        if (ended->property("visible").toBool())
+            return 129;
+        const auto showing = [&](int index) {
+            return ended->property("opened").toBool() && title->isVisible() &&
+                   title->property("text") == saved.at(index).toMap().value("name");
+        };
+        if (!QMetaObject::invokeMethod(picker, "close") ||
+            !QTest::qWaitFor([&] { return showing(0); }, 1500))
+            return 130;
+        emit controller.playbackEnded("removed-session");
+        emit controller.playbackEnded("session-2");
+        controller.refreshSessions();
+        if (!showing(0) || !click(window->findChild<QObject*>("deleteFinished")) ||
+            controller.finishedActions != QStringList{"session-1:delete"} ||
+            !QTest::qWaitFor([&] { return showing(1); }, 1500))
+            return 131;
+        if (!click(window->findChild<QObject*>("keepFinished")) ||
+            controller.finishedActions != QStringList{"session-1:delete", "session-2:keep"} ||
+            !QTest::qWaitFor([&] { return !ended->property("visible").toBool(); }, 1500))
+            return 132;
     }
     for (const auto& [name, target] :
          {qMakePair("navHome", "Home"), qMakePair("navLibrary", "Library"),

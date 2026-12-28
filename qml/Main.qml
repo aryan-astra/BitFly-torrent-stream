@@ -50,7 +50,6 @@ ApplicationWindow {
     property bool pendingRemovalIsLibrary: false
     property bool pendingHasFiles: false
     property string pendingRemovalName: ""
-    property string endedSessionId: ""
     property string pendingArtworkId: ""
     property var waitingForChoice: []
     readonly property FilePicker picker: filePicker.item as FilePicker
@@ -60,22 +59,31 @@ ApplicationWindow {
         || playerChooser.visible || torrentDialog.visible || artworkDialog.visible
         || playerFile.visible || cacheDialog.visible || (subtitles?.visible ?? false)
 
-    // Metadata for several magnets can arrive together. Never replace an open
-    // selection, or reopen it on the next transfer progress update.
-    function chooseFiles(id: string) {
-        if ((choosingFiles && picker.sessionId === id) || waitingForChoice.includes(id))
+    // Metadata and player exits can arrive together. Keep the open prompt
+    // bound to one torrent until the user has finished with it.
+    function requestChoice(id: string, finished: bool) {
+        if (finished ? endedDialog.visible && endedDialog.sessionId === id
+                     : choosingFiles && picker.sessionId === id)
             return
-        waitingForChoice.push(id)
+        if (waitingForChoice.some(choice => choice.id === id && choice.finished === finished))
+            return
+        waitingForChoice.push({ id, finished })
         showNextChoice()
     }
     function showNextChoice() {
         if (choosingFiles || dialogBusy || themeReveal.busy) return
         while (waitingForChoice.length) {
-            const id = waitingForChoice.shift()
-            const row = app.sessions.find(entry => entry.id === id)
+            const choice = waitingForChoice.shift()
+            const row = app.sessions.find(entry => entry.id === choice.id)
             if (!row) continue
-            filePicker.active = true
-            picker.present(row)
+            if (choice.finished) {
+                endedDialog.sessionId = row.id
+                endedDialog.sessionName = displayName(row)
+                endedDialog.open()
+            } else {
+                filePicker.active = true
+                picker.present(row)
+            }
             return
         }
     }
@@ -120,6 +128,8 @@ ApplicationWindow {
         window.syncRows(activeSessions, app.sessions)
         if (choosingFiles && !app.sessions.some(entry => entry.id === picker.sessionId))
             picker.close()
+        if (endedDialog.visible && !app.sessions.some(entry => entry.id === endedDialog.sessionId))
+            endedDialog.close()
         if (subtitles?.visible && !app.sessions.some(entry =>
                 entry.id === subtitles.sessionId && entry.selected === subtitles.fileIndex))
             subtitles.close()
@@ -173,7 +183,8 @@ ApplicationWindow {
     Connections {
         target: app
         function onChanged() { window.syncAll() }
-        function onFileSelectionRequested(id) { window.chooseFiles(id) }
+        function onFileSelectionRequested(id) { window.requestChoice(id, false) }
+        function onPlaybackEnded(id) { window.requestChoice(id, true) }
     }
 
     Binding { target: Theme; property: "reducedMotion"; value: app.reducedMotion }
@@ -496,7 +507,7 @@ ApplicationWindow {
                                             width: (activeFlow.width - (activeFlow.columns - 1) * activeFlow.spacing) / activeFlow.columns
                                             session: payload
                                             autoCapture: app.generatePreviews
-                                            onChooseRequested: window.chooseFiles(rowId)
+                                            onChooseRequested: window.requestChoice(rowId, false)
                                             onSubtitlesRequested: (id, fileIndex, fileName) => {
                                                 subtitleLoader.active = true
                                                 window.subtitles.present(id, fileIndex, fileName)
@@ -870,6 +881,9 @@ ApplicationWindow {
 
     Dialog {
         id: endedDialog
+        objectName: "playbackEndedDialog"
+        property string sessionId: ""
+        property string sessionName: ""
         title: "Playback finished"
         modal: true
         anchors.centerIn: parent
@@ -883,11 +897,15 @@ ApplicationWindow {
         contentItem: ColumnLayout {
             spacing: 12
             Label {
-                text: "What should BitFly do with this torrent?"
+                objectName: "finishedTorrent"
+                text: endedDialog.sessionName
+                textFormat: Text.PlainText
                 color: Theme.ink
                 font.pixelSize: 15
                 font.weight: Font.DemiBold
                 wrapMode: Text.Wrap
+                maximumLineCount: 3
+                elide: Text.ElideMiddle
                 Layout.fillWidth: true
             }
             Label {
@@ -902,18 +920,20 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 spacing: 8
                 Item { Layout.fillWidth: true }
-                QuietButton { text: "Keep"; onClicked: { app.finishSession(window.endedSessionId, "keep"); endedDialog.close() } }
-                QuietButton { text: "Delete data"; destructive: true; onClicked: { app.finishSession(window.endedSessionId, "delete"); endedDialog.close() } }
-                QuietButton { text: "Seed"; enabled: app.seedMinutes > 0; onClicked: { app.finishSession(window.endedSessionId, "seed"); endedDialog.close() } }
+                QuietButton { objectName: "keepFinished"; text: "Keep"; onClicked: endedDialog.finish("keep") }
+                QuietButton {
+                    objectName: "deleteFinished"
+                    text: "Delete data"
+                    destructive: true
+                    onClicked: endedDialog.finish("delete")
+                }
+                QuietButton { text: "Seed"; enabled: app.seedMinutes > 0; onClicked: endedDialog.finish("seed") }
             }
         }
-    }
-
-    Connections {
-        target: app
-        function onPlaybackEnded(id) {
-            window.endedSessionId = id
-            endedDialog.open()
+        function finish(action: string) {
+            if (!opened) return
+            app.finishSession(sessionId, action)
+            close()
         }
     }
 }
