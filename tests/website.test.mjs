@@ -104,6 +104,9 @@ test('the first photograph, play link, scrubber and chapter images match the fil
   assert.deepEqual(frames.map(([, n]) => Number(n)), [-4,-3,-2,-1,0,1,2,3,4]);
   const cuts = [...html.matchAll(/src="launch\/cut-(\d+)\.webp"/g)];
   assert.deepEqual(cuts.map(([, n]) => Number(n)), [1,2,3,4,5,6,7,8,9,10]);
+  const previews = [...html.matchAll(/data-preview="launch\/skim-(\d+)\.webp"/g)];
+  assert.deepEqual(previews.map(([, n]) => n), cuts.map(([, n]) => n));
+  assert.doesNotMatch(html, /src="launch\/skim-/);
 });
 
 // Simulate the Pages asset binding with real streams split across uneven reads.

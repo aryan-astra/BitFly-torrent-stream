@@ -27,7 +27,7 @@ foreach ($file in @('index.html','404.html','privacy.html','es/index.html','pt-b
 }
 $launch = @('first-frame.mp4','hero.webp','library.webp')
 $launch += @(1..8 | ForEach-Object { "frame-$_.webp" })
-$launch += @(1..10 | ForEach-Object { "cut-$_.webp" })
+$launch += @(1..10 | ForEach-Object { "cut-$_.webp"; "skim-$_.webp" })
 foreach ($file in $launch) {
     $inputs["launch/$file"] = Join-Path $media $file
 }

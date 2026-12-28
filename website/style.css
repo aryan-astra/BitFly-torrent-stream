@@ -262,6 +262,26 @@ h2 { font-size: clamp(38px, 6vw, 124px); }
 .shot div { position: relative; display: grid; place-items: center; border-radius: 4px; overflow: hidden; border: 1px solid var(--border); background: var(--ink); grid-column: span 2; }
 .shot img { width: 100%; height: auto; transition: transform .8s var(--curve), opacity .45s; }
 .shot svg { position: absolute; transform: scale(.7); opacity: 0; transition: .3s var(--curve); color: white; width: 2em; height: 2em; }
+.shot.skimming svg { opacity: 0; }
+.shot.skimming .preview {
+  position: absolute;
+  inset: 0;
+  width: 400%;
+  max-width: none;
+  height: 400%;
+  transition: none;
+  opacity: 1;
+  pointer-events: none;
+}
+.shot.skimming div::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: var(--red);
+  transform: scaleX(var(--skim));
+  transform-origin: left;
+}
 .shot time { color: var(--muted); font-size: .76em; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
 .browse { gap: .65rem; margin-top: 2.05rem; }
 .browse > div { height: 1px; flex: 1; margin-right: 1.5em; background: var(--border); }

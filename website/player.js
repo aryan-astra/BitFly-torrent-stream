@@ -229,6 +229,65 @@
       behavior: reduced.matches ? 'instant' : 'smooth'
     });
   }
+  // A single on-demand contact sheet previews a chapter without starting
+  // another video, fetching a second stream or changing playback position.
+  function enableSkimming() {
+    if (saveData) return;
+    const sheet = new Image();
+    sheet.className = 'preview';
+    sheet.alt = '';
+    let selected = null, current = -1, start = 0, timer = 0;
+    function stop() {
+      clearTimeout(timer);
+      sheet.remove();
+      selected?.classList.remove('skimming');
+      selected = null;
+      current = -1;
+    }
+    function show(frame) {
+      if (frame === current) return;
+      current = frame;
+      const col = frame % 4, row = Math.floor(frame / 4);
+      sheet.style.transform = 'translate(' + -25 * col + '%,' + -25 * row + '%)';
+      selected.style.setProperty('--skim', (frame + 1) / 16);
+    }
+    function playFrame(n) {
+      if (!selected || reduced.matches) return stop();
+      show(n);
+      if (n < 15) timer = setTimeout(() => playFrame(n + 1), 105);
+    }
+    for (const shot of strip.querySelectorAll('.shot')) {
+      const panel = shot.querySelector('div');
+      shot.addEventListener('pointerenter', event => {
+        if (event.pointerType !== 'mouse' || reduced.matches) return;
+        stop();
+        selected = shot;
+        start = event.clientX;
+        // Ignore flyovers while scrolling the strip.
+        timer = setTimeout(async () => {
+          sheet.src = shot.dataset.preview;
+          try { await sheet.decode(); } catch { return; }
+          if (selected !== shot || reduced.matches) return;
+          panel.append(sheet);
+          shot.classList.add('skimming');
+          playFrame(0);
+        }, 140);
+      });
+      shot.addEventListener('pointermove', event => {
+        if (selected !== shot || !sheet.isConnected) return;
+        if (timer && Math.abs(event.clientX - start) < 6) return;
+        clearTimeout(timer);
+        timer = 0;
+        const box = panel.getBoundingClientRect();
+        show(Math.min(15, Math.floor(16 * clamp((event.clientX - box.x) / box.width))));
+      });
+      shot.addEventListener('pointerleave', stop);
+      shot.addEventListener('click', stop);
+    }
+    reduced.addEventListener('change', stop);
+    document.addEventListener('visibilitychange', stop);
+  }
+  enableSkimming();
   options.addEventListener('toggle', positionMenu);
   document.addEventListener('click', event => {
     if (!options.contains(event.target) || event.target.closest('a')) options.open = false;
