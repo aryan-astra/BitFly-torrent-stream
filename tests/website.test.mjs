@@ -90,3 +90,83 @@ test('every chapter works as a direct link without scripting', () => {
     last = Number(time);
   }
 });
+
+// Simulate the Pages asset binding with real streams split across uneven reads.
+const {default: filmWorker} = await import('../website/_worker.js');
+const routing = JSON.parse(readFileSync(new URL('../website/_routes.json', import.meta.url)));
+const movie = 'https://bitfly.pages.dev/launch/bitfly-1.0.5.mp4';
+const sample = new TextEncoder().encode('0123456789abcdefghij');
+
+async function movieRequest(headers = {}, method = 'GET') {
+  const request = new Request(movie, {method, headers});
+  const ASSETS = {
+    async fetch(input) {
+      assert.equal(input.headers.has('Range'), false);
+      assert.equal(input.headers.has('If-Range'), false);
+      const body = method === 'HEAD' ? null : new ReadableStream({
+        start(controller) {
+          controller.enqueue(sample.subarray(0, 3));
+          controller.enqueue(sample.subarray(3, 12));
+          controller.enqueue(sample.subarray(12));
+          controller.close();
+        }
+      });
+      return new Response(body, {headers: {'Content-Length':'20', ETag:'"v105"'}});
+    }
+  };
+  return filmWorker.fetch(request, {ASSETS});
+}
+
+test('route only the movie through the Pages function', async () => {
+  assert.deepEqual(routing.include, [new URL(movie).pathname]);
+  assert.equal(routing.version, 1);
+  const request = new Request('https://bitfly.pages.dev/flight.js');
+  const result = await filmWorker.fetch(request, {ASSETS:{fetch: input => input}});
+  assert.equal(request, result);
+});
+
+test('stream bounded, open-ended and suffix requests across chunk boundaries', async t => {
+  // Node supplies the same stream API but lacks the runtime length wrapper.
+  class TestFixedLengthStream extends TransformStream {
+    constructor(size) {
+      let written = 0;
+      super({
+        transform(chunk, controller) {
+          written += chunk.byteLength;
+          controller.enqueue(chunk);
+        },
+        flush() { assert.equal(written, size); }
+      });
+    }
+  }
+  globalThis.FixedLengthStream = TestFixedLengthStream;
+  t.after(() => { delete globalThis.FixedLengthStream; });
+  for (const [spec, first, last] of [
+    ['0-0',0,0], ['1-15',1,15], ['3-11',3,11], ['0-',0,19], ['12-',12,19],
+    ['18-24',18,19], ['-5',15,19], ['-100',0,19], ['19-19',19,19]
+  ]) {
+    const response = await movieRequest({Range: 'bytes=' + spec, 'If-Range':'"v105"'});
+    assert.equal(response.status, 206);
+    assert.equal(response.headers.get('Content-Range'), 'bytes ' + first + '-' + last + '/20');
+    assert.equal(response.headers.get('Content-Length'), String(last - first + 1));
+    assert.equal(await response.text(), new TextDecoder().decode(sample.slice(first, last + 1)));
+  }
+});
+
+test('unavailable ranges get 416 and stale validators fall back to the full movie', async () => {
+  for (const Range of ['bytes=20-', 'bytes=5-2', 'bytes=-0']) {
+    const r = await movieRequest({Range});
+    assert.equal(r.status, 416);
+    assert.equal(r.headers.get('Content-Range'), 'bytes */20');
+  }
+  for (const headers of [{}, {Range:'other=2-5'}, {Range:'bytes=0-1,5-7'}, {Range:'bytes=2-', 'If-Range':'"old"'}]) {
+    const r = await movieRequest(headers);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('Accept-Ranges'), 'bytes');
+    assert.equal(await r.text(), new TextDecoder().decode(sample));
+  }
+  const head = await movieRequest({Range:'bytes=2-5'}, 'HEAD');
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get('Content-Length'), '20');
+  assert.equal(await head.text(), '');
+});

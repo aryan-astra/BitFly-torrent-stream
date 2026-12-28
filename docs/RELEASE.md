@@ -140,6 +140,9 @@ the result with a static server that supports HTTP byte ranges. Test a
 chapter jump and a direct download, then deploy the staged directory with
 `wrangler pages deploy $out --project-name bitfly --branch main`.
 Verify the live video server returns HTTP 206 for a partial GET.
+Only the film URL passes through the Pages function. The function streams
+single byte ranges for seeking. Keep the URL in `_routes.json` aligned with
+the file being deployed. All other paths use static assets.
 
 ## Preview 1 publication (2026-10-23)
 

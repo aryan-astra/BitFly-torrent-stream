@@ -22,7 +22,7 @@ $inputs = [ordered]@{
 }
 foreach ($file in @('index.html','404.html','privacy.html','es/index.html','pt-br/index.html',
                     'fonts/dm-sans.woff2','fonts/OFL.txt','player.js','releases.js',
-                    'flight.js','silk.js','style.css','_headers')) {
+                    'flight.js','silk.js','style.css','_headers','_worker.js','_routes.json')) {
     $inputs[$file] = Join-Path $repo "website/$file"
 }
 $launch = @('bitfly-1.0.5.mp4','first.webp') + @(1..9 | ForEach-Object { "scene-$_.webp" })
