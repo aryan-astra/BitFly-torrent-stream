@@ -58,13 +58,14 @@
   }
   // p = 1 is shared with the first frame of the film.
   function drawFlight(ctx, w, h, t=0, p=1, px=0, py=0, zoom=1) {
-    const portrait=w<740 && h>w*1.16;
+    const portrait=w<=h;
     const movieWidth=min(w,h*16/9);
     const q=mix(portrait ? min(w*.87,h*.395) : min(w*.514,h*.83),movieWidth*.454,p);
     const x=w*mix(portrait ? .498 : .706,.5,p)+px*q*.027;
     const y=h*mix(portrait ? .306 : .5,.5,p)+py*q*.029+q*.008*sin(t*1.7);
     const origin=x-.08*q;
     const focalY=y-.023*q;
+    const rush=sin(PI*p)**2;
     ctx.save();
     ctx.fillStyle=black;
     ctx.fillRect(0,0,w,h);
@@ -78,11 +79,12 @@
     for (const [u,v,d,s,op] of stars) {
       const drift=t*(.009+.014*s);
       const a=(u+drift)%1;
-      const dx=(a-.50)*q*2.55;
-      const dy=((v-.52)*1.67+.014*sin(d*8+t*.6))*q;
+      const depth=1+rush*d*d*1.25;
+      const dx=(a-.50)*q*2.55*depth;
+      const dy=((v-.52)*1.67+.014*sin(d*8+t*.6))*q*depth;
       const falloff=sin(a*PI)*sin(v*PI);
       const radius=q*(.0011+.0042*pow(d,3)+.013*pow(s,22));
-      spark(ctx,x+dx+px*q*.082*d,y+dy+py*q*.067*d,radius,
+      spark(ctx,x+dx+px*q*.082*d,y+dy+py*q*.067*d,radius*depth,
         (.23+.65*op)*(.78+.21*sin(23*s+t*1.6))*falloff);
     }
     ctx.restore();
@@ -123,7 +125,7 @@
     beam(ctx,origin,focalY,w-origin+2,q,t);
     ctx.save();
     ctx.translate(x,y);
-    ctx.rotate(px*.047+sin(t*.83)*.022);
+    ctx.rotate(px*.047+sin(t*.83)*.022-rush*.23);
     ctx.scale(1-px*.025,1+py*.022);
     window.drawButterfly(ctx,0,0,q,t);
     ctx.restore();
