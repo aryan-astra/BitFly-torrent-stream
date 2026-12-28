@@ -23,6 +23,8 @@ jobs:
   build:
     name: ${{ matrix.arch }} build and package
     outputs:
+      commit_x64: ${{ steps.version.outputs.commit_x64 }}
+      commit_arm64: ${{ steps.version.outputs.commit_arm64 }}
       base_x64: ${{ steps.history.outputs.base_x64 }}
       base_arm64: ${{ steps.history.outputs.base_arm64 }}
     strategy:
@@ -55,6 +57,7 @@ jobs:
           persist-credentials: false
 
       - name: Verify release version
+        id: version
         shell: pwsh
         run: |
           $cmake = Get-Content CMakeLists.txt -Raw
@@ -63,7 +66,12 @@ jobs:
           if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cnotmatch "^v$([regex]::Escape($version))(-[0-9A-Za-z.-]+)?$") {
             throw "Release tag $env:GITHUB_REF_NAME does not match application version $version."
           }
-          if ($env:GITHUB_REF_TYPE -eq 'tag') { $version = $env:GITHUB_REF_NAME.Substring(1) }
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $version = $env:GITHUB_REF_NAME.Substring(1)
+            $commit = git rev-parse --verify HEAD
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot identify the build commit.' }
+            "commit_${{ matrix.arch }}=$commit" >> $env:GITHUB_OUTPUT
+          }
           "BITFLY_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Verify the previous stable Velopack package for deltas
@@ -316,9 +324,10 @@ jobs:
       actions: read
       contents: write
     steps:
-      - name: Checkout release tag
+      - name: Checkout tested commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.build.outputs.commit_x64 }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -350,6 +359,8 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          COMMIT_X64: ${{ needs.build.outputs.commit_x64 }}
+          COMMIT_ARM64: ${{ needs.build.outputs.commit_arm64 }}
         run: |
           $tags = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name'
           if ($LASTEXITCODE -ne 0 -or $tags -contains $env:GITHUB_REF_NAME) {
@@ -359,5 +370,12 @@ jobs:
           $notes = 'Choose BitFly.Desktop-win-x64-Setup.exe or BitFly.Desktop-win-arm64-Setup.exe. From v1.0.4 or earlier, close BitFly, uninstall the old app and run the new setup once. Keep your data directory. Portable users can extract the matching ZIP into a fresh directory.'
           $releaseArgs = @('release', 'create', $env:GITHUB_REF_NAME) + $assets + @('--repo', $env:GITHUB_REPOSITORY, '--verify-tag', '--generate-notes', '--notes', $notes)
           if ($env:GITHUB_REF_NAME.Contains('-')) { $releaseArgs += '--prerelease' }
+          # Resolve the live tag, peeling signed or annotated tags to their target commit.
+          git fetch --quiet --no-tags origin $env:GITHUB_REF
+          if ($LASTEXITCODE -ne 0) { throw "Cannot fetch release tag $env:GITHUB_REF_NAME." }
+          $commit = git rev-parse --verify 'FETCH_HEAD^{commit}'
+          if ($LASTEXITCODE -ne 0 -or !$commit -or $commit -cne $env:COMMIT_X64 -or $commit -cne $env:COMMIT_ARM64) {
+            throw "Release tag $env:GITHUB_REF_NAME must point to the commit tested on both architectures."
+          }
           gh @releaseArgs
           if ($LASTEXITCODE -ne 0) { throw 'GitHub Release creation failed.' }
