@@ -29,7 +29,7 @@
   const browse = $('.browse');
   const prev = $('#prev');
   const next = $('#next');
-  let height, distance, hold;
+  let width, height, distance, hold;
   let animation = 0, progress = 0, watching = false;
   let manual = false, pauseReason = '', soundChosen = false, timer = 0, seekByHand = false;
   let restoreFocus = false;
@@ -44,13 +44,21 @@
   };
   const resize = () => {
     if (document.fullscreenElement) return;
-    const width = document.documentElement.clientWidth;
-    height = document.documentElement.clientHeight;
+    const nextWidth = document.documentElement.clientWidth;
+    const nextHeight = document.documentElement.clientHeight;
+    // Stay on the same video frame during rotation. A mobile browser's
+    // address bar can resize the viewport while the reader scrolls away.
+    const keepFilm = watching && !animation &&
+      (width !== nextWidth || !touch.matches || Math.abs(nextHeight - height) > 120);
+    width = nextWidth;
+    height = nextHeight;
     distance = reduced.matches ? height : Math.round(Math.max(300, height * .94));
     hold = Math.round(height * .30);
     for (const [key, value] of Object.entries({stage: height, distance, hold}))
       intro.style.setProperty('--' + key, value + 'px');
-    reel.resize(width, height);
+    const reserved = width >= height && height < 900 ? $('.controls').offsetHeight : 0;
+    reel.resize(width, height, reserved);
+    if (keepFilm) scrollTo(0, intro.offsetTop + distance + Math.floor(hold * .28));
     positionMenu();
     updateStrip();
     repaint();
@@ -160,6 +168,8 @@
     cancelMove();
     manual = false;
     restoreFocus = true;
+    if (location.hash === '#cinema' || location.hash === '#chapters')
+      history.replaceState(history.state, '', location.pathname + location.search);
     film.pause();
     if (film.currentTime) film.currentTime = 0;
     pauseReason = '';
@@ -402,5 +412,18 @@
   refreshPlayback();
   updateTime();
   resize();
-  if (location.hash === '#cinema') scrollTo(0, intro.offsetTop + distance);
+  // Browser scroll restoration can run after the initial fragment scroll.
+  // Correct an interrupted transition on a fresh deep link, preserving bfcache.
+  if (location.hash === '#cinema') {
+    const openFilm = () => {
+      scrollTo(0, intro.offsetTop + distance);
+      repaint();
+    };
+    openFilm();
+    window.addEventListener('pageshow', e => {
+      if (!e.persisted) requestAnimationFrame(() => {
+        if (location.hash === '#cinema' && !watching && !animation && progress > 0) openFilm();
+      });
+    }, {once: true});
+  }
 })();

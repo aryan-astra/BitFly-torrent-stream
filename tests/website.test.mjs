@@ -155,8 +155,9 @@ test('poster and video stay aligned through scrolling and resizing', () => {
   }, video);
 
   let now = 1500;
-  for (const [w, h] of [[1440, 900], [390, 844], [844, 390]]) {
-    reel.resize(w, h);
+  for (const [w, h, controls] of [[1440, 900, 0], [390, 844, 0], [844, 390, 44],
+    [1280, 677, 58], [960, 540, 65], [920, 812, 58], [740, 360, 44]]) {
+    reel.resize(w, h, controls);
     const width = parseFloat(video.style.width), height = width * 9 / 16;
     for (const progress of [0, .15, .5, .85, .96, .35]) {
       paint = undefined;
@@ -172,6 +173,12 @@ test('poster and video stay aligned through scrolling and resizing', () => {
         assert.ok(drift < .01, `${w}x${h} scroll ${progress} point (${u}, ${v}) drift ${drift}px`);
       }
     }
+    reel.move(1, true, false);
+    paint(now += 16);
+    const [, top] = screenPoint(video.style.transform, 0, 0, width, height);
+    const [, bottom] = screenPoint(video.style.transform, width, height, width, height);
+    assert.ok(top >= -.01 && bottom <= h - controls + .01, 'allow room below captions');
+    assert.ok(Math.abs(width - Math.min(w, (h - controls) * 16 / 9)) < .01, 'maximize the picture');
   }
 });
 

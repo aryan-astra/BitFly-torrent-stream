@@ -50,7 +50,9 @@ svg { width: 1.28em; height: 1.28em; fill: none; stroke: currentColor; stroke-wi
   isolation: isolate;
   height: 100svh;
   min-height: 500px;
+  /* Keep keyboard focus inside the frame without scrolling the stage. */
   overflow: hidden;
+  overflow: clip;
 }
 .has-film #intro { height: calc(var(--stage) + var(--distance) + var(--hold)); }
 .has-film .stage { position: sticky; top: 0; height: var(--stage); min-height: 0; }
@@ -229,6 +231,9 @@ details[open] summary svg { transform: rotate(180deg); }
   padding: 7px max(16px,3vw) max(7px,env(safe-area-inset-bottom));
   background: linear-gradient(transparent,#000d);
 }
+/* Leave the full picture in view when a browser centers a focused control. */
+.controls :is(button,input) { scroll-margin-block-start: max(0px,calc(var(--stage) * .77 - 44px)); }
+.exit-film { scroll-margin-block-end: max(0px,calc(var(--stage) * .77 - 44px)); }
 .clock { font-size: .86rem; font-variant-numeric: tabular-nums; text-shadow: 0 1px 4px #000; }
 .length { color: #c4c4ca; }
 #scrub { margin: 0 9px; min-width: 1rem; width: auto; flex: 1; appearance: none; height: 38px; background: linear-gradient(to right,#fff var(--fill,0%),#fff5 var(--fill,0%)) center / 100% 3px no-repeat; touch-action: pan-y; }
@@ -399,7 +404,11 @@ body:not(.launch) main a:not(.download) { text-decoration: underline; }
   .mast nav .coffee { padding-inline: .68em; }
   .build { font-size: .81rem; }
 }
+@media (max-height: 899px) and (min-aspect-ratio: 1/1) {
+  #theater:fullscreen video { padding-bottom: calc(51px + max(7px,env(safe-area-inset-bottom))); }
+}
 @media (max-height: 610px) and (min-aspect-ratio: 1/1) {
+  #theater:fullscreen video { padding-bottom: calc(44px + env(safe-area-inset-bottom)); }
   :root { --action: 44px; --edge: 2.35svh; }
   .mast, .footline { font-size: 13px; }
   .identity img { width: 32px; }
@@ -410,7 +419,7 @@ body:not(.launch) main a:not(.download) { text-decoration: underline; }
   .intro-copy p { font-size: 16px; }
   .footline { bottom: var(--edge); }
   .footline .chapter-link time, .identity span { display: none; }
-  #theater .controls { padding-block: 0; }
+  #theater .controls { padding-block: 0 env(safe-area-inset-bottom); }
 }
 @media (max-height: 450px) {
   .intro-copy { top: 72%; }

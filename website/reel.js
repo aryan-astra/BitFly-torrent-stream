@@ -33,7 +33,7 @@
     const cells = new Map(Array.from(roll.children, cell => [Number(cell.dataset.cell), cell]));
     const started = performance.now();
     let x = 0, y = 0, px = 0, py = 0;
-    let last = 0, frame = 0, w = 0, h = 0, fit = 0, unit = 0;
+    let last = 0, frame = 0, w = 0, h = 0, fit = 0, unit = 0, lift = 0;
     let progress = 0, reduced = false, visible = false, entered = false;
     const wake = () => {
       if (!frame && visible && !document.hidden) frame = requestAnimationFrame(paint);
@@ -63,7 +63,7 @@
       const narrow = w / h < .68;
       const centerX = w / 2 + (wind * 1.18 + x * .104 * sail - arc * .12) * unit;
       const centerY = h * (.5 + (narrow ? -.015 : .034) * (1 - p)) +
-        (wind * .075 + y * .016 * sail) * unit;
+        (wind * .075 + y * .016 * sail) * unit - lift * p;
       const angle = (narrow ? -5 : -2.45) * (1 - p) +
         .67 * x * sail + wind * 5 + arc * 3.9;
       const scale = mix(unit, fit, p) / 960;
@@ -117,11 +117,14 @@
     }, {passive: true});
     stage.addEventListener('pointerleave', () => { px = py = 0; wake(); });
     return {
-      resize(screenWidth, screenHeight) {
+      resize(screenWidth, screenHeight, controlsHeight = 0) {
         w = screenWidth;
         h = screenHeight;
         unit = Math.min(w * .78, h * (h < 452 ? .452 : .504));
-        fit = Math.min(w, h * 16 / 9);
+        // Only shift the final frame if the controls would cover captions.
+        const room = Math.max(h / 2, h - controlsHeight);
+        fit = Math.min(w, room * 16 / 9);
+        lift = Math.max(0, (h + fit * 9 / 16) / 2 - room);
         film.style.width = fit + 'px';
         stage.classList.add('projected');
       },
