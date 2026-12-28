@@ -151,6 +151,14 @@ test('stream bounded, open-ended and suffix requests across chunk boundaries', a
     assert.equal(response.headers.get('Content-Length'), String(last - first + 1));
     assert.equal(await response.text(), new TextDecoder().decode(sample.slice(first, last + 1)));
   }
+  const source = readFileSync(new URL('../website/_worker.js', import.meta.url), 'utf8');
+  const staged = source.replace('const deployedBytes = 0;', 'const deployedBytes = 20;');
+  const {default: deployed} = await import('data:text/javascript;base64,' + Buffer.from(staged).toString('base64'));
+  const request = new Request(movie, {headers: {Range:'bytes=8-11'}});
+  const response = await deployed.fetch(request, {ASSETS: {fetch: () => new Response(sample)}});
+  assert.equal(response.status, 206);
+  assert.equal(response.headers.get('Content-Range'), 'bytes 8-11/20');
+  assert.equal(await response.text(), '89ab');
 });
 
 test('unavailable ranges get 416 and stale validators fall back to the full movie', async () => {

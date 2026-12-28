@@ -40,4 +40,10 @@ foreach ($entry in $inputs.GetEnumerator()) {
     $null = New-Item -ItemType Directory -Force -Path (Split-Path $path -Parent)
     Copy-Item -LiteralPath $entry.Value -Destination $path
 }
+$workerPath = Join-Path $dest '_worker.js'
+$worker = [IO.File]::ReadAllText($workerPath)
+$movieBytes = (Get-Item -LiteralPath (Join-Path $dest "launch/$($launch[0])")).Length
+$placeholder = 'const deployedBytes = 0;'
+if (!$worker.Contains($placeholder)) { throw 'Missing film size placeholder.' }
+[IO.File]::WriteAllText($workerPath, $worker.Replace($placeholder, "const deployedBytes = $movieBytes;"))
 "Staged $($inputs.Count) files in $dest."

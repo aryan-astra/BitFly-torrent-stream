@@ -1,5 +1,8 @@
 // Only the launch film needs a function. Pages serves the rest directly.
 const moviePath = '/launch/bitfly-1.0.5.mp4';
+// The ASSETS binding can omit the size that the public response eventually
+// receives. The staging script fills this in from the exact file it uploads.
+const deployedBytes = 0;
 
 function byteRange(value, size) {
   // Unsupported units and multipart requests fall back to a full response.
@@ -40,6 +43,8 @@ export default {
     if (new URL(request.url).pathname !== moviePath || !['GET','HEAD'].includes(request.method))
       return env.ASSETS.fetch(request);
 
+    const spec = request.headers.get('Range');
+    const validator = request.headers.get('If-Range');
     const headers = new Headers(request.headers);
     headers.delete('Range');
     headers.delete('If-Range');
@@ -53,13 +58,11 @@ export default {
     out.set('Referrer-Policy', 'no-referrer');
     out.set('Cache-Control', 'public, max-age=86400, no-transform');
     const full = () => new Response(source.body, {headers: out});
-    const spec = request.headers.get('Range');
-    const validator = request.headers.get('If-Range');
     if (!spec || request.method === 'HEAD' ||
         (validator && validator !== out.get('ETag') && validator !== out.get('Last-Modified')))
       return full();
 
-    const size = Number(out.get('Content-Length'));
+    const size = Number(out.get('Content-Length')) || deployedBytes;
     if (!Number.isSafeInteger(size) || size <= 0 || !source.body) return full();
     const range = byteRange(spec, size);
     if (!range) return full();
