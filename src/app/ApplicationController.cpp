@@ -263,6 +263,7 @@ ApplicationController::ApplicationController(QObject* parent, QString directory,
                     auto row = item.toMap();
                     const auto id = row.value("id").toString();
                     const auto saved = historyEntry(id);
+                    updateRelaunch(id, row);
                     // Only new opens and explicit reopens should interrupt the user. Restored
                     // sessions remain available on their cards, including queue-only entries.
                     if (!row.value("files").toList().isEmpty() && m_awaitingMetadata.remove(id)) {
@@ -323,6 +324,7 @@ ApplicationController::ApplicationController(QObject* parent, QString directory,
                     [this](QString id, int index) {
                         if (m_requested.value(id, -1) != index)
                             return;
+                        m_pendingRelaunch.remove(id);
                         m_requested.remove(id);
                         m_notice.clear();
                         // The next engine snapshot can offer a new choice after a stale saved
@@ -372,12 +374,10 @@ ApplicationController::ApplicationController(QObject* parent, QString directory,
             connect(m_engine, &TorrentEngine::sessionAdded, this,
                     [this](QString id, QString input) {
                         m_awaitingMetadata.insert(id);
-                        const QString key = magnetKey(input);
-                        auto pending = m_pendingRelaunch.find(key);
-                        if (pending == m_pendingRelaunch.end())
+                        const auto pending = m_pendingRelaunch.constFind(id);
+                        if (pending == m_pendingRelaunch.cend() || pending->key != magnetKey(input))
                             return;
                         const int index = pending->fileIndex;
-                        m_pendingRelaunch.erase(pending);
                         m_requested.insert(id, index);
                         if (index >= 0)
                             QMetaObject::invokeMethod(
@@ -1279,12 +1279,7 @@ bool ApplicationController::startQueued(int index) {
         fail("This queue entry has no valid file. Select a file from the torrent.");
         return false;
     }
-    if (!session(id).isEmpty())
-        return play(id, file); // submitFiles also consumes the queued selection.
-    if (!requestSavedPlayback(id, file))
-        return false;
-    removeQueue(index);
-    return true;
+    return requestSavedPlayback(id, file, entry);
 }
 void ApplicationController::pause(QString id, bool paused) {
     if (paused && m_players.contains(id)) {
@@ -1293,6 +1288,7 @@ void ApplicationController::pause(QString id, bool paused) {
     }
     m_timedSeeds.remove(id);
     if (paused) {
+        m_pendingRelaunch.remove(id);
         m_requested.remove(id);
         if (auto* lookup = m_autoLookups.value(id))
             lookup->cancel();
@@ -1312,6 +1308,7 @@ void ApplicationController::remove(QString id, bool deleteData) {
     }
     m_removals.insert(id, Removal::Stop);
     m_awaitingMetadata.remove(id);
+    m_pendingRelaunch.remove(id);
     m_requested.remove(id);
     if (auto* lookup = m_autoLookups.value(id))
         lookup->cancel();
@@ -1340,7 +1337,8 @@ void ApplicationController::finishSession(QString id, QString action) {
 void ApplicationController::relaunch(QString id) {
     requestSavedPlayback(id, -1);
 }
-bool ApplicationController::requestSavedPlayback(QString id, int requestedIndex) {
+bool ApplicationController::requestSavedPlayback(QString id, int requestedIndex,
+                                                 QVariant queuedEntry) {
     if (m_removals.contains(id)) {
         fail("Wait for removal to finish before reopening this stream.");
         return false;
@@ -1368,25 +1366,70 @@ bool ApplicationController::requestSavedPlayback(QString id, int requestedIndex)
     }
     m_forgotten.remove(id);
     const QString key = magnetKey(input);
-    if (m_pendingRelaunch.contains(key)) {
+    if (m_pendingRelaunch.contains(id) ||
+        std::any_of(m_pendingRelaunch.cbegin(), m_pendingRelaunch.cend(),
+                    [&key](const PendingRelaunch& pending) { return pending.key == key; })) {
         setNotice("This torrent is already reconnecting…");
         emit changed();
         return false;
     }
     const QString requestToken = QUuid::createUuid().toString();
-    m_pendingRelaunch.insert(key, {qMax(-1, index), requestToken});
+    m_pendingRelaunch.insert(id, {qMax(-1, index), key, requestToken, std::move(queuedEntry)});
+    m_error.clear();
     setNotice("Reconnecting the saved stream…");
     emit changed();
     const auto original = entry.value("input").toString();
-    QMetaObject::invokeMethod(
-        m_context, [this, id, input, original] { m_engine->reopen(id, input, original); });
-    QTimer::singleShot(90000, this, [this, key, requestToken] {
-        if (m_pendingRelaunch.value(key).token != requestToken)
+    const auto reject = [this, id, requestToken](bool timeout) {
+        if (m_pendingRelaunch.value(id).token != requestToken ||
+            (!timeout && m_requested.contains(id)))
             return;
-        m_pendingRelaunch.remove(key);
-        fail("BitFly could not reconnect that torrent. Check the saved magnet and try again.");
+        m_pendingRelaunch.remove(id);
+        m_requested.remove(id);
+        m_awaitingMetadata.remove(id);
+        m_notice.clear();
+        if (timeout || m_error.isEmpty())
+            m_error =
+                "BitFly could not reconnect that torrent. Check the saved magnet and try again.";
+        emit changed();
+    };
+    QMetaObject::invokeMethod(m_context, [this, id, input, original, reject] {
+        m_engine->reopen(id, input, original);
+        // An accepted reopen emits sessionAdded before returning. Check on the UI
+        // thread after that signal, without attributing unrelated engine errors to it.
+        QMetaObject::invokeMethod(this, [reject] { reject(false); });
     });
+    QTimer::singleShot(90000, this, [reject] { reject(true); });
     return true;
+}
+
+void ApplicationController::updateRelaunch(const QString& id, const QVariantMap& row) {
+    auto pending = m_pendingRelaunch.find(id);
+    if (m_stopping || pending == m_pendingRelaunch.end() || !m_requested.contains(id))
+        return;
+    const bool failed = !row.value("error").toString().isEmpty();
+    // A slow magnet has a temporary warning while still fetching metadata.
+    if (failed && row.value("state") != "paused")
+        return;
+    if (!failed &&
+        (row.value("files").toList().isEmpty() ||
+         (pending->fileIndex >= 0 && row.value("selected", -1).toInt() != pending->fileIndex)))
+        return;
+    const auto entry = pending->queuedEntry;
+    m_pendingRelaunch.erase(pending);
+    if (!failed) {
+        // Match the original entry, since the queue can move while metadata loads.
+        auto queue = m_queue;
+        if (!entry.isValid() || !queue.removeOne(entry))
+            return;
+        if (m_store.put("queue", queue)) {
+            m_queue = std::move(queue);
+            return;
+        }
+        m_error = "Cannot save the playback queue: " + m_store.error();
+    }
+    m_requested.remove(id);
+    m_awaitingMetadata.remove(id);
+    m_notice.clear();
 }
 
 void ApplicationController::removeLibraryEntry(QString id) {

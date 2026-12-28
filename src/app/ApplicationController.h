@@ -249,7 +249,8 @@ class ApplicationController : public QObject {
     void updateSessionArtwork(QVariantMap& row, const QVariantMap& entry) const;
     void applyNetworkSettings();
     void applyDiscoverySettings();
-    bool requestSavedPlayback(QString id, int index);
+    bool requestSavedPlayback(QString id, int index, QVariant queuedEntry = {});
+    void updateRelaunch(const QString& id, const QVariantMap& row);
     bool startQueued(int index);
     QVariantMap session(QString id) const;
     QVariantMap historyEntry(QString id) const;
@@ -290,7 +291,8 @@ class ApplicationController : public QObject {
     QHash<QString, int> m_requested;
     struct PendingRelaunch {
         int fileIndex;
-        QString token;
+        QString key, token;
+        QVariant queuedEntry;
     };
     QHash<QString, PendingRelaunch> m_pendingRelaunch;
     QSet<QString> m_forgotten;

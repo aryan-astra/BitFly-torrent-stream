@@ -329,9 +329,11 @@ class ControllerTests final : public QObject {
             ApplicationController controller(nullptr, directory.path());
             QSignalSpy choose(&controller, &ApplicationController::fileSelectionRequested);
             controller.playQueued(0);
-            QVERIFY(controller.queue().isEmpty());
+            QCOMPARE(controller.queue().size(), 1);
             if (file == 99) {
                 QTRY_COMPARE_WITH_TIMEOUT(choose.size(), 1, 10000);
+                QCOMPARE(controller.queue().size(), 1);
+                QCOMPARE(controller.queue().first().toMap().value("fileIndex").toInt(), 99);
                 QCOMPARE(controller.history().first().toMap().value("fileIndex").toInt(), -1);
                 QVERIFY(controller.submitFiles(id, {3}, true));
             }
@@ -340,6 +342,7 @@ class ControllerTests final : public QObject {
                     controller.sessions().first().toMap().value("selected").toInt() == 3,
                 10000);
             QCOMPARE(controller.history().first().toMap().value("fileIndex").toInt(), 3);
+            QCOMPARE(controller.queue().size(), file == 99 ? 1 : 0);
             QCOMPARE(choose.size(), file == 99 ? 1 : 0);
         }
     }
@@ -378,29 +381,60 @@ class ControllerTests final : public QObject {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
         const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-        QFile player(directory.filePath("vlc.exe"));
-        QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), player.fileName()));
-        seed(directory.path(), {QVariantMap{{"id", id},
-                                            {"selected", 3},
-                                            {"savePath", directory.path()},
-                                            {"fileName", "vlc.exe"},
-                                            {"input", directory.filePath("missing.torrent")}}});
-        {
-            SessionStore store(directory.filePath("sessions.sqlite"));
-            QVERIFY(store.put("playerPath", player.fileName()));
-        }
+        const auto missing = directory.filePath("missing.torrent");
+        seedEpisodes(directory, {QVariantMap{{"id", id},
+                                             {"selected", 3},
+                                             {"savePath", directory.path()},
+                                             {"fileName", "vlc.exe"},
+                                             {"input", missing}}});
         ApplicationController controller(nullptr, directory.path());
         QSignalSpy ready(&controller, &ApplicationController::workerReady);
         QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 10000);
         QCOMPARE(controller.history().first().toMap().value("fileIndex", -1).toInt(), 3);
         QVERIFY(controller.savedStreams().first().toMap().value("available").toBool());
         controller.enqueue(id, 3);
-        controller.enqueue(id, 4);
+        controller.enqueue(id, 2);
+        const auto original = controller.queue();
         controller.playQueued(0);
-        QCOMPARE(controller.queue().size(), 1);
+        controller.playQueued(1);
+        QCOMPARE(controller.queue(), original);
+        QTRY_VERIFY_WITH_TIMEOUT(!controller.error().isEmpty() && controller.notice().isEmpty(),
+                                 10000);
+        QCOMPARE(controller.queue(), original);
+        SessionStore store(directory.filePath("sessions.sqlite"));
+        QCOMPARE(store.get("queue").toList(), original);
+
+        // Repair the input and retry immediately. A reorder during reconnect must
+        // consume only the accepted file, never its replacement at position zero.
+        QVERIFY(QFile::copy(directory.filePath("episodes.torrent"), missing));
         controller.playQueued(0);
+        controller.moveQueue(0, 1);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.queue().size(), 1, 10000);
+        QCOMPARE(controller.sessions().first().toMap().value("selected").toInt(), 3);
+        QCOMPARE(controller.queue().first(), original.last());
+        QCOMPARE(store.get("queue").toList(), controller.queue());
+        QVERIFY(controller.error().isEmpty());
+    }
+    void asynchronousReopenFailureKeepsQueuedFile() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        const auto path = directory.filePath("episodes.torrent");
+        seedEpisodes(directory, {QVariantMap{{"id", id}, {"input", path}}});
+        ApplicationController controller(nullptr, directory.path());
+        QSignalSpy choose(&controller, &ApplicationController::fileSelectionRequested);
+        // libtorrent rejects the duplicate asynchronously, after sessionAdded.
+        controller.openInput(path);
+        QTRY_COMPARE_WITH_TIMEOUT(choose.size(), 1, 10000);
+        controller.enqueue(id, 3);
+        controller.playQueued(0);
+        QTRY_VERIFY_WITH_TIMEOUT(!controller.error().isEmpty() && controller.notice().isEmpty(),
+                                 10000);
+        QCOMPARE(controller.sessions().size(), 2);
         QCOMPARE(controller.queue().size(), 1);
-        QCOMPARE(controller.queue().first().toMap().value("fileIndex").toInt(), 4);
+        QCOMPARE(controller.queue().first().toMap().value("id").toString(), id);
+        SessionStore store(directory.filePath("sessions.sqlite"));
+        QCOMPARE(store.get("queue").toList(), controller.queue());
     }
     void retainsLibraryAndOwnsArtworkPaths() {
         QTemporaryDir directory;
