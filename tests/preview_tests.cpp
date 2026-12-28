@@ -1,3 +1,4 @@
+#include "LoopbackSeeder.h"
 #include "OfflineMedia.h"
 #include "app/ApplicationController.h"
 #include "app/Platform.h"
@@ -158,7 +159,9 @@ class PreviewTests final : public QObject {
         if (tailIndex)
             settings.set_int(lt::settings_pack::upload_rate_limit, 256 * 1024);
         lt::session seeder(settings);
-        QTRY_VERIFY_WITH_TIMEOUT(seeder.listen_port() != 0, 10000);
+        QStringList bindErrors;
+        QVERIFY2(bitfly::test::awaitSeedPort(seeder, bindErrors),
+                 qPrintable(bindErrors.join('\n')));
         lt::add_torrent_params params;
         params.ti = std::make_shared<lt::torrent_info>(torrent.toStdString());
         params.save_path = source.path().toStdString();

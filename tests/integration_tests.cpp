@@ -22,6 +22,7 @@
 
 #include "../src/stream/HttpServer.h"
 #include "../src/torrent/TorrentEngine.h"
+#include "LoopbackSeeder.h"
 
 #include <libtorrent/add_torrent_params.hpp>
 #include <libtorrent/alert_types.hpp>
@@ -483,6 +484,24 @@ class IntegrationTests final : public QObject {
             QTest::newRow(name) << QString::fromLatin1(name);
     }
 
+    void retriesFailedSeederBind() {
+        QTcpServer blocker;
+        QVERIFY(blocker.listen(QHostAddress::LocalHost));
+        const auto port = blocker.serverPort();
+        auto settings = loopbackSeedSettings();
+        settings.set_str(lt::settings_pack::listen_interfaces, "127.0.0.1:" + std::to_string(port));
+        settings.set_int(lt::settings_pack::max_retry_port_bind, 0);
+        settings.set_bool(lt::settings_pack::listen_system_port_fallback, false);
+        lt::session seeder(settings);
+        // Keep the port busy until libtorrent has actually failed to bind it.
+        QVERIFY(QTest::qWaitFor([&] { return !peerDiagnostics(seeder).isEmpty(); }, 5000));
+        QCOMPARE(seeder.listen_port(), 0);
+        blocker.close();
+        QStringList errors;
+        QVERIFY2(bitfly::test::awaitSeedPort(seeder, errors), qPrintable(errors.join('\n')));
+        QCOMPARE(seeder.listen_port(), port);
+    }
+
     void metadataBeforeSelection() {
         QFETCH(QString, scenario);
         QTemporaryDir temp;
@@ -493,7 +512,9 @@ class IntegrationTests final : public QObject {
         LocalTracker tracker;
         QVERIFY(tracker.open());
         lt::session seeder(loopbackSeedSettings());
-        QTRY_VERIFY_WITH_TIMEOUT(seeder.listen_port() != 0, 10000);
+        QStringList bindErrors;
+        QVERIFY2(bitfly::test::awaitSeedPort(seeder, bindErrors),
+                 qPrintable(bindErrors.join('\n')));
         tracker.setPeerPort(seeder.listen_port());
 
         // Piece-aligned episodes make any bytes from a sibling unambiguous.
@@ -686,7 +707,9 @@ class IntegrationTests final : public QObject {
         QVERIFY(tracker.open());
         const int uploadLimit = saver ? 16 * MiB : 256 * 1024;
         lt::session seeder(loopbackSeedSettings(uploadLimit));
-        QTRY_VERIFY_WITH_TIMEOUT(seeder.listen_port() != 0, 10000);
+        QStringList bindErrors;
+        QVERIFY2(bitfly::test::awaitSeedPort(seeder, bindErrors),
+                 qPrintable(bindErrors.join('\n')));
         tracker.setPeerPort(seeder.listen_port());
 
         lt::file_storage files;
