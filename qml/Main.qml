@@ -89,6 +89,18 @@ ApplicationWindow {
     }
     onDialogBusyChanged: if (!dialogBusy) Qt.callLater(showNextChoice)
 
+    // Closed pickers retain their delegates and the previous file list. Release
+    // them while the window's input delivery agent is still alive. Waiting for
+    // the closed handler to return also lets a queued picker reuse the loader.
+    function releasePickers() {
+        if (!choosingFiles) filePicker.active = false
+        if (!subtitles?.visible) subtitleLoader.active = false
+    }
+    onClosing: {
+        filePicker.active = false
+        subtitleLoader.active = false
+    }
+
     function displayName(item) {
         return item.name || item.title || item.fileName || item.id || "Torrent"
     }
@@ -728,13 +740,19 @@ ApplicationWindow {
                 window.page = playNow ? "Library" : "Queue"
                 if (playNow) libraryScroll.positionViewAtBeginning()
             }
-            onClosed: Qt.callLater(window.showNextChoice)
+            onClosed: {
+                Qt.callLater(window.releasePickers)
+                Qt.callLater(window.showNextChoice)
+            }
         }
     }
     Loader {
         id: subtitleLoader
         active: false
-        sourceComponent: SubtitlePicker { controller: app }
+        sourceComponent: SubtitlePicker {
+            controller: app
+            onClosed: Qt.callLater(window.releasePickers)
+        }
     }
     FileDialog {
         id: torrentDialog
@@ -909,8 +927,9 @@ ApplicationWindow {
                 Layout.fillWidth: true
             }
             Label {
-                text: "Keep it available in the library, delete its data, or seed for "
-                      + (app.seedMinutes === 0 ? "the configured duration (currently off)" : app.seedMinutes + " minutes") + "."
+                text: app.seedMinutes > 0
+                    ? "Keep the files, delete them, or share with peers for " + app.seedMinutes + (app.seedMinutes === 1 ? " minute." : " minutes.")
+                    : "Keep the files in your library or delete them from this device."
                 color: Theme.secondary
                 font.pixelSize: 12
                 wrapMode: Text.Wrap
@@ -927,7 +946,12 @@ ApplicationWindow {
                     destructive: true
                     onClicked: endedDialog.finish("delete")
                 }
-                QuietButton { text: "Seed"; enabled: app.seedMinutes > 0; onClicked: endedDialog.finish("seed") }
+                QuietButton {
+                    objectName: "seedFinished"
+                    text: "Seed"
+                    visible: app.seedMinutes > 0
+                    onClicked: if (app.seedMinutes > 0) endedDialog.finish("seed")
+                }
             }
         }
         function finish(action: string) {

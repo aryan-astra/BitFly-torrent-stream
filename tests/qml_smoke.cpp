@@ -6,6 +6,7 @@
 #include <QFontInfo>
 #include <QGuiApplication>
 #include <QImage>
+#include <QPointer>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQmlContext>
@@ -454,6 +455,12 @@ int main(int argc, char** argv) {
     qputenv("QT_QUICK_BACKEND", "software");
     if (QFileInfo::exists("C:/Windows/Fonts/segoeui.ttf"))
         qputenv("QT_QPA_FONTDIR", "C:/Windows/Fonts");
+    const auto phase = [](const char* step) {
+        // Preserve the last completed step in CTest even on a native crash.
+        std::fprintf(stderr, "qml_smoke: %s\n", step);
+        std::fflush(stderr);
+    };
+    phase("initialize");
     QGuiApplication app(argc, argv);
     app.setApplicationVersion(QStringLiteral(BITFLY_VERSION));
     qInfo() << "Segoe UI available:" << QFontDatabase::families().contains("Segoe UI")
@@ -612,6 +619,7 @@ int main(int argc, char** argv) {
         }
     }
     if (scenario == "dense") {
+        phase("library and subtitles");
         window->setProperty("page", "Library");
         QTest::qWait(75);
         QObject* repeater = window->findChild<QObject*>("sessionRepeater");
@@ -622,7 +630,7 @@ int main(int argc, char** argv) {
                                           Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, 0));
             return item;
         };
-        QObject* card = firstCard();
+        QPointer<QQuickItem> card = firstCard();
         QObject* choose = card ? card->findChild<QObject*>("changeFiles_session-1") : nullptr;
         if (!card || !choose) {
             QObject* model = window->findChild<QObject*>("activeSessions");
@@ -633,8 +641,8 @@ int main(int argc, char** argv) {
                          controller.property("sessions").toList().size(),
                          model ? model->property("count").toInt() : -1,
                          repeater ? repeater->property("count").toInt() : -1,
-                         shelf ? shelf->property("count").toInt() : -1, static_cast<void*>(card),
-                         static_cast<void*>(choose));
+                         shelf ? shelf->property("count").toInt() : -1,
+                         static_cast<void*>(card.data()), static_cast<void*>(choose));
             for (const auto& warning : qmlWarnings)
                 std::fprintf(stderr, "QML warning: %s\n", qPrintable(warning));
             return 9;
@@ -643,18 +651,18 @@ int main(int argc, char** argv) {
         if (!viewport ||
             firstCard()->mapToScene(QPointF()).y() < viewport->mapToScene(QPointF()).y())
             return 26;
-        auto* selected = card->findChild<QObject*>("selectedFile_session-1");
+        QPointer<QObject> selected = card->findChild<QObject*>("selectedFile_session-1");
         if (!selected || !selected->property("text").toString().startsWith("Episode 04"))
             return 11;
         controller.refreshSessions();
         QCoreApplication::processEvents();
-        if (firstCard() != card)
+        if (!card || !selected || firstCard() != card.data())
             return 12;
         if (!selected->property("text").toString().startsWith("Episode 04"))
             return 13;
         if (!click(card->findChild<QObject*>("subtitles_session-1")))
             return 122;
-        auto* subtitles = window->findChild<QObject*>("subtitlePicker");
+        QPointer<QObject> subtitles = window->findChild<QObject*>("subtitlePicker");
         if (!subtitles ||
             !QTest::qWaitFor([&] { return subtitles->property("opened").toBool(); }, 1500) ||
             subtitles->property("fileIndex").toInt() != 0)
@@ -670,19 +678,24 @@ int main(int argc, char** argv) {
         row["selected"] = 2;
         switched.first() = row;
         controller.setProperty("sessions", switched);
-        if (!QTest::qWaitFor([&] { return !subtitles->property("visible").toBool(); }, 1500))
+        if (!QTest::qWaitFor([&] { return subtitles.isNull(); }, 1500))
             return 125;
         controller.setProperty("sessions", saved);
         QCoreApplication::processEvents();
-        QObject* cover = card->findChild<QObject*>("cover_session-1");
+        phase("cover changes");
+        if (!card)
+            return 12;
+        QPointer<QObject> cover = card->findChild<QObject*>("cover_session-1");
         if (!cover || cover->property("ready").toBool() ||
             cover->property("currentCoverWidth").toDouble() > 73)
             return 15;
         controller.loadFirstThumbnail();
-        if (!QTest::qWaitFor([cover] { return cover->property("ready").toBool(); }, 3000))
+        if (!QTest::qWaitFor([cover] { return cover && cover->property("ready").toBool(); }, 3000))
             return 16;
         if (!QTest::qWaitFor(
                 [cover] {
+                    if (!cover)
+                        return false;
                     const auto width = cover->property("currentCoverWidth").toDouble();
                     return width > 73 && width < cover->property("width").toDouble() - 1;
                 },
@@ -690,8 +703,8 @@ int main(int argc, char** argv) {
             return 30;
         if (!QTest::qWaitFor(
                 [&] {
-                    return qAbs(cover->property("currentCoverWidth").toDouble() -
-                                cover->property("width").toDouble()) <= 1;
+                    return cover && qAbs(cover->property("currentCoverWidth").toDouble() -
+                                         cover->property("width").toDouble()) <= 1;
                 },
                 1500))
             return 27;
@@ -700,11 +713,12 @@ int main(int argc, char** argv) {
             return 17;
         controller.setProperty("reducedMotion", true);
         controller.loadFirstThumbnail(true);
-        if (!QTest::qWaitFor([cover] { return cover->property("imageRatio").toDouble() > 1.7; },
-                             3000))
+        if (!QTest::qWaitFor(
+                [cover] { return cover && cover->property("imageRatio").toDouble() > 1.7; }, 3000))
             return 28;
         QTest::qWait(30);
-        if (qAbs(cover->property("currentCoverWidth").toDouble() -
+        if (!cover || !card ||
+            qAbs(cover->property("currentCoverWidth").toDouble() -
                  cover->property("width").toDouble()) > 1 ||
             qAbs(cover->property("height").toDouble() -
                  cover->property("width").toDouble() / (384.0 / 216)) > 1)
@@ -720,28 +734,36 @@ int main(int argc, char** argv) {
         if (!chooseCover || !QMetaObject::invokeMethod(chooseCover, "trigger") ||
             controller.artworkId != "session-1" || controller.artworkMode != "cover")
             return 31;
-        auto* stop = card->findChild<QObject*>("removeSession_session-1");
+        phase("removal prompts");
+        auto* removal = window->findChild<QObject*>("removalDialog");
+        const auto closed = [removal] { return removal && !removal->property("visible").toBool(); };
+        const auto clickOnCard = [&](const QString& name) {
+            auto* current = firstCard();
+            return current && click(current->findChild<QObject*>(name));
+        };
         auto* cancel = window->findChild<QObject*>("cancelRemoval");
         auto* confirm = window->findChild<QObject*>("confirmRemoval");
         auto* erase = window->findChild<QObject*>("deleteData");
-        if (!click(stop) || !click(erase) || !erase->property("checked").toBool() ||
-            controller.lastCue != "select" || !click(cancel) ||
-            !controller.removedSession.isEmpty())
+        if (!clickOnCard("removeSession_session-1") || !click(erase) ||
+            !erase->property("checked").toBool() || controller.lastCue != "select" ||
+            !click(cancel) || !controller.removedSession.isEmpty() ||
+            !QTest::qWaitFor(closed, 1500))
             return 32;
-        QCoreApplication::processEvents();
-        if (!click(stop) || erase->property("checked").toBool() || !click(confirm) ||
-            controller.removedSession != "session-1" || controller.deletedData)
+        if (!clickOnCard("removeSession_session-1") || erase->property("checked").toBool() ||
+            !click(confirm) || controller.removedSession != "session-1" || controller.deletedData ||
+            !QTest::qWaitFor(closed, 1500))
             return 33;
 
         // A player exit waits behind file selection. The next exit must not
         // retarget the first prompt's destructive action.
+        phase("playback prompts");
         auto* ended = window->findChild<QObject*>("playbackEndedDialog");
         auto* title = window->findChild<QQuickItem*>("finishedTorrent");
-        if (!ended || !title || !click(choose) ||
+        if (!ended || !title || saved.size() < 2 || !clickOnCard("changeFiles_session-1") ||
             !QTest::qWaitFor([&] { return window->property("choosingFiles").toBool(); }, 1500))
             return 128;
-        auto* picker = window->findChild<QObject*>("filePicker");
-        if (!picker || !QTest::qWaitFor([&] { return picker->property("opened").toBool(); }, 1500))
+        QPointer<QObject> picker = window->findChild<QObject*>("filePicker");
+        if (!QTest::qWaitFor([&] { return picker && picker->property("opened").toBool(); }, 1500))
             return 128;
         emit controller.playbackEnded("session-1");
         if (ended->property("visible").toBool())
@@ -750,9 +772,18 @@ int main(int argc, char** argv) {
             return ended->property("opened").toBool() && title->isVisible() &&
                    title->property("text") == saved.at(index).toMap().value("name");
         };
-        if (!QMetaObject::invokeMethod(picker, "close") ||
-            !QTest::qWaitFor([&] { return showing(0); }, 1500))
+        if (!QMetaObject::invokeMethod(picker.data(), "close") ||
+            !QTest::qWaitFor([&] { return picker.isNull() && showing(0); }, 1500))
             return 130;
+        auto* seed = window->findChild<QQuickItem*>("seedFinished");
+        if (!seed || seed->isVisible())
+            return 140;
+        controller.setSeedMinutes(15);
+        if (!seed->isVisible() || !seed->isEnabled())
+            return 141;
+        controller.setSeedMinutes(0);
+        if (seed->isVisible())
+            return 140;
         emit controller.playbackEnded("removed-session");
         emit controller.playbackEnded("session-2");
         controller.refreshSessions();
@@ -765,6 +796,7 @@ int main(int argc, char** argv) {
             !QTest::qWaitFor([&] { return !ended->property("visible").toBool(); }, 1500))
             return 132;
     }
+    phase("navigation and preferences");
     for (const auto& [name, target] :
          {qMakePair("navHome", "Home"), qMakePair("navLibrary", "Library"),
           qMakePair("navQueue", "Queue"), qMakePair("navSearch", "Search"),
@@ -1012,6 +1044,7 @@ int main(int argc, char** argv) {
             return 62;
     }
     if (scenario == "dense") {
+        phase("search and queue");
         window->setProperty("page", "Search");
         auto* query = window->findChild<QQuickItem*>("torrentSearchInput");
         auto* results = window->findChild<QQuickItem*>("torrentSearchResults");
@@ -1052,8 +1085,10 @@ int main(int argc, char** argv) {
         for (bool useMouse : {false, true}) {
             if (!QTest::qWaitFor(actionReady, 1200))
                 return 92;
-            auto* action = firstAction();
+            QPointer<QQuickItem> action = firstAction();
             auto queue = controller.property("queue").toList();
+            if (!action || queue.size() < 2)
+                return 92;
             const auto point = action->mapToScene(action->boundingRect().center()).toPoint();
             if (useMouse) {
                 QTest::mouseMove(window, point);
@@ -1062,6 +1097,9 @@ int main(int argc, char** argv) {
                 action->forceActiveFocus(Qt::TabFocusReason);
                 QTest::keyPress(window, Qt::Key_Space);
             }
+            // Input simulation can dispatch events that replace the list delegate.
+            if (!action || action.data() != firstAction())
+                return 93;
             if (!action->property("pressed").toBool()) {
                 qWarning() << "Search button missed" << point << action->boundingRect() << useMouse;
                 return 93;
@@ -1169,9 +1207,12 @@ int main(int argc, char** argv) {
                         {"needsSelection", true}};
         controller.setProperty("sessions", QVariantList{row});
         emit controller.fileSelectionRequested("orbit");
-        auto* picker = window->findChild<QObject*>("filePicker");
-        const auto opened = [&] { return picker && picker->property("opened").toBool(); };
-        const auto closed = [&] { return picker && !picker->property("visible").toBool(); };
+        QPointer<QObject> picker;
+        const auto opened = [&] {
+            picker = window->findChild<QObject*>("filePicker");
+            return picker && picker->property("opened").toBool();
+        };
+        const auto closed = [&] { return picker.isNull(); };
         if (!QTest::qWaitFor(opened, 1800))
             return 97;
         auto* list = picker->findChild<QQuickItem*>("fileList");
@@ -1223,6 +1264,10 @@ int main(int argc, char** argv) {
             !card || !click(card->findChild<QObject*>("chooseFiles_orbit")) ||
             !QTest::qWaitFor(opened, 1400))
             return 105;
+        list = picker->findChild<QQuickItem*>("fileList");
+        search = picker->findChild<QQuickItem*>("fileSearch");
+        if (!list || !search)
+            return 105;
         search->setProperty("text", "meridian");
         list->setProperty("currentIndex", 0);
         if (!QTest::qWaitFor(
@@ -1237,11 +1282,12 @@ int main(int argc, char** argv) {
             controller.chosenFiles != QVariantList{8} || !QTest::qWaitFor(closed, 1300))
             return 107;
         emit controller.fileSelectionRequested("orbit");
-        if (!QTest::qWaitFor(opened, 1400) || !click(add))
+        if (!QTest::qWaitFor(opened, 1400) || !click(picker->findChild<QObject*>("fileSelectAll")))
             return 108;
         if (page != "Files") {
-            if (!click(submit) || controller.chosenFiles != QVariantList{3, 8, 4} ||
-                !controller.playSelection || !QTest::qWaitFor(closed, 1300))
+            if (!click(picker->findChild<QObject*>("filePlayNow")) ||
+                controller.chosenFiles != QVariantList{3, 8, 4} || !controller.playSelection ||
+                !QTest::qWaitFor(closed, 1300))
                 return 109;
             emit controller.changed();
             if (!closed())
@@ -1249,6 +1295,7 @@ int main(int argc, char** argv) {
         }
         page = "Library";
     }
+    phase("render and grab");
     window->setProperty("page", page);
     QTest::qWait(500);
     if (!qmlWarnings.isEmpty()) {
@@ -1265,6 +1312,7 @@ int main(int argc, char** argv) {
         if (!image.save(output))
             return 5;
     }
+    phase("teardown");
     return 0;
 }
 
