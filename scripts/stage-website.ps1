@@ -17,7 +17,6 @@ if ((Test-Path -LiteralPath $dest) -and (Get-ChildItem -LiteralPath $dest -Force
 }
 $inputs = [ordered]@{
     'assets/bitfly-mark.png' = Join-Path $repo 'qml/assets/bitfly-mark.png'
-    'assets/bitfly-social.jpg' = Join-Path $repo 'docs/branding/bitfly-social.jpg'
 }
 foreach ($file in @('index.html','404.html','privacy.html','es/index.html','pt-br/index.html',
                     'fonts/dm-sans.woff2','fonts/OFL.txt','player.js','releases.js',
@@ -25,7 +24,7 @@ foreach ($file in @('index.html','404.html','privacy.html','es/index.html','pt-b
                     'style.css','_headers','_worker.js','_routes.json')) {
     $inputs[$file] = Join-Path $repo "website/$file"
 }
-$launch = @('first-frame.mp4','hero.webp','library.webp')
+$launch = @('first-frame.mp4','hero.webp','library.webp','press-play.jpg')
 $launch += @(1..8 | ForEach-Object { "frame-$_.webp" })
 $launch += @(1..10 | ForEach-Object { "cut-$_.webp"; "skim-$_.webp" })
 foreach ($file in $launch) {

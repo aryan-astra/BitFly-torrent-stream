@@ -127,17 +127,26 @@ local bookkeeping files stay out of the release.
 ## Website deployment
 
 The public site is [bitfly.pages.dev](https://bitfly.pages.dev/).
-Use Cloudflare Pages direct upload. The launch film, poster and nine chapter
-frames stay outside this repository. The application release workflow never
-uploads them. Keep the fallback installers, ZIPs, checksums and release
-notes on one published version. The site advances them together only after
-GitHub returns a complete new stable release.
+Use Cloudflare Pages direct upload. Keep all launch media outside the
+repository and GitHub releases. The private media directory contains the
+99-second `first-frame.mp4`, its matching `hero.webp`, eight `frame-N.webp`
+side images, `library.webp`, `press-play.jpg`, ten `cut-N.webp` thumbnails
+and ten `skim-N.webp` contact sheets. Number the files from 1. Each preview
+uses a four-by-four grid of 16 frames, read left to right. Check usage rights
+before publishing any replacement media.
+
+Keep the fallback installers, ZIPs, checksums and release notes on one
+published version. The site advances them together only after GitHub returns
+a complete new stable release. For a new film, change the MP4 path in the
+HTML, staging script, worker and route file together. Match its first frame,
+chapter times, duration, stills and direct play links to the new cut.
 
 Run `node --test tests/website.test.mjs` with Node 22 or later. Pass the
 private launch asset directory and a new output directory to
 `scripts/stage-website.ps1 -MediaDirectory $media -Destination $out`. Check
 the result with a static server that supports HTTP byte ranges. Test a
-chapter jump and a direct download, then deploy the staged directory with
+chapter jump, keyboard controls, muted scrolling, reduced motion and both
+Windows installers. Deploy the staged directory with
 `wrangler pages deploy $out --project-name bitfly --branch main`.
 Verify the live video server returns HTTP 206 for a partial GET.
 Only the film URL passes through the Pages function. The function streams
