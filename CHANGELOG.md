@@ -7,13 +7,18 @@ All notable user-visible changes are recorded here. The format follows
 <!-- Settings shows the quoted bullets below each "## version — title"
      heading. Keep each bullet on one line and use plain text. -->
 
-## 1.0.5 — Smoother library browsing
+## 1.0.5 — Streaming, subtitles and Storage Saver
 
 > - Scroll feedback starts as you move. Softer taps and theme sounds keep rapid browsing comfortable.
 > - Browse your library by poster, title or video frame. Missing posters are found automatically using FreeAPI.pro.
 > - Search your library, active videos and queue together as you type.
 > - Play one file or arrange several episodes before downloading. Search by filename, filter seasons and skip extras.
 > - Seeking prioritizes the new position over older requests and video previews.
+> - Turn on Storage Saver before starting a stream to keep the video in a rolling memory buffer. Older pieces are released as you watch.
+> - Attach a subtitle file, search by language or let BitFly look for missing subtitles.
+> - Failed searches and reconnects keep your place. Playback prompts stay with the correct video even if two players close together.
+> - BitFly checks free space on the drive you chose. An unrelated full drive no longer pauses other downloads.
+> - The new Windows installer uses Velopack. Install it once to receive future updates in the app. Portable copies still update manually.
 > - Choose an installed media player. Switch themes with a glow from the beam or a reveal from the logo.
 
 ## 1.0.4 — Pick up where you left off
