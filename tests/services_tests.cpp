@@ -161,11 +161,17 @@ class ServicesTests final : public QObject {
             {"SHA1", QString(40, 'a')},
             {"SHA256", QString::fromLatin1(
                            QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex())}};
-        QVERIFY(write(name, bytes));
-        QVERIFY(write("releases." + channel + ".json",
-                      QJsonDocument(QJsonObject{{"Assets", QJsonArray{asset}}}).toJson()));
+        const auto releases = "releases." + channel + ".json";
+        QVERIFY(write(releases, R"({"Assets":[]})"));
         VelopackUpdate updates(root.path(), "1.0.4");
         QVERIFY(updates.open(vpkc_new_source_file(path.constData()), &layout));
+        updates.check();
+        QVERIFY(updates.version.isEmpty());
+        QVERIFY(!updates.ready);
+        QVERIFY(updates.message.contains("No compatible stable release was found"));
+        QVERIFY(write(name, bytes));
+        QVERIFY(
+            write(releases, QJsonDocument(QJsonObject{{"Assets", QJsonArray{asset}}}).toJson()));
         updates.check();
         QCOMPARE(updates.version, "1.0.5");
         QVERIFY(!updates.ready);
@@ -174,6 +180,22 @@ class ServicesTests final : public QObject {
         QVERIFY2(updates.ready, qPrintable(updates.message));
         updates.check();
         QVERIFY(updates.ready);
+        // The inert Update.exe cannot launch. Retrying must work with the feed offline.
+        QVERIFY(QFile::remove(root.filePath(name)));
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            QVERIFY(!updates.applyAndRestart());
+            QVERIFY(updates.message.contains("Could not start the updater"));
+            QVERIFY(updates.ready);
+            QCOMPARE(updates.version, "1.0.5");
+        }
+        // A retry still verifies the cached package and allows recovery if it disappeared.
+        QVERIFY(QFile::remove(root.filePath("packages/" + name)));
+        QVERIFY(!updates.applyAndRestart());
+        QVERIFY(!updates.ready);
+        QVERIFY(updates.message.contains("Download it again"));
+        QVERIFY(write(name, bytes));
+        updates.download();
+        QVERIFY2(updates.ready, qPrintable(updates.message));
         QVERIFY(write("packages/" + name, "broken bytes!"));
         QVERIFY(!updates.applyAndRestart());
         QVERIFY(!updates.ready);

@@ -118,7 +118,7 @@ void VelopackUpdate::check() {
     if (result == NO_UPDATE_AVAILABLE) {
         message = "You’re using the latest stable version.";
     } else if (result == REMOTE_IS_EMPTY) {
-        message = "No compatible stable release has been published yet.";
+        message = "No compatible stable release was found. Try checking again later.";
     } else if (result != UPDATE_AVAILABLE || !m_update) {
         message = "Could not check GitHub for updates. Try again later.";
     } else {
@@ -192,16 +192,25 @@ void VelopackUpdate::download() {
 bool VelopackUpdate::applyAndRestart() {
     if (!ready || !m_update)
         return false;
-    ready = false;
-    if (!m_package.verified(packagePath()) || m_updaterDigest != updaterDigest(m_root)) {
-        message = "The saved update changed. Installation was blocked.";
+    if (!m_package.verified(packagePath())) {
+        ready = false;
+        message =
+            "The saved update is missing or changed. Installation was blocked. Download it again.";
+        return false;
+    }
+    if (m_updaterDigest != updaterDigest(m_root)) {
+        ready = false;
+        message = "Update.exe changed or is missing. Installation was blocked. Repair BitFly with "
+                  "the installer.";
         return false;
     }
     if (!vpkc_wait_exit_then_apply_updates(m_manager.get(), m_update->TargetFullRelease, false,
                                            true, nullptr, 0)) {
+        // Keep the verified download available. A retry repeats both checks above.
         message = "Could not start the updater. Close other BitFly copies and try again.";
         return false;
     }
+    ready = false;
     return true;
 }
 } // namespace bitfly

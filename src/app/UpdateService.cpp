@@ -144,11 +144,10 @@ bool UpdateService::applyAndRestart() {
 #ifdef BITFLY_VELOPACK
     if (!m_updates || m_busy || !m_ready)
         return false;
-    m_ready = false;
-    if (m_updates->applyAndRestart()) {
-        m_busy = true;
+    m_busy = m_updates->applyAndRestart();
+    m_ready = m_updates->ready;
+    if (m_busy)
         return true;
-    }
     m_message = m_updates->message;
     emit changed();
 #endif
