@@ -124,7 +124,7 @@
       return;
     }
     const start = performance.now();
-    const duration = to > from ? 940 : 660;
+    const duration = to > from ? 940 : manual ? 460 : 660;
     const step = now => {
       const p = clamp((now - start) / duration);
       scrollTo(0, from + (to - from) * smooth(p));
@@ -149,7 +149,7 @@
       if (!film.muted && !film.volume) film.volume = 1;
       // A short handle on chapter jumps keeps the first words in view as
       // the viewport travels back to the player.
-      film.currentTime = watching ? t : Math.max(0, t - .48);
+      film.currentTime = watching || reduced.matches ? t : Math.max(0, t - .15);
       listen();
       if (watching) controls.focus({preventScroll: true});
       repaint();
