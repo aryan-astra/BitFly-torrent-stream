@@ -4,24 +4,28 @@
 
 BitFly is an open-source torrent streaming app for Windows. Paste a magnet link or open a `.torrent` file, choose a video, and watch in VLC, mpv, MPC-HC or MPC-BE while BitFly downloads the rest.
 
-**[Download stable v1.0.4](#get-bitfly)** · [Screenshots](#screenshots)
+**[Download for Windows x64](https://github.com/aryan-astra/BitFly-torrent-stream/releases/latest/download/BitFly.Desktop-win-x64-Setup.exe)** · [ARM64 and portable](#get-bitfly) · [Screenshots](#screenshots) · [Watch the film](https://bitfly.pages.dev/#cinema)
 
-The screenshots show the **development build**. The stable v1.0.4 release predates the redesigned interface, subtitle tools and Storage Saver.
+**New in [1.0.5](CHANGELOG.md)** · Pick just the episodes you want, reorder playback and jump ahead without waiting for the intervening pieces. Storage Saver keeps video in a rolling memory buffer. Attach a subtitle file or look for missing subtitles by language.
 
-[Project website](https://aryan-astra.github.io/BitFly-torrent-stream/) · [Guía en español](https://aryan-astra.github.io/BitFly-torrent-stream/es/) · [Guia em português](https://aryan-astra.github.io/BitFly-torrent-stream/pt-br/)
+[Project website](https://bitfly.pages.dev/) · [Guía en español](https://bitfly.pages.dev/es/) · [Guia em português](https://bitfly.pages.dev/pt-br/)
 
-[![Stable release](https://img.shields.io/github/v/release/aryan-astra/BitFly-torrent-stream?label=stable&style=flat-square&color=ad4739)](https://github.com/aryan-astra/BitFly-torrent-stream/releases/latest) [![Windows builds](https://github.com/aryan-astra/BitFly-torrent-stream/actions/workflows/windows.yml/badge.svg)](https://github.com/aryan-astra/BitFly-torrent-stream/actions/workflows/windows.yml) [![Windows x64 and ARM64](https://img.shields.io/badge/Windows-x64%20%7C%20ARM64-779bb1?style=flat-square)](https://github.com/aryan-astra/BitFly-torrent-stream/releases/latest) [![MIT license](https://img.shields.io/badge/license-MIT-303744?style=flat-square)](LICENSE)
+[![Stable release](https://img.shields.io/github/v/release/aryan-astra/BitFly-torrent-stream?label=stable&style=flat-square&color=303033)](https://github.com/aryan-astra/BitFly-torrent-stream/releases/latest) [![Windows builds](https://github.com/aryan-astra/BitFly-torrent-stream/actions/workflows/windows.yml/badge.svg)](https://github.com/aryan-astra/BitFly-torrent-stream/actions/workflows/windows.yml) [![Windows x64 and ARM64](https://img.shields.io/badge/Windows-x64%20%7C%20ARM64-38383b?style=flat-square)](https://github.com/aryan-astra/BitFly-torrent-stream/releases/latest) [![MIT license](https://img.shields.io/badge/license-MIT-303033?style=flat-square)](LICENSE)
 
 ## Get BitFly
 
-**[Download the latest stable release →](https://github.com/aryan-astra/BitFly-torrent-stream/releases/latest)**
+**[BitFly 1.0.5 release notes](https://github.com/aryan-astra/BitFly-torrent-stream/releases/tag/v1.0.5)**
 
 | Windows PC | Installer | Portable ZIP | SHA-256 |
 | --- | --- | --- | --- |
-| **x64** · Intel / AMD | [Download](https://github.com/aryan-astra/BitFly-torrent-stream/releases/download/v1.0.4/BitFly-1.0.4-windows-x64-setup.exe) | [Download](https://github.com/aryan-astra/BitFly-torrent-stream/releases/download/v1.0.4/BitFly-1.0.4-windows-x64.zip) | [Checksum](https://github.com/aryan-astra/BitFly-torrent-stream/releases/download/v1.0.4/BitFly-1.0.4-windows-x64-SHA256SUMS.txt) |
-| **ARM64** · Windows on Arm | [Download](https://github.com/aryan-astra/BitFly-torrent-stream/releases/download/v1.0.4/BitFly-1.0.4-windows-arm64-setup.exe) | [Download](https://github.com/aryan-astra/BitFly-torrent-stream/releases/download/v1.0.4/BitFly-1.0.4-windows-arm64.zip) | [Checksum](https://github.com/aryan-astra/BitFly-torrent-stream/releases/download/v1.0.4/BitFly-1.0.4-windows-arm64-SHA256SUMS.txt) |
+| **x64** · Intel / AMD | [Download](https://github.com/aryan-astra/BitFly-torrent-stream/releases/download/v1.0.5/BitFly.Desktop-win-x64-Setup.exe) | [Download](https://github.com/aryan-astra/BitFly-torrent-stream/releases/download/v1.0.5/BitFly-1.0.5-windows-x64.zip) | [Checksum](https://github.com/aryan-astra/BitFly-torrent-stream/releases/download/v1.0.5/BitFly-1.0.5-windows-x64-SHA256SUMS.txt) |
+| **ARM64** · Windows on Arm | [Download](https://github.com/aryan-astra/BitFly-torrent-stream/releases/download/v1.0.5/BitFly.Desktop-win-arm64-Setup.exe) | [Download](https://github.com/aryan-astra/BitFly-torrent-stream/releases/download/v1.0.5/BitFly-1.0.5-windows-arm64.zip) | [Checksum](https://github.com/aryan-astra/BitFly-torrent-stream/releases/download/v1.0.5/BitFly-1.0.5-windows-arm64-SHA256SUMS.txt) |
 
-The installer works per user. The portable ZIP runs without installation. Both keep settings and library data in your Windows user profile. For portable updates, extract each new ZIP into a fresh folder.
+Choose the **installer** for per-user installation and future Velopack updates. BitFly checks at startup and waits for you to approve installation. For a **portable** copy, extract the matching ZIP into a fresh folder and run `BitFly.exe`. Both editions keep settings and library data in your Windows profile.
+
+**Upgrading from 1.0.4 or earlier?** Close BitFly and uninstall the old application once. Keep your data and downloads. Run the new installer. Portable users can use a new ZIP without installing anything.
+
+Windows may warn about an unknown publisher. The installers do not have an Authenticode signature. Check your download against the SHA-256 manifest below.
 
 Requires **Windows 10 1809+ on x64, or Windows 11 on x64 / ARM64**, and an installed media player. VLC 3.x is recommended and is required for video-frame previews. Players are installed separately.
 
@@ -31,15 +35,15 @@ Requires **Windows 10 1809+ on x64, or Windows 11 on x64 / ARM64**, and an insta
 Download the matching checksum file and compare its value with the hash PowerShell reports.
 
 ```powershell
-Get-FileHash .\BitFly-1.0.4-windows-x64.zip -Algorithm SHA256
-Get-Content .\BitFly-1.0.4-windows-x64-SHA256SUMS.txt
+Get-FileHash .\BitFly-1.0.5-windows-x64.zip -Algorithm SHA256
+Get-Content .\BitFly-1.0.5-windows-x64-SHA256SUMS.txt
 ```
 
 </details>
 
 ## Screenshots
 
-These development screenshots use demo data and original cover illustrations. Select any image to enlarge it.
+These BitFly 1.0.5 screenshots use demo data and original cover illustrations. Select any image to enlarge it.
 
 | Home | Choose files |
 | --- | --- |
@@ -48,10 +52,12 @@ These development screenshots use demo data and original cover illustrations. Se
 | [![Browse saved streams by poster](docs/screenshots/preview/library.png)](docs/screenshots/preview/library.png) | [![Check download progress and playback buffers](docs/screenshots/preview/sessions.png)](docs/screenshots/preview/sessions.png) |
 | **Subtitles** | **Settings** |
 | [![Attach a subtitle file or search by language](docs/screenshots/preview/subtitles.png)](docs/screenshots/preview/subtitles.png) | [![Choose a player, download folder and storage mode](docs/screenshots/preview/general.png)](docs/screenshots/preview/general.png) |
+| **Installer updates** | **Portable updates** |
+| [![Check for updates in the installed app](docs/screenshots/preview/updates.png)](docs/screenshots/preview/updates.png) | [![Download a new ZIP for a portable copy](docs/screenshots/preview/portable.png)](docs/screenshots/preview/portable.png) |
 
-## Using the development build
+## Start a stream
 
-**The development build automatically sends cleaned video titles to FreeAPI.pro** to find missing posters at startup and when you add videos. Matching images come from Amazon. This can reveal what you watch, even before playback. There is no off switch. See the [privacy notice](website/privacy.html).
+**BitFly automatically sends cleaned video titles to FreeAPI.pro** to find missing posters at startup and when you add videos. Matching images come from Amazon. This can reveal what you watch, even before playback. There is no off switch. See the [privacy notice](website/privacy.html).
 
 1. Press **Ctrl+L** to focus the input on **Home**. Paste a magnet link or use the folder button to open a `.torrent` file.
 2. For multiple videos, **Choose files** opens before media downloads start. Use **Ctrl+F** to find a file and the arrows to arrange your selections.
@@ -88,7 +94,7 @@ Use **Ctrl+1** through **Ctrl+4** for Library, Queue, Search and Settings. The s
 <details>
 <summary>Can I stream without keeping a video on disk?</summary>
 
-Yes. In the development build, enable **Storage Saver** before adding a stream. You won’t have an offline copy. BitFly still saves session details, artwork and playback progress.
+Yes. Enable **Storage Saver** before adding a stream. You won’t have an offline copy. BitFly still saves session details, artwork and playback progress.
 
 Existing downloads stay on disk. To reclaim space, stop the session and choose **Delete files only** on its saved Library entry. This keeps the link and artwork. **Delete stream and files** removes the entry too.
 
@@ -96,7 +102,7 @@ Existing downloads stay on disk. To reclaim space, stop the session and choose *
 
 ## For developers
 
-**C++20 · Qt 6.8.3 / Qt Quick · libtorrent 2.0.11 · Boost 1.86 · OpenSSL · SQLite**
+**C++20 · Qt 6.8.3 / Qt Quick · libtorrent 2.0.11 · Boost · OpenSSL · SQLite · Velopack**
 
 Local development uses MinGW 13.1. GitHub Actions builds and tests native MSVC packages for x64 and ARM64. Use a compiler that matches your Qt kit.
 
@@ -125,7 +131,7 @@ The [build guide](docs/BUILD.md) covers dependency setup and other toolchains.
 
 [Integrations](docs/INTEGRATIONS.md) · [Architecture](docs/ARCHITECTURE.md) · [Testing](docs/TESTING.md) · [Contributing](CONTRIBUTING.md) · [Release process](docs/RELEASE.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-Local streaming tests have shown intermittent range timeouts. Windows 10, ARM64 playback and a real installer upgrade still need hardware validation. See [validation notes](docs/STATUS.md).
+The local Windows 11 x64 suite covers 18 test groups, including VLC playback, seeking, storage limits and recovery. Windows 10, playback on a physical ARM64 PC and an upgrade between two public Velopack releases still need validation. See [validation notes](docs/STATUS.md).
 
 No BitFly account, ads or telemetry. See the [privacy notice](website/privacy.html) for local storage and connections to peers, trackers, search, poster and update services.
 

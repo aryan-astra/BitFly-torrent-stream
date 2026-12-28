@@ -3,7 +3,7 @@
 ## Which download to use
 
 Choose the installer for your PC from [GitHub Releases](https://github.com/aryan-astra/BitFly-torrent-stream/releases/latest).
-The first release after `v1.0.4` switches to Velopack. Once published, the
+BitFly `v1.0.5` uses Velopack. The
 installers are `BitFly.Desktop-win-x64-Setup.exe` for Intel/AMD and
 `BitFly.Desktop-win-arm64-Setup.exe` for Windows on Arm.
 

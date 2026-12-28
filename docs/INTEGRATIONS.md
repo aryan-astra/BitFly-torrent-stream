@@ -37,7 +37,7 @@ Sources: [Jackett API](https://github.com/Jackett/Jackett/wiki/Jackett-API),
 
 ## Online posters
 
-The development build automatically looks for missing posters when it loads
+BitFly 1.0.5 automatically looks for missing posters when it loads
 saved videos at startup and as new videos appear. BitFly skips entries with
 a local cover or cached poster. It can send a title before playback starts.
 There is no opt-in prompt or off switch. Switching the Library

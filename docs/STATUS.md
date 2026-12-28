@@ -1,5 +1,22 @@
 # Validation status
 
+## 1.0.5 — 2026-12-28
+
+The Windows 11 x64 Release configuration passed all 18 local CTest groups,
+including the installed VLC tests. The final run after the loopback changes
+took 420 seconds. The QML smoke test also passed 20 consecutive runs after
+the shutdown fix. The streaming tests now exercise a deliberately occupied
+loopback port before starting a local swarm.
+
+The [Windows workflow](https://github.com/aryan-astra/BitFly-torrent-stream/actions/workflows/windows.yml)
+builds x64 and ARM64 separately. Each runner tests its staged application and
+portable ZIP. The release job checks both architectures against the signed tag.
+The first Velopack release has no previous compatible delta base.
+
+Manual checks still needed include playback on physical ARM64 hardware,
+Windows 10 compatibility, and an installed update from 1.0.5 to a later
+Velopack version. Older notes below describe the builds available on their dates.
+
 ## 1.0.4 release preparation — 2026-10-29
 
 The latest main build at `2d070b0` completed the hosted Windows workflow
