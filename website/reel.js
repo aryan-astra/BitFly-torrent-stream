@@ -38,6 +38,7 @@
     const wake = () => {
       if (!frame && visible && !document.hidden) frame = requestAnimationFrame(paint);
     };
+    const curved = window.curvedStock?.(strip, cells, wake);
     const edge = (node, p, offset) => {
       node.style.opacity = 1 - p;
       node.style.transform = 'translate3d(0,' + p * offset + 'px,0)';
@@ -60,11 +61,11 @@
       const sail = (1 - ease(t, 0, .6)) * (reduced ? 0 : 1);
       const arc = Math.sin(p * Math.PI);
       const narrow = w / h < .68;
-      const centerX = w / 2 + (wind * 1.18 + x * .13 * sail - arc * .12) * unit;
+      const centerX = w / 2 + (wind * 1.18 + x * .104 * sail - arc * .12) * unit;
       const centerY = h * (.5 + (narrow ? -.015 : .034) * (1 - p)) +
-        (wind * .075 + y * .021 * sail) * unit;
-      const angle = (narrow ? -5 : -3.7) * (1 - p) +
-        1.05 * x * sail + wind * 5 + arc * 3.9;
+        (wind * .075 + y * .016 * sail) * unit;
+      const angle = (narrow ? -5 : -2.45) * (1 - p) +
+        .67 * x * sail + wind * 5 + arc * 3.9;
       const scale = mix(unit, fit, p) / 960;
       const pose = 'translate3d(' + centerX + 'px,' + centerY + 'px,0) rotate(' + angle + 'deg)';
       roll.style.transform = pose;
@@ -77,21 +78,22 @@
       edge(foot, leave, h * .14);
       edge(copy, ease(t, .025, .49), h * .26);
       const drift = ease(t, 0, .52);
-      title.style.transform = 'translate3d(' + (-x * 14 * sail) + 'px,' +
-        (-h * .23 * drift - y * 8 * sail) + 'px,0) scale(' + (1 + drift * .22) + ')';
+      title.style.transform = 'translate3d(' + (-x * 10 * sail) + 'px,' +
+        (-h * .23 * drift - y * 4 * sail) + 'px,0) scale(' + (1 + drift * .22) + ')';
       title.style.opacity = 1 - drift;
       if (t < .98) {
         const pitch = width * scale;
         const high = height * scale;
         const mid = {x: pitch / 2, h: high, y: 0};
         project(cells.get(0), {...mid, x: -mid.x}, mid);
-        for (const side of [-1, 1]) {
+        const drawn = curved?.(w, h, centerX, centerY, angle, pitch, p, arc, x * sail, y * sail);
+        if (!drawn) for (const side of [-1, 1]) {
           let prev = {...mid, x: mid.x * side};
           for (let i = 1; i <= 4; ++i) {
             const pull = (side * x * .057 + y * .022) * sail;
             const bend = (1 - p) * ([0, .18, .31, .23, .04][i] +
               (Math.sin(i * 1.7 + x * 1.6) * .046 + pull) * sail);
-            const rise = [0,.085,.17,.20,.09][i] - side * .025 +
+            const rise = [0,.084,.16,.20,.09][i] - side * .052 +
               y * sail * .027 * i + .025 * Math.sin(wind * 2 + side * x * sail + i);
             const next = {
               x: prev.x + side * pitch * mix([0,.85,.72,.69,.78][i] - pull, .99, p),

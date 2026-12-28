@@ -89,7 +89,7 @@ svg { width: 1.28em; height: 1.28em; fill: none; stroke: currentColor; stroke-wi
 .landing h1 {
   position: absolute;
   text-align: center;
-  top: 10.6%;
+  top: 10.35%;
   width: 100%;
   font-size: min(19.2vw,22.4svh);
   white-space: nowrap;
@@ -106,6 +106,8 @@ svg { width: 1.28em; height: 1.28em; fill: none; stroke: currentColor; stroke-wi
 /* The center photograph is 960 by 540, plus 12px side rails and a row
    of 24 perforations on each edge. The static fallback also plays directly. */
 .reel { z-index: 1; perspective: none; pointer-events: none; }
+.reel canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.curved .cell:not([data-cell="0"]) { display: none; }
 .negative { position: absolute; transform-origin: 0 0; }
 .cell { width: 984px; height: 632px; position: absolute; transform-origin: 0 0; }
 .cell::before, .cell::after {
@@ -136,7 +138,7 @@ svg { width: 1.28em; height: 1.28em; fill: none; stroke: currentColor; stroke-wi
 .watch svg { width: 64px; height: 64px; }
 .watch:focus-visible { outline-width: 6px; outline-color: white; }
 .watch:hover { background: var(--red); color: white; transform: scale(1.12); }
-.stage:not(.projected) .negative { top: 52%; left: 50%; width: min(81vw,56svh); transform: translate(-50%,-50%) rotate(-4deg); display: flex; justify-content: center; }
+.stage:not(.projected) .negative { top: 53%; left: 50%; width: min(81vw,50svh); transform: translate(-50%,-50%) rotate(-4deg); display: flex; justify-content: center; }
 .stage:not(.projected) .cell { position: relative; flex: 0 0 100%; height: auto; aspect-ratio: 984/632; }
 .stage:not(.projected) .cell img { height: 85.45%; top: 7.3%; border-width: 5px; }
 .stage:not(.projected) .cell::before, .stage:not(.projected) .cell::after { height: 7.4%; }
@@ -335,14 +337,14 @@ body:not(.launch) main a:not(.download) { text-decoration: underline; }
   :root { --edge: max(18px,3.15svh); --gut: 5.5vw; --pad: var(--gut); --action: clamp(46px,6.4svh,68px); }
   .landing h1 { top: 12.65%; }
   .landing .actions { font-size: clamp(.95rem,2.2vw,1.3rem); }
-  .intro-copy { top: 72%; }
+  .intro-copy { top: 75.25%; }
   .landing .actions { margin-top: 2.7svh; }
   .controls { bottom: 10svh; }
   #theater .exit-film { top: max(2%,env(safe-area-inset-top)); }
 }
 @media (max-aspect-ratio: 7/10) {
   .landing h1 { top: clamp(13%, calc(25% - 15vw), 21%); font-size: 20.7vw; }
-  .intro-copy { top: max(67.4%, 51% + 30vw); }
+  .intro-copy { top: clamp(67.4%, 51% + 30vw, 74%); }
   .intro-copy p { font-size: 5.12vw; }
   .footline { bottom: max(env(safe-area-inset-bottom),3svh); }
 }

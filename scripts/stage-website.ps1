@@ -21,7 +21,7 @@ $inputs = [ordered]@{
 }
 foreach ($file in @('index.html','404.html','privacy.html','es/index.html','pt-br/index.html',
                     'fonts/dm-sans.woff2','fonts/OFL.txt','player.js','releases.js',
-                    'fonts/anton.woff2','fonts/ANTON-OFL.txt','perf.svg','reel.js',
+                    'fonts/anton.woff2','fonts/ANTON-OFL.txt','perf.svg','stock.js','reel.js',
                     'style.css','_headers','_worker.js','_routes.json')) {
     $inputs[$file] = Join-Path $repo "website/$file"
 }
