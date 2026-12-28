@@ -815,6 +815,33 @@ class IntegrationTests final : public QObject {
             QCOMPARE(findSession(latestSessions, id).value("downloaded").toLongLong(), 0);
             QCOMPARE(ready.count(), 0);
             QVERIFY(QFileInfo::exists(QDir(cacheDir).filePath("torrents/" + id + "/.torrent")));
+
+            // The rejected 8 MiB selection must not reserve space needed by another torrent.
+            engine->setCacheLimitBytes(MiB);
+            lt::file_storage smallFiles;
+            smallFiles.add_file("small.wav", pieceSize);
+            lt::create_torrent small(smallFiles, pieceSize, lt::create_torrent::v1_only);
+            small.set_priv(true);
+            const auto hash =
+                QCryptographicHash::hash(expected.left(pieceSize), QCryptographicHash::Sha1);
+            small.set_hash(lt::piece_index_t(0), lt::sha1_hash(hash.constData()));
+            std::vector<char> bytes;
+            lt::bencode(std::back_inserter(bytes), small.generate());
+            QFile file(temp.filePath("small.torrent"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write(bytes.data(), qint64(bytes.size())), qint64(bytes.size()));
+            file.close();
+            QSignalSpy added(engine.get(), &bitfly::TorrentEngine::sessionAdded);
+            QSignalSpy removed(engine.get(), &bitfly::TorrentEngine::removalFinished);
+            engine->add(file.fileName());
+            QCOMPARE(added.count(), 1);
+            const auto smallId = added.first().at(0).toString();
+            QTRY_VERIFY_WITH_TIMEOUT(engine->describe(smallId + "/0").has_value(), 5000);
+            QVERIFY(!findSession(latestSessions, id).value("error").toString().isEmpty());
+            engine->remove(smallId, true);
+            QTRY_COMPARE_WITH_TIMEOUT(removed.count(), 1, 5000);
+            QVERIFY(removed.first().at(2).toBool());
+
             engine->setCacheLimitBytes(64 * 1024 * 1024);
         }
         // The only playable file is auto-selected. If it finished buffering

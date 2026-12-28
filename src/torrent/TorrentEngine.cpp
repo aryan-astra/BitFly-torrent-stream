@@ -794,7 +794,9 @@ bool TorrentEngine::selectedFilesFit(const Torrent& changed, int changedIndex) c
         return true;
     qint64 remaining = 0;
     for (const auto* t : m_torrents) {
-        if (t->storageSaver)
+        // A rejected selection keeps its index for retries but reserves no future bytes.
+        // Always check the candidate itself, even when retrying a previous failure.
+        if (t->storageSaver || (t != &changed && !t->error.isEmpty()))
             continue;
         const auto ti = t->handle.is_valid() ? t->handle.torrent_file() : nullptr;
         if (!ti)
