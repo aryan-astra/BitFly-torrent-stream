@@ -161,6 +161,9 @@ ApplicationController::ApplicationController(QObject* parent, QString directory,
     connect(m_search, &SearchService::changed, this, &ApplicationController::changed);
     connect(m_search, &SearchService::inputReady, this, &ApplicationController::openInput);
     connect(m_search, &SearchService::torrentReady, this, &ApplicationController::openTorrent);
+    connect(m_search, &SearchService::inputReady, this, &ApplicationController::searchResultReady);
+    connect(m_search, &SearchService::torrentReady, this,
+            &ApplicationController::searchResultReady);
     m_subtitleNetwork = subtitleNetwork ? subtitleNetwork : &m_network;
     m_subtitles = new SubtitleService(*m_subtitleNetwork, m_dataRoot + "/subtitles", this);
     connect(m_subtitles, &SubtitleService::changed, this, &ApplicationController::subtitlesChanged);

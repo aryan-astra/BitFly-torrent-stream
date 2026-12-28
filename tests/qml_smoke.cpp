@@ -299,7 +299,22 @@ class MockApp final : public QObject {
         lastSearch = query;
     }
     Q_INVOKABLE void cancelSearch() {}
-    Q_INVOKABLE void openSearchResult(int) {}
+    Q_INVOKABLE void openSearchResult(int index) {
+        if (index == 1) {
+            emit searchResultReady(); // A direct magnet resolves during the click.
+        } else if (index == 0) {
+            m_searchBusy = true;
+            m_searchMessage = "Fetching torrent metadata…";
+            emit changed();
+        }
+    }
+    void finishMetadata(const QString& error = {}) {
+        m_searchBusy = false;
+        m_searchMessage = error.isEmpty() ? QStringLiteral("Torrent ready.") : error;
+        if (error.isEmpty())
+            emit searchResultReady();
+        emit changed();
+    }
     Q_INVOKABLE void downloadUpdate() {}
     Q_INVOKABLE void installUpdate() {}
     Q_INVOKABLE void refreshCloudflare() {
@@ -380,6 +395,7 @@ class MockApp final : public QObject {
     void subtitlesChanged();
     void changed();
     void savedStreamsChanged();
+    void searchResultReady();
     void playbackEnded(const QString& id);
     void fileSelectionRequested(const QString& id);
 
@@ -1090,6 +1106,47 @@ int main(int argc, char** argv) {
         if (results->property("count").toInt() != 0 || controller.lastSearch != "Blender")
             return 91;
         query->setProperty("text", "Blender");
+        auto* status = window->findChild<QQuickItem*>("torrentSearchStatus");
+        const auto originalMessage = controller.property("searchMessage");
+        const auto addResult = [&](int index) {
+            results->setProperty("currentIndex", index);
+            const auto name = QStringLiteral("indexerAdd_%1").arg(index);
+            QQuickItem* add = nullptr;
+            const auto ready = [&] {
+                auto* item = results->property("currentItem").value<QQuickItem*>();
+                add = item ? item->findChild<QQuickItem*>(name) : nullptr;
+                return add && add->isVisible() && add->isEnabled();
+            };
+            return QTest::qWaitFor(ready, 1200) && click(add);
+        };
+        const auto fetching = [&] {
+            return addResult(0) && controller.property("searchBusy").toBool() &&
+                   window->property("page").toString() == "Search";
+        };
+        if (!status || !fetching())
+            return 133;
+        const QString failed = "The provider did not return torrent metadata.";
+        controller.finishMetadata(failed);
+        if (!status->isVisible() || !status->property("text").toString().contains(failed) ||
+            window->property("page").toString() != "Search")
+            return 134;
+        if (!fetching())
+            return 135;
+        window->setProperty("page", "Queue");
+        controller.finishMetadata();
+        if (window->property("page").toString() != "Queue")
+            return 136;
+        window->setProperty("page", "Search");
+        if (!fetching())
+            return 137;
+        controller.finishMetadata();
+        if (window->property("page").toString() != "Library")
+            return 138;
+        window->setProperty("page", "Search");
+        if (!addResult(1) || window->property("page").toString() != "Library")
+            return 139;
+        results->setProperty("currentIndex", 0);
+        controller.setProperty("searchMessage", originalMessage);
     }
     if (scenario == "files") {
         window->setProperty("page", "Library");

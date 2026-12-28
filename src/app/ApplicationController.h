@@ -218,6 +218,7 @@ class ApplicationController : public QObject {
   signals:
     void changed();
     void savedStreamsChanged();
+    void searchResultReady();
     void posterStatusChanged();
     void subtitlesChanged();
     void fileSelectionRequested(QString id);

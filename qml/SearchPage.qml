@@ -13,13 +13,14 @@ Item {
     readonly property string needle: term.length <= 300 ? term.toLowerCase() : ""
     readonly property bool canSearch: !controller.searchBusy && needle.length > 0
     property string submittedTerm: ""
+    property bool showLibraryWhenReady: false
     readonly property bool currentSearch: connected && term.length > 0 && term === submittedTerm
     readonly property string webHint: "EXT.to opens in your browser and may display your search publicly."
     readonly property string localStatus: results.localCount === 0 ? "No local matches"
         : results.localCount === 1 ? "1 local match" : results.localCount + " local matches"
     readonly property string status: term.length > 300 ? "Use 300 characters or fewer."
         : browserFailed && !store ? "Couldn’t open your browser. Check your default browser settings."
-        : configuring ? connectionError
+        : configuring && connectionError ? connectionError
         : !needle ? ""
         : localStatus + (currentSearch && controller.searchMessage ? "   ·   Indexers · " + controller.searchMessage : "")
     property string connectionError: ""
@@ -69,11 +70,20 @@ Item {
             liveMatches = rows
     }
     onNeedleChanged: refreshLiveMatches()
-    onVisibleChanged: refreshLiveMatches()
+    onVisibleChanged: {
+        if (!visible) showLibraryWhenReady = false
+        refreshLiveMatches()
+    }
     Connections {
         target: root.controller
         enabled: root.visible && root.needle.length > 0
         function onChanged() { root.refreshLiveMatches() }
+        function onSearchResultReady() {
+            if (!root.showLibraryWhenReady) return
+            root.showLibraryWhenReady = false
+            Theme.playSound("confirm")
+            root.streamChosen()
+        }
     }
 
     readonly property var localMatches: {
@@ -185,6 +195,7 @@ Item {
                     Accessible.description: root.connected ? "Press Enter to search your indexers."
                                             : root.store ? placeholderText : root.webHint
                     onTextChanged: {
+                        root.showLibraryWhenReady = false
                         root.browserFailed = false
                         results.positionViewAtBeginning()
                     }
@@ -375,6 +386,7 @@ Item {
             }
         }
         Label {
+            objectName: "torrentSearchStatus"
             Layout.fillWidth: true
             visible: text.length > 0
             textFormat: Text.PlainText
@@ -469,9 +481,10 @@ Item {
                             } else if (root.currentSearch && !row.id && row.title === result.entry.title
                                        && row.magnet === result.entry.magnet
                                        && String(row.downloadUrl) === String(result.entry.downloadUrl)) {
-                                Theme.playSound("confirm")
+                                root.browserFailed = false
+                                root.connectionError = ""
+                                root.showLibraryWhenReady = true
                                 root.controller.openSearchResult(result.index)
-                                root.streamChosen()
                             }
                         }
                     }
