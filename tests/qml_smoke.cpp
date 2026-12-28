@@ -908,6 +908,9 @@ int main(int argc, char** argv) {
             page = "Updates";
         }
     }
+    const bool installerCapture = page == "InstallerUpdates";
+    if (installerCapture)
+        page = "Updates";
     tabs->setProperty("currentIndex", page == "Updates" ? 3 : 0);
     if (page == "Updates")
         page = "Settings";
@@ -1296,6 +1299,8 @@ int main(int argc, char** argv) {
         page = "Library";
     }
     phase("render and grab");
+    if (installerCapture)
+        controller.setProperty("updateMode", "velopack");
     window->setProperty("page", page);
     QTest::qWait(500);
     if (!qmlWarnings.isEmpty()) {

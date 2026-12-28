@@ -43,6 +43,10 @@ reviewing DPI. The real application must also be rendered:
 `BitFly.exe --screenshot path.png` captures an actual implemented window and
 exits with a failure code if capture fails.
 
+Use `qml_smoke --scenario=shelf --dark --page=InstallerUpdates --width=1200 --height=750 --scale=1.6 --output=updates.png`
+to capture the installed update panel with sample data. Use `--page=Updates`
+for the portable panel. These images exercise the interface without installing an update.
+
 The integration suite generates an 8 MiB PCM WAV and v1, v2 and hybrid torrents,
 starts a separate throttled loopback libtorrent seeder, and checks verified
 beginning/middle/end HTTP ranges and restart/resume. The v1 magnet and v2 cases
