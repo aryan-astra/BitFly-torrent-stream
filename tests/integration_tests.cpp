@@ -13,6 +13,7 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <QTimer>
+#include <QUdpSocket>
 #include <QtEndian>
 #include <QtTest>
 #include <atomic>
@@ -484,22 +485,33 @@ class IntegrationTests final : public QObject {
             QTest::newRow(name) << QString::fromLatin1(name);
     }
 
+    void retriesFailedSeederBind_data() {
+        QTest::addColumn<bool>("blockUdp");
+        QTest::newRow("tcp") << false;
+        QTest::newRow("udp") << true;
+    }
+
     void retriesFailedSeederBind() {
-        QTcpServer blocker;
-        QVERIFY(blocker.listen(QHostAddress::LocalHost));
-        const auto port = blocker.serverPort();
+        QFETCH(bool, blockUdp);
+        QTcpServer tcp;
+        QUdpSocket udp;
+        if (blockUdp)
+            QVERIFY(udp.bind(QHostAddress::LocalHost, 0, QAbstractSocket::DontShareAddress));
+        else
+            QVERIFY(tcp.listen(QHostAddress::LocalHost));
+        const auto port = blockUdp ? udp.localPort() : tcp.serverPort();
         auto settings = loopbackSeedSettings();
         settings.set_str(lt::settings_pack::listen_interfaces, "127.0.0.1:" + std::to_string(port));
         settings.set_int(lt::settings_pack::max_retry_port_bind, 0);
         settings.set_bool(lt::settings_pack::listen_system_port_fallback, false);
         lt::session seeder(settings);
-        // Keep the port busy until libtorrent has actually failed to bind it.
+        // The original port remains unavailable for the entire test.
         QVERIFY(QTest::qWaitFor([&] { return !peerDiagnostics(seeder).isEmpty(); }, 5000));
         QCOMPARE(seeder.listen_port(), 0);
-        blocker.close();
         QStringList errors;
         QVERIFY2(bitfly::test::awaitSeedPort(seeder, errors), qPrintable(errors.join('\n')));
-        QCOMPARE(seeder.listen_port(), port);
+        QVERIFY(seeder.listen_port() != 0);
+        QVERIFY(seeder.listen_port() != port);
     }
 
     void metadataBeforeSelection() {
