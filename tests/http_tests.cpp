@@ -21,6 +21,7 @@ class MockByteSource final : public ByteSource {
     bool removed = false;
     bool pendingAfterFirstChunk = false;
     qint64 advertisedSize = -1;
+    qint64 blockedTail = -1;
     int maxChunk = 0;
     QHash<QString, int> reads;
 
@@ -47,6 +48,15 @@ class MockByteSource final : public ByteSource {
             return {};
         if (pendingAfterFirstChunk && reads[id] > emptyReads + 1)
             return {};
+        if (blockedTail >= 0) {
+            // Model a full Storage Saver buffer. The prefix can keep playing,
+            // but the index needs a foreground demand to make room for it.
+            if (offset < blockedTail)
+                return QByteArray(qsizetype(std::min(maxBytes, blockedTail - offset)), 'v');
+            if (!foregroundOffsets.contains(blockedTail))
+                return {};
+            offset -= blockedTail;
+        }
         const qint64 limit = maxChunk > 0 ? std::min<qint64>(maxBytes, maxChunk) : maxBytes;
         return data.mid(qsizetype(offset), qsizetype(limit));
     }
@@ -260,6 +270,25 @@ class HttpTests final : public QObject {
         QCOMPARE(body(seek.readAll()), source.data.mid(131072));
         QCOMPARE(body(probe.readAll()), source.data.right(16));
         QCOMPARE(body(preview.readAll()), source.data.mid(65536));
+    }
+
+    void servesIndexProbeWhenPlayerStopsDrainingPlayback() {
+        MockByteSource source;
+        source.advertisedSize = 1024 * 1024 * 1024;
+        source.blockedTail = source.advertisedSize - source.data.size();
+        HttpServer server(&source);
+        QVERIFY(server.start());
+        const QUrl url = server.url("session/0");
+        QTcpSocket player, probe;
+        player.setReadBufferSize(1);
+        QVERIFY(startRange(player, url, "0-"));
+        QTRY_VERIFY_WITH_TIMEOUT(source.foregroundOffsets.contains(0), 1500);
+        QVERIFY(startRange(probe, url, "-" + QByteArray::number(source.data.size())));
+        QTRY_VERIFY_WITH_TIMEOUT(source.backgroundOffsets.contains(source.blockedTail), 1500);
+        QTRY_COMPARE_WITH_TIMEOUT(probe.state(), QAbstractSocket::UnconnectedState, 5000);
+        QVERIFY(source.foregroundOffsets.contains(source.blockedTail));
+        QCOMPARE(body(probe.readAll()), source.data);
+        QCOMPARE(player.state(), QAbstractSocket::ConnectedState);
     }
 
     void restoresOlderReaderWhenASeekIsCancelled() {

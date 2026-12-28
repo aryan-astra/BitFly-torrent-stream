@@ -394,6 +394,14 @@ bool HttpServer::hasPriority(const Client* client) const {
         if (!other->bodyStarted || other->position > other->end ||
             other->streamId != client->streamId)
             continue;
+        // A player can stop draining playback until it reads the container
+        // index. Give a waiting probe a turn if the output queue stays full
+        // for a retry interval. Only foreground demand can roll Storage Saver.
+        if (client->purpose == Purpose::Probe && client->waiting &&
+            other->purpose == Purpose::Playback &&
+            other->socket->bytesToWrite() >= MaxSocketQueue &&
+            d->clock.elapsed() - other->lastProgressMs >= RetryDemandMs)
+            continue;
         if (other->purpose > client->purpose ||
             (other->purpose == client->purpose && other->requestOrder > client->requestOrder))
             return false;
