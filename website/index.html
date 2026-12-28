@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#070708">
-  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#f5f2ea">
+  <meta name="color-scheme" content="light">
   <title>BitFly — Stream torrents on Windows</title>
   <meta name="description" content="Start watching before the download finishes. BitFly streams torrents to VLC, mpv or MPC, with file selection, subtitles and a rolling memory buffer. Free and open source.">
   <link rel="canonical" href="https://bitfly.pages.dev/">
@@ -20,9 +20,10 @@
   <meta property="og:image:alt" content="BitFly and a silver butterfly drawn in strands of light">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="preload" href="fonts/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/anton.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="launch/hero.webp" as="image">
   <link rel="stylesheet" href="style.css">
-  <script src="silk.js" defer></script>
-  <script src="flight.js" defer></script>
+  <script src="reel.js" defer></script>
   <script src="player.js" defer></script>
   <script src="releases.js" defer></script>
 </head>
@@ -47,12 +48,11 @@
   <main>
     <section id="intro" aria-label="BitFly for Windows">
       <div class="stage">
-        <canvas id="silk" aria-hidden="true"></canvas>
         <div class="landing">
           <header class="mast">
             <a href="#downloads" class="identity" aria-label="BitFly release and downloads">
-              <img src="assets/bitfly-mark.png" alt="" width="46" height="46">
-              <span data-version>v1.0.5</span>
+              <img src="assets/bitfly-mark.png" alt="" width="44" height="44">
+              <strong>BitFly</strong><span data-version>v1.0.5</span>
             </a>
             <nav aria-label="Support BitFly">
               <a class="star" href="https://github.com/aryan-astra/BitFly-torrent-stream">
@@ -61,9 +61,52 @@
               <a class="coffee" href="https://buymeacoffee.com/ryanlovescaffeine"><svg aria-hidden="true"><use href="#cup"/></svg>Donate</a>
             </nav>
           </header>
+          <h1 aria-label="BitFly. Press play."><span>Press</span> <span>play<b>.</b></span></h1>
+          <div class="reel">
+            <div class="negative">
+              <div class="cell" data-cell="-4">
+                <img width="960" height="540" src="launch/frame-3.webp" alt="">
+                <i aria-hidden="true">01</i>
+              </div>
+              <div class="cell" data-cell="-3">
+                <img width="960" height="540" src="launch/frame-5.webp" alt="">
+                <i aria-hidden="true">02</i>
+              </div>
+              <div class="cell" data-cell="-2">
+                <img width="960" height="540" src="launch/frame-1.webp" alt="">
+                <i aria-hidden="true">03</i>
+              </div>
+              <div class="cell" data-cell="-1">
+                <img width="960" height="540" src="launch/frame-6.webp" alt="">
+                <i aria-hidden="true">04</i>
+              </div>
+              <div class="cell" data-cell="0">
+                <img width="960" height="540" src="launch/hero.webp" alt="" fetchpriority="high">
+                <i aria-hidden="true">05</i>
+                <a class="watch" data-time="0" href="launch/first-frame.mp4" aria-label="Play launch film with sound, 1 minute 39 seconds">
+                  <svg aria-hidden="true"><use href="#play"/></svg>
+                </a>
+              </div>
+              <div class="cell" data-cell="1">
+                <img width="960" height="540" src="launch/frame-2.webp" alt="">
+                <i aria-hidden="true">06</i>
+              </div>
+              <div class="cell" data-cell="2">
+                <img width="960" height="540" src="launch/frame-7.webp" alt="">
+                <i aria-hidden="true">07</i>
+              </div>
+              <div class="cell" data-cell="3">
+                <img width="960" height="540" src="launch/frame-8.webp" alt="">
+                <i aria-hidden="true">08</i>
+              </div>
+              <div class="cell" data-cell="4">
+                <img width="960" height="540" src="launch/frame-4.webp" alt="">
+                <i aria-hidden="true">09</i>
+              </div>
+            </div>
+          </div>
           <div class="intro-copy">
-            <h1>BitFly</h1>
-            <p>Stream torrents before they<br>finish downloading.</p>
+            <p>Stream torrents while they download.</p>
             <div class="actions">
               <div class="download-group">
                 <a data-asset="x64-setup" class="primary" href="https://github.com/aryan-astra/BitFly-torrent-stream/releases/download/v1.0.5/BitFly.Desktop-win-x64-Setup.exe">
@@ -78,25 +121,26 @@
                   </div>
                 </details>
               </div>
-              <a class="watch" data-time="0" href="launch/bitfly-1.0.5.mp4"><span class="circle"><svg aria-hidden="true"><use href="#play"/></svg></span>Watch film</a>
             </div>
           </div>
           <div class="footline">
             <a class="scroll" href="#chapters"><svg aria-hidden="true"><use href="#down"/></svg>Scroll to watch</a>
-            <a class="chapter-link" href="#chapters"><svg aria-hidden="true"><use href="#grid"/></svg>Chapters <time datetime="PT2M4S">02:04</time></a>
+            <a class="chapter-link" href="#chapters"><svg aria-hidden="true"><use href="#grid"/></svg>Chapters <time datetime="PT1M39S">01:39</time></a>
           </div>
         </div>
         <div id="theater" role="group" aria-label="BitFly launch film" hidden inert>
-          <video muted playsinline preload="none" poster="launch/first.webp" aria-label="BitFly walkthrough with English captions" src="launch/bitfly-1.0.5.mp4"></video>
-          <button class="exit-film" aria-label="Back to BitFly"><svg aria-hidden="true"><use href="#back"/></svg>BitFly</button>
-          <button class="big-play" aria-label="Play film"><svg aria-hidden="true"><use href="#play"/></svg></button>
-          <p class="film-error" hidden>Playback interrupted. <a href="launch/bitfly-1.0.5.mp4">Open the film directly</a></p>
-          <div class="controls" role="group" aria-label="Film controls">
-            <button id="playback" aria-label="Play film"><svg aria-hidden="true"><use href="#play"/></svg></button>
-            <div class="clock"><span id="position">00:00</span><span class="length"> / 02:04</span></div>
-            <input id="scrub" aria-label="Seek in film" type="range" min="0" max="123.6" value="0" step="0.1">
-            <button id="audio" aria-label="Enable sound"><svg aria-hidden="true"><use href="#mute"/></svg><span>Sound on</span></button>
-            <button id="fullscreen" aria-label="Full screen"><svg aria-hidden="true"><use href="#expand"/></svg></button>
+          <video muted playsinline preload="none" poster="launch/hero.webp" aria-label="BitFly walkthrough with English captions" src="launch/first-frame.mp4"></video>
+          <div class="overlay">
+            <button class="exit-film" aria-label="Back to BitFly"><svg aria-hidden="true"><use href="#back"/></svg>BitFly</button>
+            <button class="big-play" aria-label="Play film"><svg aria-hidden="true"><use href="#play"/></svg></button>
+            <p class="film-error" hidden>Playback interrupted. <a href="launch/first-frame.mp4">Open the film directly</a></p>
+            <div class="controls" role="group" aria-label="Film controls">
+              <button id="playback" aria-label="Play film"><svg aria-hidden="true"><use href="#play"/></svg></button>
+              <div class="clock"><span id="position">00:00</span><span class="length"> / 01:39</span></div>
+              <input id="scrub" aria-label="Seek in film" type="range" min="0" max="99" value="0" step="0.1">
+              <button id="audio" aria-label="Enable sound"><svg aria-hidden="true"><use href="#mute"/></svg><span>Sound on</span></button>
+              <button id="fullscreen" aria-label="Full screen"><svg aria-hidden="true"><use href="#expand"/></svg></button>
+            </div>
           </div>
         </div>
       </div>
@@ -104,45 +148,49 @@
     </section>
     <section id="chapters" class="lower" aria-labelledby="scene-title">
       <div class="chapter-head">
-        <h2 id="scene-title">Film chapters</h2>
+        <h2 id="scene-title">Scene by scene<span>.</span></h2>
         <a class="chapter-link" href="#downloads">All downloads <svg aria-hidden="true"><use href="#down"/></svg></a>
       </div>
       <div class="strip">
-        <a class="shot" data-time="6.72" href="launch/bitfly-1.0.5.mp4#t=6.72">
-          <div><img loading="lazy" width="480" height="270" src="launch/scene-1.webp" alt=""><svg aria-hidden="true"><use href="#play"/></svg></div>
-          <span>Start a stream</span><time>00:06</time>
+        <a class="shot" data-time="8.234" href="launch/first-frame.mp4#t=8.234">
+          <div><img loading="lazy" width="640" height="360" src="launch/cut-1.webp" alt=""><svg aria-hidden="true"><use href="#play"/></svg></div>
+          <span>Open a torrent</span><time datetime="PT8.234S">00:08</time>
         </a>
-        <a class="shot" data-time="19.7" href="launch/bitfly-1.0.5.mp4#t=19.7">
-          <div><img loading="lazy" width="480" height="270" src="launch/scene-2.webp" alt=""><svg aria-hidden="true"><use href="#play"/></svg></div>
-          <span>Choose your files</span><time>00:19</time>
+        <a class="shot" data-time="14.115" href="launch/first-frame.mp4#t=14.115">
+          <div><img loading="lazy" width="640" height="360" src="launch/cut-2.webp" alt=""><svg aria-hidden="true"><use href="#play"/></svg></div>
+          <span>Pick the movie</span><time datetime="PT14.115S">00:14</time>
         </a>
-        <a class="shot" data-time="36.74" href="launch/bitfly-1.0.5.mp4#t=36.74">
-          <div><img loading="lazy" width="480" height="270" src="launch/scene-3.webp" alt=""><svg aria-hidden="true"><use href="#play"/></svg></div>
-          <span>Jump ahead</span><time>00:36</time>
+        <a class="shot" data-time="21.178" href="launch/first-frame.mp4#t=21.178">
+          <div><img loading="lazy" width="640" height="360" src="launch/cut-3.webp" alt=""><svg aria-hidden="true"><use href="#play"/></svg></div>
+          <span>Start watching</span><time datetime="PT21.178S">00:21</time>
         </a>
-        <a class="shot" data-time="56.75" href="launch/bitfly-1.0.5.mp4#t=56.75">
-          <div><img loading="lazy" width="480" height="270" src="launch/scene-4.webp" alt=""><svg aria-hidden="true"><use href="#play"/></svg></div>
-          <span>Storage Saver</span><time>00:56</time>
+        <a class="shot" data-time="30.59" href="launch/first-frame.mp4#t=30.59">
+          <div><img loading="lazy" width="640" height="360" src="launch/cut-4.webp" alt=""><svg aria-hidden="true"><use href="#play"/></svg></div>
+          <span>Jump ahead</span><time datetime="PT30.59S">00:30</time>
         </a>
-        <a class="shot" data-time="76.73" href="launch/bitfly-1.0.5.mp4#t=76.73">
-          <div><img loading="lazy" width="480" height="270" src="launch/scene-5.webp" alt=""><svg aria-hidden="true"><use href="#play"/></svg></div>
-          <span>Peer connections</span><time>01:16</time>
+        <a class="shot" data-time="39.996" href="launch/first-frame.mp4#t=39.996">
+          <div><img loading="lazy" width="640" height="360" src="launch/cut-5.webp" alt=""><svg aria-hidden="true"><use href="#play"/></svg></div>
+          <span>Storage Saver</span><time datetime="PT39.996S">00:39</time>
         </a>
-        <a class="shot" data-time="85.56" href="launch/bitfly-1.0.5.mp4#t=85.56">
-          <div><img loading="lazy" width="480" height="270" src="launch/scene-6.webp" alt=""><svg aria-hidden="true"><use href="#play"/></svg></div>
-          <span>Up next</span><time>01:25</time>
+        <a class="shot" data-time="55.91" href="launch/first-frame.mp4#t=55.91">
+          <div><img loading="lazy" width="640" height="360" src="launch/cut-6.webp" alt=""><svg aria-hidden="true"><use href="#play"/></svg></div>
+          <span>Queue episodes</span><time datetime="PT55.91S">00:55</time>
         </a>
-        <a class="shot" data-time="89.67" href="launch/bitfly-1.0.5.mp4#t=89.67">
-          <div><img loading="lazy" width="480" height="270" src="launch/scene-7.webp" alt=""><svg aria-hidden="true"><use href="#play"/></svg></div>
-          <span>Your library</span><time>01:29</time>
+        <a class="shot" data-time="60.616" href="launch/first-frame.mp4#t=60.616">
+          <div><img loading="lazy" width="640" height="360" src="launch/cut-7.webp" alt=""><svg aria-hidden="true"><use href="#play"/></svg></div>
+          <span>Your library</span><time datetime="PT60.616S">01:00</time>
         </a>
-        <a class="shot" data-time="100.47" href="launch/bitfly-1.0.5.mp4#t=100.47">
-          <div><img loading="lazy" width="480" height="270" src="launch/scene-8.webp" alt=""><svg aria-hidden="true"><use href="#play"/></svg></div>
-          <span>Subtitles</span><time>01:40</time>
+        <a class="shot" data-time="67.674" href="launch/first-frame.mp4#t=67.674">
+          <div><img loading="lazy" width="640" height="360" src="launch/cut-8.webp" alt=""><svg aria-hidden="true"><use href="#play"/></svg></div>
+          <span>Find subtitles</span><time datetime="PT67.674S">01:07</time>
         </a>
-        <a class="shot" data-time="107.45" href="launch/bitfly-1.0.5.mp4#t=107.45">
-          <div><img loading="lazy" width="480" height="270" src="launch/scene-9.webp" alt=""><svg aria-hidden="true"><use href="#play"/></svg></div>
-          <span>App updates</span><time>01:47</time>
+        <a class="shot" data-time="73.556" href="launch/first-frame.mp4#t=73.556">
+          <div><img loading="lazy" width="640" height="360" src="launch/cut-9.webp" alt=""><svg aria-hidden="true"><use href="#play"/></svg></div>
+          <span>Manage connections</span><time datetime="PT73.556S">01:13</time>
+        </a>
+        <a class="shot" data-time="79.439" href="launch/first-frame.mp4#t=79.439">
+          <div><img loading="lazy" width="640" height="360" src="launch/cut-10.webp" alt=""><svg aria-hidden="true"><use href="#play"/></svg></div>
+          <span>Themes &amp; updates</span><time datetime="PT79.439S">01:19</time>
         </a>
       </div>
       <div class="browse" hidden>
@@ -153,8 +201,8 @@
     </section>
     <section id="downloads" class="lower" aria-labelledby="download-title">
       <div>
-        <h2 id="download-title">BitFly for Windows</h2>
-        <p>Free and open source. Use VLC, mpv, MPC-HC or MPC-BE. Playback speed depends on available peers.</p>
+        <h2 id="download-title">Get BitFly<span>.</span></h2>
+        <p>Free and open source for Windows. Watch with VLC, mpv, MPC-HC or MPC-BE. Stream speed depends on available peers.</p>
         <details class="notes">
           <summary>Installation &amp; updates <svg aria-hidden="true"><use href="#chevron"/></svg></summary>
           <p>Use x64 on Windows 10 (1809 or later) or Windows 11. Choose ARM64 for Windows 11 on Arm. Install your media player separately.</p>

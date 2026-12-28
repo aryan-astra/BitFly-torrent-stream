@@ -82,19 +82,34 @@ test('reject partial, older, draft, prerelease, malformed or redirected assets',
 
 test('every chapter works as a direct link without scripting', () => {
   const chapters = [...html.matchAll(/class="shot" data-time="([\d.]+)" href="([^"]+)"/g)];
-  assert.equal(chapters.length, 9);
+  const starts = [8.234, 14.115, 21.178, 30.59, 39.996, 55.91, 60.616, 67.674, 73.556, 79.439];
+  assert.deepEqual(chapters.map(([, time]) => Number(time)), starts);
   let last = 0;
   for (const [, time, url] of chapters) {
-    assert.ok(Number(time) > last && Number(time) < 123.6);
-    assert.equal(url, 'launch/bitfly-1.0.5.mp4#t=' + time);
+    assert.ok(Number(time) > last && Number(time) < 99);
+    assert.equal(url, 'launch/first-frame.mp4#t=' + time);
     last = Number(time);
   }
+});
+
+test('the first photograph, play link, scrubber and chapter images match the film', () => {
+  const opening = html.match(/data-cell="0">\s*<img[^>]*src="([^"]+)"/)[1];
+  assert.equal(opening, 'launch/hero.webp');
+  assert.equal(html.match(/<video[^>]*poster="([^"]+)"/)[1], opening);
+  assert.match(html, /<video muted playsinline preload="none"/);
+  assert.match(html, /class="watch" data-time="0" href="launch\/first-frame\.mp4"/);
+  assert.match(html, /id="scrub"[^>]*max="99"/);
+  assert.match(html, /<time datetime="PT1M39S">01:39<\/time>/);
+  const frames = [...html.matchAll(/data-cell="(-?\d+)"/g)];
+  assert.deepEqual(frames.map(([, n]) => Number(n)), [-4,-3,-2,-1,0,1,2,3,4]);
+  const cuts = [...html.matchAll(/src="launch\/cut-(\d+)\.webp"/g)];
+  assert.deepEqual(cuts.map(([, n]) => Number(n)), [1,2,3,4,5,6,7,8,9,10]);
 });
 
 // Simulate the Pages asset binding with real streams split across uneven reads.
 const {default: filmWorker} = await import('../website/_worker.js');
 const routing = JSON.parse(readFileSync(new URL('../website/_routes.json', import.meta.url)));
-const movie = 'https://bitfly.pages.dev/launch/bitfly-1.0.5.mp4';
+const movie = 'https://bitfly.pages.dev/launch/first-frame.mp4';
 const sample = new TextEncoder().encode('0123456789abcdefghij');
 
 async function movieRequest(headers = {}, method = 'GET') {
@@ -120,7 +135,7 @@ async function movieRequest(headers = {}, method = 'GET') {
 test('route only the movie through the Pages function', async () => {
   assert.deepEqual(routing.include, [new URL(movie).pathname]);
   assert.equal(routing.version, 1);
-  const request = new Request('https://bitfly.pages.dev/flight.js');
+  const request = new Request('https://bitfly.pages.dev/reel.js');
   const result = await filmWorker.fetch(request, {ASSETS:{fetch: input => input}});
   assert.equal(request, result);
 });

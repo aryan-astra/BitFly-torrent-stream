@@ -1,5 +1,5 @@
 // Only the launch film needs a function. Pages serves the rest directly.
-const moviePath = '/launch/bitfly-1.0.5.mp4';
+const moviePath = '/launch/first-frame.mp4';
 // The ASSETS binding can omit the size that the public response eventually
 // receives. The staging script fills this in from the exact file it uploads.
 const deployedBytes = 0;
