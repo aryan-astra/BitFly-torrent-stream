@@ -109,6 +109,72 @@ test('the first photograph, play link, scrubber and chapter images match the fil
   assert.doesNotMatch(html, /src="launch\/skim-/);
 });
 
+// Apply the reel's CSS operations right to left. The video rotates around
+// its center, while the negative and each cell use transform-origin: 0 0.
+function screenPoint(transform, x, y, width = 0, height = 0) {
+  x -= width / 2;
+  y -= height / 2;
+  const ops = [...transform.matchAll(/(\w+)\(([^)]+)\)/g)];
+  for (const [, name, args] of ops.reverse()) {
+    const values = args.split(',').map((v, i) => parseFloat(v) *
+      (v.trim().endsWith('%') ? (i ? height : width) / 100 : 1));
+    const [a, b] = values;
+    if (name === 'translate' || name === 'translate3d') {
+      x += a;
+      y += b;
+    } else if (name === 'rotate') {
+      const radians = a * Math.PI / 180;
+      const c = Math.cos(radians), s = Math.sin(radians);
+      [x, y] = [c*x - s*y, s*x + c*y];
+    } else if (name === 'scale') {
+      x *= a;
+      y *= b ?? a;
+    } else if (name === 'matrix3d') {
+      const m = values;
+      const w = m[3]*x + m[7]*y + m[15];
+      [x, y] = [(m[0]*x + m[4]*y + m[12])/w, (m[1]*x + m[5]*y + m[13])/w];
+    } else assert.fail('Unsupported transform ' + name);
+  }
+  return [x + width / 2, y + height / 2];
+}
+
+test('poster and video stay aligned through scrolling and resizing', () => {
+  const window = {};
+  let paint;
+  const source = readFileSync(new URL('../website/reel.js', import.meta.url), 'utf8');
+  runInNewContext(source, {
+    window, document: {}, performance: {now: () => 0},
+    requestAnimationFrame(callback) { paint = callback; return 1; }
+  });
+  const children = Array.from({length: 9}, (_, i) => ({dataset: {cell: i - 4}, style: {}}));
+  const roll = {children, style: {}};
+  const video = {style: {}};
+  const reel = window.createReel({
+    querySelector: selector => selector === '.negative' ? roll : {style: {}},
+    style: {setProperty() {}}, classList: {add() {}}, addEventListener() {}
+  }, video);
+
+  let now = 1500;
+  for (const [w, h] of [[1440, 900], [390, 844], [844, 390]]) {
+    reel.resize(w, h);
+    const width = parseFloat(video.style.width), height = width * 9 / 16;
+    for (const progress of [0, .15, .5, .85, .96, .35]) {
+      paint = undefined;
+      reel.move(progress, true, false);
+      assert.equal(typeof paint, 'function', 'scroll should schedule a repaint');
+      paint(now += 16);
+      // The 960 x 540 photograph sits inside 12px side rails and 46px perforations.
+      for (const [u, v] of [[.5, .5], [0, 0], [1, 1]]) {
+        const cell = screenPoint(children[4].style.transform, 12 + u*960, 46 + v*540);
+        const [x, y] = screenPoint(roll.style.transform, ...cell);
+        const [vx, vy] = screenPoint(video.style.transform, u*width, v*height, width, height);
+        const drift = Math.hypot(vx - x, vy - y);
+        assert.ok(drift < .01, `${w}x${h} scroll ${progress} point (${u}, ${v}) drift ${drift}px`);
+      }
+    }
+  }
+});
+
 // Simulate the Pages asset binding with real streams split across uneven reads.
 const {default: filmWorker} = await import('../website/_worker.js');
 const routing = JSON.parse(readFileSync(new URL('../website/_routes.json', import.meta.url)));
