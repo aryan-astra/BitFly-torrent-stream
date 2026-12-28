@@ -18,6 +18,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes cppcheck
           cppcheck --version
+      - name: Check website downloads and film links
+        run: node --test tests/website.test.mjs
       - name: Formatting
         run: git ls-files -z '*.cpp' '*.h' | xargs -0 .tools/quality/bin/clang-format --dry-run --Werror
       - name: Static correctness analysis

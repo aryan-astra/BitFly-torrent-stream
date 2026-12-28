@@ -124,6 +124,23 @@ local bookkeeping files stay out of the release.
    binaries, move a published tag or upload locally rebuilt files. Investigate
    any partial draft before retrying.
 
+## Website deployment
+
+The public site is [bitfly.pages.dev](https://bitfly.pages.dev/).
+Use Cloudflare Pages direct upload. The launch film, poster and nine chapter
+frames stay outside this repository. The application release workflow never
+uploads them. Keep the fallback installers, ZIPs, checksums and release
+notes on one published version. The site advances them together only after
+GitHub returns a complete new stable release.
+
+Run `node --test tests/website.test.mjs` with Node 22 or later. Pass the
+private launch asset directory and a new output directory to
+`scripts/stage-website.ps1 -MediaDirectory $media -Destination $out`. Check
+the result with a static server that supports HTTP byte ranges. Test a
+chapter jump and a direct download, then deploy the staged directory with
+`wrangler pages deploy $out --project-name bitfly --branch main`.
+Verify the live video server returns HTTP 206 for a partial GET.
+
 ## Preview 1 publication (2026-10-23)
 
 `v0.1.0-preview.1` points to `9c27337` and is a GPG-signed annotated tag. Run

@@ -1,0 +1,43 @@
+# Assemble the public Cloudflare directory without ever putting the film in Git.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$MediaDirectory,
+    [Parameter(Mandatory)][string]$Destination
+)
+$ErrorActionPreference = 'Stop'
+$repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+$dest = [IO.Path]::GetFullPath($Destination)
+$media = (Resolve-Path -LiteralPath $MediaDirectory).Path
+if ($dest.Equals($repo, [StringComparison]::OrdinalIgnoreCase) -or
+    $dest.StartsWith($repo + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Choose an output directory outside the repository.'
+}
+if ((Test-Path -LiteralPath $dest) -and (Get-ChildItem -LiteralPath $dest -Force)) {
+    throw 'Choose a new or empty output directory.'
+}
+$inputs = [ordered]@{
+    'assets/bitfly-mark.png' = Join-Path $repo 'qml/assets/bitfly-mark.png'
+    'assets/bitfly-social.jpg' = Join-Path $repo 'docs/branding/bitfly-social.jpg'
+    'assets/library.png' = Join-Path $repo 'docs/screenshots/preview/library.png'
+}
+foreach ($file in @('index.html','404.html','privacy.html','es/index.html','pt-br/index.html',
+                    'fonts/dm-sans.woff2','fonts/OFL.txt','player.js','releases.js',
+                    'flight.js','silk.js','style.css','_headers')) {
+    $inputs[$file] = Join-Path $repo "website/$file"
+}
+$launch = @('bitfly-1.0.5.mp4','first.webp') + @(1..9 | ForEach-Object { "scene-$_.webp" })
+foreach ($file in $launch) {
+    $inputs["launch/$file"] = Join-Path $media $file
+}
+foreach ($source in $inputs.Values) {
+    $item = Get-Item -LiteralPath $source
+    if ($item.PSIsContainer -or $item.LinkType -or $item.Length -le 0 -or $item.Length -gt 25MB) {
+        throw "Invalid Pages input: $source"
+    }
+}
+foreach ($entry in $inputs.GetEnumerator()) {
+    $path = Join-Path $dest $entry.Key
+    $null = New-Item -ItemType Directory -Force -Path (Split-Path $path -Parent)
+    Copy-Item -LiteralPath $entry.Value -Destination $path
+}
+"Staged $($inputs.Count) files in $dest."
